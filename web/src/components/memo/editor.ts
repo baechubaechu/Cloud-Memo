@@ -39,5 +39,6 @@ export {
 } from "./editorKeymaps";
 
 export { cmEditorVisualTheme } from "./editorTheme";
+export { editorBlockTheme } from "./editorBlockTheme";
 
 export { isAttachmentLineText, removeWholeAttachmentLine } from "./editorAttachmentLine";

@@ -11,6 +11,7 @@ import type { Folder, NoteDetail } from "@/lib/api";
 import { api } from "@/lib/api";
 import {
   cmEditorVisualTheme,
+  editorBlockTheme,
   editorChecklistAutoTrigger,
   editorCursorBackupSync,
   editorCursorTracker,
@@ -163,6 +164,7 @@ export function useEditorExtensions(options: Options) {
       hybridMarkdownField,
       EditorView.lineWrapping,
       cmEditorVisualTheme,
+      editorBlockTheme,
       editorMouseHandlers,
       editorMediaInputHandlers,
       editorCursorTracker,

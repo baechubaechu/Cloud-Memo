@@ -39,7 +39,7 @@ export function applyInlineHighlight(text: HTMLElement, from: number, to: number
 }
 
 /** 화면 좌표에서 가장 가까운 글자 경계 (element 안 텍스트 기준). 두 줄로 넘어간 줄은 누른 줄 안에서 찾는다. */
-function textOffsetAtPoint(element: HTMLElement, x: number, y: number): number {
+export function textOffsetAtPoint(element: HTMLElement, x: number, y: number): number {
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   let base = 0;
