@@ -30,3 +30,14 @@
 - 프록시가 두 겹이라 `PUBLIC_BASE_URL` 을 꼭 넣는다 (AI 앱용 OAuth 메타데이터가 이 주소를 쓴다).
 - 이미지 빌드(특히 화면)는 메모리를 1GB 넘게 쓴다. 작은 서버에서는 다른 곳에서 빌드해 가져오는 편이 안전하다.
 - 백업은 `DATA_DIR/backups` 에 매일 남는다. 다른 기기로도 복사해 둘 것.
+
+## 백업을 다른 기기로
+
+서버의 백업은 서버 디스크에만 쌓인다. Windows PC 로 매일 받아 두려면 `scripts/pull-server-backup.ps1` 을
+작업 스케줄러에 등록한다 (PC 가 꺼져 있던 날은 다음에 켤 때 받는다):
+
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\pull-server-backup.ps1 -Server root@memo.example.org
+```
+
+받은 파일은 `data\server-backups` 에 있고, DB 덤프는 최신 30개, 첨부 묶음은 최신 5개를 남긴다.
