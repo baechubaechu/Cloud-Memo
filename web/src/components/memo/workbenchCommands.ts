@@ -29,6 +29,7 @@ export type AppCommandDeps = {
   todayShortcut: string;
   openNewTab: () => void;
   closeCurrentTab: () => void;
+  openCalendar: () => void;
   handleExport: () => void | Promise<void>;
 };
 
@@ -44,6 +45,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     searchInputRef,
     handleNewNote,
     handleOpenTodayNote,
+    openCalendar,
     todayShortcut,
     openNewTab,
     closeCurrentTab,
@@ -65,6 +67,13 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       shortcut: todayShortcut,
       keywords: "daily today 오늘 데일리 날짜",
       run: () => void handleOpenTodayNote(),
+    },
+    {
+      id: "calendar",
+      title: "캘린더 열기",
+      description: "월간 달력에서 데일리 노트, 할 일, 구글 일정 보기",
+      keywords: "calendar schedule 캘린더 달력 일정 구글",
+      run: openCalendar,
     },
     {
       id: "new-tab",
