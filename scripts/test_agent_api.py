@@ -119,10 +119,12 @@ def main() -> None:
             big = agent_post(token, "/api/agent/v1/notes", {"title": "big", "content": "가" * 200_001}, str(uuid.uuid4()))
             assert big.status_code == 413, big.status_code
 
-            # ---- no way to edit, delete or move ----
-            for method in ("PATCH", "PUT", "DELETE"):
+            # ---- changing a note needs a request key; the app's own API stays closed (see test_agent_full_access) ----
+            for method in ("PATCH", "DELETE"):
                 r = ai.request(method, f"/api/agent/v1/notes/{created_id}", json={"content": "x"}, headers=bearer(token))
-                assert r.status_code in (404, 405), (method, r.status_code)
+                assert r.status_code == 422, (method, r.status_code)
+            assert get(created_id)["content"] == "# news\n"
+            assert ai.put(f"/api/agent/v1/notes/{created_id}", json={"content": "x"}, headers=bearer(token)).status_code == 405
             assert ai.delete(f"/api/notes/{created_id}", headers=bearer(token)).status_code == 401
 
             # ---- append while the user types at the top: both stay ----
@@ -239,7 +241,10 @@ def main() -> None:
             assert note.status_code == 202 and not note.content
             assert ai.get("/mcp", headers=bearer(mcp_token)).status_code == 405
             tools = rpc("tools/list").json()["result"]["tools"]
-            assert sorted(t["name"] for t in tools) == ["append_to_note", "create_note", "find_notes"], tools
+            assert sorted(t["name"] for t in tools) == [
+                "append_to_note", "create_folder", "create_note", "delete_folder", "delete_note",
+                "find_notes", "read_note", "update_folder", "update_note",
+            ], tools
             assert rpc("no/such").json()["error"]["code"] == -32601
 
             def tool(name: str, arguments: dict) -> dict:

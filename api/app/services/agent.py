@@ -1,8 +1,13 @@
 """AI 입구의 규칙: 토큰, 허용 폴더, 요청 제한, 중복 방지, 기록, 취소.
 
 원칙 — 입구는 따로, 저장은 한곳으로. 여기서는 "누가, 어디에, 얼마나" 만 판단하고, 실제
-저장은 앱과 같은 함수(services/note_ops.py, note_names.py, sync.py)를 부른다. AI 가 할 수
-있는 일은 찾기·만들기·끝에 이어 쓰기 셋뿐이다 (수정·삭제·이동은 함수 자체가 없다).
+저장은 앱과 같은 함수를 부른다 (services/note_ops.py, 그리고 고치기·옮기기·지우기는 앱의
+routers/notes.py · routers/folders.py 함수 그대로 — 링크 갱신과 이름 중복 처리가 같아야 한다).
+
+AI 는 허용된 폴더(와 그 하위 폴더) 안에서는 앱 사용자와 같은 일을 할 수 있다: 읽기, 만들기,
+이어 쓰기, 고치기, 이름 변경, 옮기기, 휴지통으로 보내기, 폴더 만들기·이름 변경·옮기기·지우기.
+허용 폴더 밖은 있는지조차 알려 주지 않는다. 밖으로 꺼내거나 밖에서 들여오는 이동도 안 된다.
+되돌릴 수 없는 일(완전 삭제, 휴지통 비우기)은 함수가 없다.
 """
 from __future__ import annotations
 
@@ -17,7 +22,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -175,7 +180,7 @@ def _all_folders(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, Folder]:
 def find_notes(
     db: Session, token: AgentToken, *, query: str = "", folder_id: Optional[uuid.UUID] = None, limit: int = 20
 ) -> list[dict]:
-    """허용된 폴더 안에서 제목으로 찾는다. 이어 쓸 노트를 고르는 데 필요한 것만 돌려준다."""
+    """허용된 폴더 안에서 제목이나 본문으로 찾는다. 목록에는 끝부분만 싣는다 (전체는 read_note)."""
     scope = allowed_folders(db, token)
     if folder_id is not None:
         if folder_id not in scope:
@@ -192,7 +197,8 @@ def find_notes(
     )
     text = query.strip()
     if text:
-        stmt = stmt.where(Note.title.ilike(f"%{text}%"))
+        pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        stmt = stmt.where(or_(Note.title.ilike(pattern, escape="\\"), Note.content.ilike(pattern, escape="\\")))
     stmt = stmt.order_by(Note.updated_at.desc()).limit(max(1, min(limit, 50)))
     everything = _all_folders(db, token.user_id)
     out = []
@@ -375,6 +381,298 @@ def append_to_note(db: Session, token: AgentToken, *, key: str, note_id: uuid.UU
     return {**write.response, "replayed": False}
 
 
+# ---------- 허용 폴더 안의 나머지 일: 읽기, 고치기, 이름 변경, 옮기기, 지우기, 폴더 ----------
+
+
+def _owner(db: Session, token: AgentToken) -> User:
+    user = db.get(User, token.user_id)
+    if user is None:  # pragma: no cover - 연결은 사용자와 함께 지워진다
+        raise HTTPException(status_code=401, detail="Invalid or revoked token")
+    return user
+
+
+def _root_ids(token: AgentToken) -> set[uuid.UUID]:
+    return {uuid.UUID(str(raw)) for raw in (token.allowed_folder_ids or []) if _is_uuid(raw)}
+
+
+def _note_in_scope(db: Session, token: AgentToken, note_id: uuid.UUID, scope: dict[uuid.UUID, Folder]) -> Note:
+    note = db.execute(
+        select(Note).where(Note.id == note_id, Note.user_id == token.user_id, Note.deleted_at.is_(None))
+    ).scalar_one_or_none()
+    # 허용되지 않은 폴더의 노트는 있는지 없는지도 알려 주지 않는다.
+    if note is None or note.folder_id is None or note.folder_id not in scope:
+        raise HTTPException(status_code=404, detail="노트를 찾을 수 없거나 이 연결에 허용되지 않은 폴더에 있습니다.")
+    return note
+
+
+def _folder_in_scope(folder_id: uuid.UUID, scope: dict[uuid.UUID, Folder]) -> Folder:
+    folder = scope.get(folder_id)
+    if folder is None:
+        raise HTTPException(status_code=404, detail="폴더를 찾을 수 없거나 이 연결에 허용되지 않은 폴더입니다.")
+    return folder
+
+
+def read_note(db: Session, token: AgentToken, note_id: uuid.UUID) -> dict:
+    scope = allowed_folders(db, token)
+    note = _note_in_scope(db, token, note_id, scope)
+    everything = _all_folders(db, token.user_id)
+    return {
+        "id": str(note.id),
+        "title": note.title,
+        "content": note.content or "",
+        "folder_id": str(note.folder_id),
+        "folder": folder_path(everything[note.folder_id], scope, everything),
+        "revision": note.revision,
+        "tags": sorted(t.name for t in note.tags if t.deleted_at is None),
+        "created_at": note.created_at.isoformat() if note.created_at else None,
+        "updated_at": note.updated_at.isoformat() if note.updated_at else None,
+    }
+
+
+def _begin(db: Session, token: AgentToken, key: str, payload: dict) -> tuple[str, str, Optional[dict]]:
+    """고유 키를 확인하고 사용자 행을 잠근 뒤, 이미 처리한 요청이면 그 결과를 돌려준다."""
+    key = _check_key(key)
+    payload_hash = _payload_hash(payload)
+    lock_note_names(db, token.user_id)
+    return key, payload_hash, _replay(db, token, key, payload_hash)
+
+
+def _stage(db: Session, token: AgentToken, kind: str, target_id: uuid.UUID, title: str, key: str, payload_hash: str) -> AgentWrite:
+    """기록을 먼저 세션에 넣는다 — 실제 변경과 같은 트랜잭션으로 커밋되어, 같은 키가 두 번 실행되지 않는다."""
+    write = AgentWrite(
+        user_id=token.user_id,
+        token_id=token.id,
+        kind=kind,
+        note_id=target_id,
+        note_title=title,
+        text="",
+        idempotency_key=key,
+        payload_hash=payload_hash,
+        response={},
+    )
+    db.add(write)
+    db.flush()
+    return write
+
+
+def _finish(db: Session, write: AgentWrite, response: dict) -> dict:
+    write = db.merge(write)
+    write.response = {**response, "write_id": str(write.id)}
+    db.commit()
+    return {**write.response, "replayed": False}
+
+
+def update_note(
+    db: Session,
+    token: AgentToken,
+    *,
+    key: str,
+    note_id: uuid.UUID,
+    expected_revision: Optional[int],
+    title: Optional[str] = None,
+    content: Optional[str] = None,
+    folder_id: Optional[uuid.UUID] = None,
+) -> dict:
+    """본문 고치기, 이름 변경, 다른 허용 폴더로 옮기기. 읽은 버전(expected_revision)과 다르면 거절한다."""
+    from app.routers import notes as notes_api
+    from app.schemas import NoteUpdate
+
+    if title is None and content is None and folder_id is None:
+        raise HTTPException(status_code=422, detail="바꿀 것이 없습니다 (title, content, folder_id 중 하나 이상).")
+    if content is not None:
+        _check_content(content)
+    if title is not None:
+        title = title.strip()[:MAX_TITLE_CHARS]
+        if not title:
+            raise HTTPException(status_code=422, detail="제목이 비어 있습니다.")
+    key, payload_hash, replay = _begin(
+        db,
+        token,
+        key,
+        {
+            "op": "update",
+            "note": str(note_id),
+            "rev": expected_revision,
+            "title": title,
+            "content": content,
+            "folder": str(folder_id) if folder_id else None,
+        },
+    )
+    if replay is not None:
+        return replay
+    scope = allowed_folders(db, token)
+    note = _note_in_scope(db, token, note_id, scope)
+    if folder_id is not None:
+        _folder_in_scope(folder_id, scope)
+    if expected_revision is None:
+        raise HTTPException(status_code=422, detail="expected_revision 이 필요합니다 (read_note 나 find_notes 가 준 revision).")
+    if expected_revision != note.revision:
+        raise HTTPException(
+            status_code=409,
+            detail=f"노트가 그 사이 바뀌었습니다 (지금 revision {note.revision}). 다시 읽고 그 내용을 기준으로 고치세요.",
+        )
+    fields: dict = {}
+    if title is not None and title != note.title:
+        fields["title"] = title
+    if content is not None and content != (note.content or ""):
+        fields["content"] = content
+    if folder_id is not None and folder_id != note.folder_id:
+        fields["folder_id"] = folder_id
+    kind = "edit" if "content" in fields else "move" if "folder_id" in fields else "rename"
+    write = _stage(db, token, kind, note.id, note.title, key, payload_hash)
+    if fields:
+        if "content" in fields or "title" in fields:
+            # 사용자가 버전 기록에서 AI 가 고치기 전으로 되돌릴 수 있게 반드시 남긴다.
+            maybe_snapshot_before_update(db, note, force=True, reason="before_ai_edit", source_ref=write.id)
+        result = notes_api.update_note(NoteUpdate(**fields), str(note.id), db, _owner(db, token))
+        response = {
+            "id": str(result.id),
+            "title": result.title,
+            "folder_id": str(result.folder_id),
+            "revision": result.revision,
+            "updated_link_note_count": result.updated_link_note_count,
+        }
+    else:
+        response = {"id": str(note.id), "title": note.title, "folder_id": str(note.folder_id), "revision": note.revision}
+    return _finish(db, write, response)
+
+
+def trash_note(db: Session, token: AgentToken, *, key: str, note_id: uuid.UUID) -> dict:
+    """노트를 휴지통으로 보낸다 (30일 동안 사용자가 되살릴 수 있다). 완전 삭제는 할 수 없다."""
+    from app.routers import notes as notes_api
+
+    key, payload_hash, replay = _begin(db, token, key, {"op": "trash", "note": str(note_id)})
+    if replay is not None:
+        return replay
+    note = _note_in_scope(db, token, note_id, allowed_folders(db, token))
+    title = note.title
+    write = _stage(db, token, "trash", note.id, title, key, payload_hash)
+    notes_api.delete_note(str(note.id), db, _owner(db, token), permanent=False)
+    return _finish(db, write, {"id": str(note_id), "title": title, "trashed": True})
+
+
+def _folder_name(raw: str) -> str:
+    name = (raw or "").strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="폴더 이름이 비어 있습니다.")
+    if len(name) > 200:
+        raise HTTPException(status_code=422, detail="폴더 이름이 너무 깁니다.")
+    return name
+
+
+def _folder_out(db: Session, token: AgentToken, folder_id: uuid.UUID) -> dict:
+    scope = allowed_folders(db, token)
+    everything = _all_folders(db, token.user_id)
+    folder = everything[folder_id]
+    return {
+        "id": str(folder.id),
+        "name": folder.name,
+        "parent_id": str(folder.parent_id) if folder.parent_id else None,
+        "path": folder_path(folder, scope, everything),
+    }
+
+
+def create_folder(db: Session, token: AgentToken, *, key: str, name: str, parent_id: Optional[uuid.UUID]) -> dict:
+    """허용 폴더 아래에 하위 폴더를 만든다. 같은 이름이 이미 있으면 그 폴더를 돌려준다."""
+    from app.routers import folders as folders_api
+    from app.schemas import FolderCreate
+
+    name = _folder_name(name)
+    key, payload_hash, replay = _begin(
+        db, token, key, {"op": "folder_create", "name": name, "parent": str(parent_id) if parent_id else None}
+    )
+    if replay is not None:
+        return replay
+    scope = allowed_folders(db, token)
+    if parent_id is None:
+        roots = [fid for fid in _root_ids(token) if fid in scope]
+        if len(roots) != 1:
+            raise HTTPException(status_code=422, detail="어느 폴더 아래에 만들지 parent_id 로 지정해야 합니다.")
+        parent_id = roots[0]
+    _folder_in_scope(parent_id, scope)
+    existing = next(
+        (f for f in scope.values() if f.parent_id == parent_id and f.name.strip().lower() == name.lower()), None
+    )
+    if existing is not None:
+        write = _stage(db, token, "folder_create", existing.id, existing.name, key, payload_hash)
+        return _finish(db, write, {**_folder_out(db, token, existing.id), "created": False})
+    write = _stage(db, token, "folder_create", uuid.uuid4(), name, key, payload_hash)
+    created = folders_api.create_folder(FolderCreate(name=name, parent_id=parent_id), db, _owner(db, token))
+    write = db.merge(write)
+    write.note_id = created.id
+    return _finish(db, write, {**_folder_out(db, token, created.id), "created": True})
+
+
+def update_folder(
+    db: Session,
+    token: AgentToken,
+    *,
+    key: str,
+    folder_id: uuid.UUID,
+    name: Optional[str] = None,
+    parent_id: Optional[uuid.UUID] = None,
+) -> dict:
+    """폴더 이름 변경, 다른 허용 폴더 아래로 옮기기. 연결에 지정된 폴더 자체는 옮길 수 없다 (이름은 바꿀 수 있다)."""
+    from app.routers import folders as folders_api
+    from app.schemas import FolderUpdate
+
+    if name is None and parent_id is None:
+        raise HTTPException(status_code=422, detail="바꿀 것이 없습니다 (name, parent_id 중 하나 이상).")
+    if name is not None:
+        name = _folder_name(name)
+    key, payload_hash, replay = _begin(
+        db,
+        token,
+        key,
+        {"op": "folder_update", "folder": str(folder_id), "name": name, "parent": str(parent_id) if parent_id else None},
+    )
+    if replay is not None:
+        return replay
+    scope = allowed_folders(db, token)
+    folder = _folder_in_scope(folder_id, scope)
+    fields: dict = {}
+    if name is not None and name != folder.name:
+        fields["name"] = name
+    if parent_id is not None and parent_id != folder.parent_id:
+        if folder.id in _root_ids(token):
+            raise HTTPException(status_code=403, detail="이 연결에 지정된 폴더 자체는 옮길 수 없습니다.")
+        _folder_in_scope(parent_id, scope)
+        fields["parent_id"] = parent_id
+    kind = "folder_move" if "parent_id" in fields else "folder_rename"
+    write = _stage(db, token, kind, folder.id, folder.name, key, payload_hash)
+    updated_links = None
+    if fields:
+        result = folders_api.update_folder(FolderUpdate(**fields), str(folder.id), db, _owner(db, token))
+        updated_links = result.updated_link_note_count
+    return _finish(db, write, {**_folder_out(db, token, folder_id), "updated_link_note_count": updated_links})
+
+
+def delete_folder(db: Session, token: AgentToken, *, key: str, folder_id: uuid.UUID) -> dict:
+    """빈 폴더를 지운다. 노트나 하위 폴더가 남아 있으면 거절한다 (앱에서 폴더를 지우면 안의 것이
+    최상위로 나오는데, 그러면 허용 폴더 밖으로 나가게 된다). 연결에 지정된 폴더 자체는 지울 수 없다."""
+    from app.routers import folders as folders_api
+
+    key, payload_hash, replay = _begin(db, token, key, {"op": "folder_delete", "folder": str(folder_id)})
+    if replay is not None:
+        return replay
+    scope = allowed_folders(db, token)
+    folder = _folder_in_scope(folder_id, scope)
+    if folder.id in _root_ids(token):
+        raise HTTPException(status_code=403, detail="이 연결에 지정된 폴더 자체는 지울 수 없습니다.")
+    has_children = any(f.parent_id == folder.id for f in scope.values())
+    has_notes = db.execute(
+        select(Note.id).where(Note.user_id == token.user_id, Note.folder_id == folder.id, Note.deleted_at.is_(None)).limit(1)
+    ).first()
+    if has_children or has_notes:
+        raise HTTPException(
+            status_code=409, detail="폴더가 비어 있지 않습니다. 안의 노트와 하위 폴더를 먼저 옮기거나 지우세요."
+        )
+    name = folder.name
+    write = _stage(db, token, "folder_delete", folder.id, name, key, payload_hash)
+    folders_api.delete_folder(str(folder.id), db, _owner(db, token))
+    return _finish(db, write, {"id": str(folder_id), "name": name, "deleted": True})
+
+
 def _is_uuid(raw: object) -> bool:
     try:
         uuid.UUID(str(raw))
@@ -418,8 +716,11 @@ def undo_write(db: Session, user: User, write_id: uuid.UUID) -> AgentWrite:
                 detail="AI 가 만든 뒤에 내용이 더해지거나 고쳐진 노트라 자동으로 지우지 않았습니다. 필요하면 직접 휴지통으로 옮겨 주세요.",
             )
         move_to_trash(db, note)
-    else:  # pragma: no cover - 종류는 위 둘뿐이다
-        raise HTTPException(status_code=400, detail="취소할 수 없는 기록입니다.")
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="이 기록은 여기서 취소할 수 없습니다. 고친 글은 그 노트의 버전 기록에서, 지운 노트는 휴지통에서 되돌릴 수 있습니다.",
+        )
     write.undone_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(write)

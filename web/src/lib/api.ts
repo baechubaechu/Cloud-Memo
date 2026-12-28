@@ -143,7 +143,17 @@ export type AgentWrite = {
   id: string;
   token_id: string;
   token_name: string;
-  kind: "create" | "append";
+  kind:
+    | "create"
+    | "append"
+    | "edit"
+    | "rename"
+    | "move"
+    | "trash"
+    | "folder_create"
+    | "folder_rename"
+    | "folder_move"
+    | "folder_delete";
   note_id: string;
   note_title: string;
   excerpt: string;

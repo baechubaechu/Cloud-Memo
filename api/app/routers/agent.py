@@ -1,11 +1,17 @@
 """AI 입구 (HTTPS API) 와, 사용자가 AI 연결을 관리하는 화면용 API.
 
 AI 쪽 — `Authorization: Bearer <AI 토큰>`:
-    GET  /api/agent/v1/folders               쓸 수 있는 폴더
-    GET  /api/agent/v1/notes                 허용 폴더 안에서 제목으로 찾기 (끝부분만 돌려준다)
-    POST /api/agent/v1/notes                 새 노트        (Idempotency-Key 필수)
-    POST /api/agent/v1/notes/{id}/append     끝에 이어 쓰기 (Idempotency-Key 필수)
-  수정·삭제·이동은 주소 자체가 없다.
+    GET    /api/agent/v1/folders               쓸 수 있는 폴더
+    POST   /api/agent/v1/folders               하위 폴더 만들기
+    PATCH  /api/agent/v1/folders/{id}          폴더 이름 변경·옮기기
+    DELETE /api/agent/v1/folders/{id}          빈 폴더 지우기
+    GET    /api/agent/v1/notes                 허용 폴더 안에서 제목·본문으로 찾기 (끝부분만 돌려준다)
+    POST   /api/agent/v1/notes                 새 노트
+    GET    /api/agent/v1/notes/{id}            노트 전체 읽기
+    PATCH  /api/agent/v1/notes/{id}            고치기·이름 변경·옮기기 (expected_revision 필수)
+    DELETE /api/agent/v1/notes/{id}            휴지통으로
+    POST   /api/agent/v1/notes/{id}/append     끝에 이어 쓰기
+  바꾸는 요청은 모두 Idempotency-Key 가 필수다. 허용 폴더 밖과 완전 삭제는 주소 자체가 없다.
 
 사용자 쪽 — 앱 로그인 토큰:
     GET/POST /api/agent-tokens, DELETE /api/agent-tokens/{id}
@@ -155,6 +161,95 @@ def agent_append(
         lambda: agent_service.append_to_note(db, agent, key=idempotency_key or "", note_id=nid, content=body.content),
         size=len(body.content),
         note_id=nid,
+    )
+
+
+class AgentNoteUpdate(BaseModel):
+    expected_revision: Optional[int] = None
+    title: Optional[str] = Field(default=None, max_length=agent_service.MAX_TITLE_CHARS)
+    content: Optional[str] = None
+    folder_id: Optional[uuid.UUID] = None
+
+
+class AgentFolderCreate(BaseModel):
+    name: str
+    parent_id: Optional[uuid.UUID] = None
+
+
+class AgentFolderUpdate(BaseModel):
+    name: Optional[str] = None
+    parent_id: Optional[uuid.UUID] = None
+
+
+IdempotencyKey = Annotated[Optional[str], Header()]
+
+
+@router.get("/agent/v1/notes/{note_id}")
+def agent_read_note(note_id: str, db: Db, agent: Agent):
+    nid = _uid(note_id)
+    return run_logged(db, agent, "read", lambda: agent_service.read_note(db, agent, nid), note_id=nid)
+
+
+@router.patch("/agent/v1/notes/{note_id}")
+def agent_update_note(note_id: str, body: AgentNoteUpdate, db: Db, agent: Agent, idempotency_key: IdempotencyKey = None):
+    nid = _uid(note_id)
+    return run_logged(
+        db,
+        agent,
+        "update",
+        lambda: agent_service.update_note(
+            db,
+            agent,
+            key=idempotency_key or "",
+            note_id=nid,
+            expected_revision=body.expected_revision,
+            title=body.title,
+            content=body.content,
+            folder_id=body.folder_id,
+        ),
+        size=len(body.content or ""),
+        note_id=nid,
+    )
+
+
+@router.delete("/agent/v1/notes/{note_id}")
+def agent_trash_note(note_id: str, db: Db, agent: Agent, idempotency_key: IdempotencyKey = None):
+    nid = _uid(note_id)
+    return run_logged(
+        db, agent, "trash", lambda: agent_service.trash_note(db, agent, key=idempotency_key or "", note_id=nid), note_id=nid
+    )
+
+
+@router.post("/agent/v1/folders")
+def agent_create_folder(body: AgentFolderCreate, db: Db, agent: Agent, idempotency_key: IdempotencyKey = None):
+    return run_logged(
+        db,
+        agent,
+        "folder_create",
+        lambda: agent_service.create_folder(db, agent, key=idempotency_key or "", name=body.name, parent_id=body.parent_id),
+    )
+
+
+@router.patch("/agent/v1/folders/{folder_id}")
+def agent_update_folder(
+    folder_id: str, body: AgentFolderUpdate, db: Db, agent: Agent, idempotency_key: IdempotencyKey = None
+):
+    fid = _uid(folder_id)
+    return run_logged(
+        db,
+        agent,
+        "folder_update",
+        lambda: agent_service.update_folder(
+            db, agent, key=idempotency_key or "", folder_id=fid, name=body.name, parent_id=body.parent_id
+        ),
+    )
+
+
+@router.delete("/agent/v1/folders/{folder_id}")
+def agent_delete_folder(folder_id: str, db: Db, agent: Agent, idempotency_key: IdempotencyKey = None):
+    fid = _uid(folder_id)
+    return run_logged(
+        db, agent, "folder_delete", lambda: agent_service.delete_folder(db, agent, key=idempotency_key or "", folder_id=fid)
     )
 
 

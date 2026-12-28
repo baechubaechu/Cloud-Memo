@@ -12,7 +12,7 @@
     - before_link_update: 노트 이름·위치 변경으로 참조 링크를 자동 갱신하기 직전.
     - ai_undo: AI 가 이어 쓴 묶음을 취소하기 직전.
 
-보관: 7일. 스냅샷을 만들 때마다 그 노트의 오래된 것을 지운다.
+보관: 30일. 스냅샷을 만들 때마다 그 노트의 오래된 것을 지운다.
 
 `reason` 값: periodic_autosave(=시간별 자동 스냅샷), before_merge, restore, before_ai_edit.
 manual / before_delete 는 예전 데이터에만 남아 있다.
@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from app.models import Note, NoteVersion
 
 SNAPSHOT_INTERVAL = timedelta(hours=1)
-RETENTION = timedelta(days=7)
+RETENTION = timedelta(days=30)
 
 VersionReason = Literal[
     "manual",

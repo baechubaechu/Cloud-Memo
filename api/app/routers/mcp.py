@@ -33,11 +33,15 @@ Db = Annotated[Session, Depends(get_db)]
 SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
 INSTRUCTIONS = (
-    "Cloud Memo: the user's personal notes. You can only find notes, create a new note, and append to the "
-    "end of an existing note, and only inside the folders this connection was given. You cannot edit, delete "
-    "or move existing text. Every write needs a request_id that is unique per intended write; if you retry "
-    "the same write, reuse the same request_id so it is not written twice. To continue an existing note, call "
-    "find_notes first and append to the note it returns; do not create a second note with the same title."
+    "Cloud Memo: the user's personal notes. Inside the folders this connection was given (and their "
+    "subfolders) you can find and read notes, create notes, append to them, edit them, rename them, move them "
+    "between those folders, send them to the trash, and create, rename, move and delete folders. Nothing "
+    "outside those folders is visible. Every change needs a request_id that is unique per intended change; "
+    "if you retry the same change, reuse the same request_id so it is not applied twice. To add to an existing "
+    "note, call find_notes first and prefer append_to_note; do not create a second note with the same title. "
+    "To edit, call read_note and pass its revision as expected_revision; if the note changed in between you "
+    "are told to read it again. The user can restore a trashed note for 30 days and can go back to the text "
+    "before your edit from the note's version history."
 )
 
 TOOLS: list[dict[str, Any]] = [
@@ -45,14 +49,14 @@ TOOLS: list[dict[str, Any]] = [
         "name": "find_notes",
         "title": "Find notes",
         "description": (
-            "List notes in the folders this connection may use, newest first, optionally filtered by title. "
-            "Returns id, title, folder path, revision and the last 500 characters of each note. Also returns the "
-            "folders you may write to."
+            "List notes in the folders this connection may use, newest first, optionally filtered by text in "
+            "the title or body. Returns id, title, folder path, revision and the last 500 characters of each "
+            "note (use read_note for the whole text). Also returns the folders you may use."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Text the title must contain. Empty lists recent notes."},
+                "query": {"type": "string", "description": "Text the title or body must contain. Empty lists recent notes."},
                 "folder_id": {"type": "string", "description": "Limit to one allowed folder (id from `folders`)."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
             },
@@ -109,6 +113,117 @@ TOOLS: list[dict[str, Any]] = [
         },
         "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
     },
+    {
+        "name": "read_note",
+        "title": "Read note",
+        "description": "Return the whole Markdown text of one note, with its title, folder, tags and revision.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"note_id": {"type": "string"}},
+            "required": ["note_id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "update_note",
+        "title": "Edit, rename or move note",
+        "description": (
+            "Change a note: replace its whole Markdown body (content), rename it (title), and/or move it to another "
+            "allowed folder (folder_id). Pass the revision you last read as expected_revision; if the note changed "
+            "since, nothing is changed and you must read it again. Links in other notes follow a rename or move. "
+            "To only add text at the end, use append_to_note instead."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "note_id": {"type": "string"},
+                "expected_revision": {"type": "integer", "description": "revision from read_note or find_notes."},
+                "title": {"type": "string", "description": "New title. Omit to keep."},
+                "content": {"type": "string", "description": "New full Markdown body. Omit to keep."},
+                "folder_id": {"type": "string", "description": "Allowed folder to move the note to. Omit to keep."},
+                "request_id": {"type": "string", "description": "Unique id for this change. Reuse it when retrying."},
+            },
+            "required": ["note_id", "expected_revision", "request_id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "delete_note",
+        "title": "Move note to trash",
+        "description": "Send a note to the trash. The user can restore it for 30 days. You cannot delete permanently.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "note_id": {"type": "string"},
+                "request_id": {"type": "string", "description": "Unique id for this change. Reuse it when retrying."},
+            },
+            "required": ["note_id", "request_id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "create_folder",
+        "title": "Create folder",
+        "description": (
+            "Create a subfolder under an allowed folder. If a folder with that name already exists there, it is "
+            "returned instead."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "parent_id": {
+                    "type": "string",
+                    "description": "Allowed folder to create under. May be omitted when the connection has exactly one folder.",
+                },
+                "request_id": {"type": "string", "description": "Unique id for this change. Reuse it when retrying."},
+            },
+            "required": ["name", "request_id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "update_folder",
+        "title": "Rename or move folder",
+        "description": (
+            "Rename a folder (name) and/or move it under another allowed folder (parent_id). The folders this "
+            "connection was given can be renamed but not moved. Links in notes follow the change."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "folder_id": {"type": "string"},
+                "name": {"type": "string", "description": "New name. Omit to keep."},
+                "parent_id": {"type": "string", "description": "Allowed folder to move it under. Omit to keep."},
+                "request_id": {"type": "string", "description": "Unique id for this change. Reuse it when retrying."},
+            },
+            "required": ["folder_id", "request_id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
+    },
+    {
+        "name": "delete_folder",
+        "title": "Delete empty folder",
+        "description": (
+            "Delete a folder that has no notes and no subfolders. Move or trash its contents first. The folders "
+            "this connection was given cannot be deleted."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "folder_id": {"type": "string"},
+                "request_id": {"type": "string", "description": "Unique id for this change. Reuse it when retrying."},
+            },
+            "required": ["folder_id", "request_id"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
+    },
 ]
 
 
@@ -127,6 +242,13 @@ def _optional_uuid(value: Any, field: str) -> Optional[uuid.UUID]:
         return uuid.UUID(str(value))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"{field} 가 올바른 id 가 아닙니다.") from exc
+
+
+def _required_uuid(value: Any, field: str) -> uuid.UUID:
+    parsed = _optional_uuid(value, field)
+    if parsed is None:
+        raise HTTPException(status_code=422, detail=f"{field} 가 필요합니다.")
+    return parsed
 
 
 def _call_tool(db: Session, token: AgentToken, name: str, args: dict) -> dict:
@@ -181,6 +303,73 @@ def _call_tool(db: Session, token: AgentToken, name: str, args: dict) -> dict:
                 ),
                 size=len(content),
                 note_id=note_id,
+            )
+        elif name == "read_note":
+            note_id = _required_uuid(args.get("note_id"), "note_id")
+            payload = run_logged(db, token, "read", lambda: agent_service.read_note(db, token, note_id), note_id=note_id)
+        elif name == "update_note":
+            note_id = _required_uuid(args.get("note_id"), "note_id")
+            folder_id = _optional_uuid(args.get("folder_id"), "folder_id")
+            revision = args.get("expected_revision")
+            if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int)):
+                raise HTTPException(status_code=422, detail="expected_revision 은 정수여야 합니다.")
+            new_title = None if args.get("title") is None else str(args["title"])
+            new_content = None if args.get("content") is None else str(args["content"])
+            payload = run_logged(
+                db,
+                token,
+                "update",
+                lambda: agent_service.update_note(
+                    db,
+                    token,
+                    key=str(args.get("request_id") or ""),
+                    note_id=note_id,
+                    expected_revision=revision,
+                    title=new_title,
+                    content=new_content,
+                    folder_id=folder_id,
+                ),
+                size=len(new_content or ""),
+                note_id=note_id,
+            )
+        elif name == "delete_note":
+            note_id = _required_uuid(args.get("note_id"), "note_id")
+            payload = run_logged(
+                db,
+                token,
+                "trash",
+                lambda: agent_service.trash_note(db, token, key=str(args.get("request_id") or ""), note_id=note_id),
+                note_id=note_id,
+            )
+        elif name == "create_folder":
+            parent_id = _optional_uuid(args.get("parent_id"), "parent_id")
+            payload = run_logged(
+                db,
+                token,
+                "folder_create",
+                lambda: agent_service.create_folder(
+                    db, token, key=str(args.get("request_id") or ""), name=str(args.get("name") or ""), parent_id=parent_id
+                ),
+            )
+        elif name == "update_folder":
+            folder_id = _required_uuid(args.get("folder_id"), "folder_id")
+            parent_id = _optional_uuid(args.get("parent_id"), "parent_id")
+            new_name = None if args.get("name") is None else str(args["name"])
+            payload = run_logged(
+                db,
+                token,
+                "folder_update",
+                lambda: agent_service.update_folder(
+                    db, token, key=str(args.get("request_id") or ""), folder_id=folder_id, name=new_name, parent_id=parent_id
+                ),
+            )
+        elif name == "delete_folder":
+            folder_id = _required_uuid(args.get("folder_id"), "folder_id")
+            payload = run_logged(
+                db,
+                token,
+                "folder_delete",
+                lambda: agent_service.delete_folder(db, token, key=str(args.get("request_id") or ""), folder_id=folder_id),
             )
         else:
             return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
