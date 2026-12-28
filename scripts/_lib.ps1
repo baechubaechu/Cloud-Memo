@@ -35,6 +35,16 @@ function Get-PrimaryLanIp {
     return $null
 }
 
+function Test-DevLanMode {
+    <#
+    .SYNOPSIS
+        개발 서버를 같은 WiFi 의 다른 기기(폰 등)에 열지 여부. 기본은 닫힘 — 이 PC 에서만 접속된다.
+        열려면 실행 전에 `$env:MEMO_DEV_LAN = "1"`. 개발 모드는 자동 로그인이 켜져 있으므로
+        믿을 수 있는 네트워크에서만 연다.
+    #>
+    return ($env:MEMO_DEV_LAN -eq "1")
+}
+
 function Show-DevHostBanner {
     param(
         [string] $Role,        # "API" or "WEB"
@@ -47,8 +57,10 @@ function Show-DevHostBanner {
     if ($LanIp) {
         $port = ($LocalUrl -split ':')[-1]
         Write-Host "  같은 WiFi: http://$($LanIp):$port" -ForegroundColor Green
-    } else {
+    } elseif (Test-DevLanMode) {
         Write-Host "  LAN IP 자동감지 실패 — `$env:MEMO_DEV_LAN_IP 로 직접 지정해 주세요." -ForegroundColor Yellow
+    } else {
+        Write-Host "  이 PC 에서만 접속됩니다. 같은 WiFi 의 폰에서 쓰려면 `$env:MEMO_DEV_LAN = `"1`" 후 다시 실행하세요." -ForegroundColor DarkGray
     }
     Write-Host "================================================="
     Write-Host ""

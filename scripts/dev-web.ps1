@@ -9,9 +9,12 @@ $webDir   = Join-Path $repoRoot "web"
 
 . (Join-Path $PSScriptRoot "_lib.ps1")
 
-# LAN IP 자동 감지: 폰/태블릿에서도 같은 주소가 닿게 NEXT_PUBLIC_API_URL 을 LAN IP 로 세팅.
+# 기본은 이 PC 에서만 접속 (127.0.0.1). 아래 자동 로그인 때문에, LAN 에 열면 같은 WiFi 의
+# 누구나 비밀번호 없이 노트를 볼 수 있다. 폰에서 확인할 때만 MEMO_DEV_LAN=1 로 연다.
+# LAN 모드에서는 폰에서도 같은 주소가 닿게 NEXT_PUBLIC_API_URL 을 LAN IP 로 세팅한다.
 # (localhost 로 두면 폰에서 'localhost' 가 폰 자기 자신을 가리켜서 API 호출이 실패함)
-$lan = Get-PrimaryLanIp
+$lan = if (Test-DevLanMode) { Get-PrimaryLanIp } else { $null }
+$bindHost = if (Test-DevLanMode) { "0.0.0.0" } else { "127.0.0.1" }
 if ($lan) {
     $env:NEXT_PUBLIC_API_URL = "http://$($lan):8000"
 } else {
@@ -35,9 +38,8 @@ try {
         Write-Host "==> npm install" -ForegroundColor Cyan
         npm install
     }
-    Write-Host "==> next dev -H 0.0.0.0 -p 3000" -ForegroundColor Green
-    # 0.0.0.0 으로 명시 바인딩해서 LAN 접속을 보장
-    npx next dev -H 0.0.0.0 -p 3000
+    Write-Host "==> next dev -H $bindHost -p 3000" -ForegroundColor Green
+    npx next dev -H $bindHost -p 3000
 }
 finally {
     Pop-Location

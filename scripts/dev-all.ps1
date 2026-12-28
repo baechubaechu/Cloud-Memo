@@ -1,4 +1,4 @@
-# 로컬 개발 풀스택 한 방에: Postgres(Docker) → API → Web
+﻿# 로컬 개발 풀스택 한 방에: Postgres(Docker) → API → Web
 # 사용법 (레포 루트에서):
 #   powershell.exe -ExecutionPolicy Bypass -File .\scripts\dev-all.ps1
 #
@@ -9,6 +9,7 @@
 # 환경변수:
 #   MEMO_DEV_SKIP_DOCKER=1  — Postgres 를 이미 다른 방식으로 띄운 경우 docker 단계 생략
 #   MEMO_DEV_SKIP_API=1     — API 를 수동으로 띄울 때 API 창 생성 생략 (health 만 대기)
+#   MEMO_DEV_LAN=1          — 같은 WiFi 의 폰 등에서 접속 가능하게 연다 (기본: 이 PC 에서만)
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot

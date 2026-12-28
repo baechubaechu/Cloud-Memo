@@ -16,8 +16,9 @@ if (-not (Test-Path $venvPy)) {
     exit 1
 }
 
-# LAN IP 자동 감지 → CORS 에 자동 추가
-$lan = Get-PrimaryLanIp
+# 기본은 이 PC 에서만 접속 (127.0.0.1). MEMO_DEV_LAN=1 일 때만 LAN 에 열고 CORS 에 LAN IP 를 추가한다.
+$lan = if (Test-DevLanMode) { Get-PrimaryLanIp } else { $null }
+$bindHost = if (Test-DevLanMode) { "0.0.0.0" } else { "127.0.0.1" }
 $origins = @("http://localhost:3000", "http://127.0.0.1:3000")
 if ($lan) {
     $origins += "http://$($lan):3000"
@@ -51,8 +52,8 @@ try {
     Write-Host "==> 초기 사용자 부트스트랩 (이미 있으면 skip)" -ForegroundColor Cyan
     & $venvPy -m app.bootstrap
 
-    Write-Host "==> uvicorn --reload (host 0.0.0.0, port 8000)" -ForegroundColor Green
-    & $venvPy -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+    Write-Host "==> uvicorn --reload (host $bindHost, port 8000)" -ForegroundColor Green
+    & $venvPy -m uvicorn app.main:app --reload --host $bindHost --port 8000
 }
 finally {
     Pop-Location
