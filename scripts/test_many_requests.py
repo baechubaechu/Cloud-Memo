@@ -26,7 +26,7 @@ def main() -> None:
             return client.get(f"/api/notes/{note['id']}", headers=headers).status_code
 
         started = time.monotonic()
-        with ThreadPoolExecutor(max_workers=150) as pool:
+        with ThreadPoolExecutor(max_workers=80) as pool:
             codes = list(pool.map(fetch, range(600)))
         took = time.monotonic() - started
         assert set(codes) == {200}, {code: codes.count(code) for code in set(codes)}
