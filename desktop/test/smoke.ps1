@@ -1,7 +1,7 @@
 ﻿# 앱을 실제 Windows 바탕화면에 설치해 써 본다. 받은 파일 하나를 켜는 것부터 지우는 것까지.
 # 이 사용자에게 설치된 Cloud Memo 를 바꾸고 마지막에 지우므로, 쓰던 PC 에서는 돌리지 않는다.
-#   powershell -File desktop\test\smoke.ps1 -Exe <CloudMemo.exe> -Out <결과 폴더>
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out)
+#   powershell -File desktop\test\smoke.ps1 -Exe <CloudMemo.exe> -Older <옛 버전> -Newer <새 버전> -Out <결과 폴더>
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Older, [Parameter(Mandatory)][string]$Newer, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
@@ -180,12 +180,26 @@ try {
   Clear-Content $log; $server = Start-Server
   Check "reconnects by itself" (WaitUntil { (Seen "/ready-memo") -and (Seen "/ready-widget") } 40); Shot "8-back"
 
-  # 켜 둔 채로 새 버전을 덮어쓴다. 사용자가 지운 바로 가기는 되살리지 않는다.
-  Remove-Item $icon; Set-Content "$program.config" "old"; $before = (App).Id; Clear-Content $log
+  # 받은 파일을 바탕화면에 두고 눌러도 다시 설치하지 않고 창만 띄운다. 옛 버전 파일이어도 마찬가지.
+  $copy = Join-Path ([Environment]::GetFolderPath("DesktopDirectory")) "CloudMemo.exe"
+  $m = Memo; $before = (App).Id; $version = (Get-Item $program).VersionInfo.FileVersion; Clear-Content $log
+  foreach ($file in $Exe, $Older) {
+    Copy-Item $file $copy -Force; $name = if ($file -eq $Exe) { "same" } else { "older" }
+    [void][W]::SendMessage($m, 0x10, 0, 0); Start-Sleep 1
+    [void](Start-Process $copy -PassThru).WaitForExit(20000)
+    Check "$name version on the desktop opens the window" (WaitUntil { [W]::IsWindowVisible($m) -and [W]::GetForegroundWindow() -eq $m } 10)
+    Start-Sleep 4
+    Check "$name version does not reinstall" ((App).Id -eq $before -and (Get-Item $program).VersionInfo.FileVersion -eq $version -and -not (Seen "/ready-memo"))
+  }
+
+  # 켜 둔 채로 새 버전을 덮어쓴다. 사용자가 지운 바로 가기는 되살리지 않고, 바탕화면에 둔 옛 파일은 새것으로 바꾼다.
+  Remove-Item $icon; Copy-Item $Newer $setup -Force; $latest = (Get-Item $Newer).VersionInfo.FileVersion
   Check "update finishes" ((Start-Process $setup -PassThru).WaitForExit(40000))
   Check "update restarts the app" (WaitUntil { (App) -and (App).Id -ne $before -and (Seen "/ready-memo") } 40)
-  Check "update replaces the files" ((Get-Content "$program.config" -Raw) -match "PerMonitorV2")
+  Check "update replaces the files" ((Get-Item $program).VersionInfo.FileVersion -eq $latest)
   Check "update keeps removed shortcuts removed" (-not (Test-Path $icon))
+  Check "update refreshes the copy on the desktop" ((Get-Item $copy).VersionInfo.FileVersion -eq $latest)
+  Remove-Item $copy
 
   # 지우기.
   Check "uninstall finishes" ((Start-Process $program -ArgumentList "--uninstall", "--quiet" -PassThru).WaitForExit(40000))

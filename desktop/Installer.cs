@@ -10,6 +10,7 @@ namespace CloudMemo;
 
 /// <summary>
 /// 받은 파일을 켜면 이 사용자에게만 설치한다 (관리자 권한이 필요 없다). 새 버전도 같은 방법으로 덮어쓴다.
+/// 같은 버전이거나 옛 버전이면 설치된 앱을 띄우기만 한다. 그래서 받은 파일을 바탕화면에 두고 눌러도 된다.
 /// </summary>
 internal static class Installer
 {
@@ -27,7 +28,20 @@ internal static class Installer
     public static bool IsInstalledCopy =>
         string.Equals(Application.ExecutablePath, ProgramFile, StringComparison.OrdinalIgnoreCase);
 
-    public static void Install()
+    public static void InstallOrOpen()
+    {
+        if (!(File.Exists(ProgramFile) && File.Exists(ProgramFile + ".config")
+                && VersionOf(ProgramFile) >= VersionOf(Application.ExecutablePath))) Install();
+        else StartInstalled();
+    }
+
+    private static void StartInstalled() =>
+        Process.Start(new ProcessStartInfo(ProgramFile) { UseShellExecute = false })?.Dispose();
+
+    private static Version VersionOf(string file) =>
+        Version.TryParse(FileVersionInfo.GetVersionInfo(file).FileVersion, out var version) ? version : new Version(0, 0);
+
+    private static void Install()
     {
         var update = File.Exists(ProgramFile);
         if (!StopRunning())
@@ -58,7 +72,27 @@ internal static class Installer
             key.SetValue("NoModify", 1, RegistryValueKind.DWord);
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
-        Process.Start(new ProcessStartInfo(ProgramFile) { UseShellExecute = false })?.Dispose();
+        RefreshDesktopCopy();
+        StartInstalled();
+    }
+
+    /// <summary>
+    /// 사용자가 바탕화면에 둔 옛 실행 파일을 새것으로 바꾼다. 1.1 은 켤 때마다 자기 버전으로 다시 설치하므로
+    /// 그대로 두면 새 버전을 되돌린다.
+    /// </summary>
+    private static void RefreshDesktopCopy()
+    {
+        var copy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CloudMemo.exe");
+        if (!File.Exists(copy) || string.Equals(copy, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)) return;
+        if (FileVersionInfo.GetVersionInfo(copy).ProductName != "Cloud Memo" || VersionOf(copy) >= VersionOf(ProgramFile)) return;
+        try
+        {
+            File.Copy(ProgramFile, copy, overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 못 바꿔도 설치는 끝났다.
+        }
     }
 
     public static void Uninstall(bool quiet)

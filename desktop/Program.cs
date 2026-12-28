@@ -20,7 +20,7 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         if (args.Contains("--uninstall")) Installer.Uninstall(args.Contains("--quiet"));
-        else if (!Installer.IsInstalledCopy) Installer.Install();
+        else if (!Installer.IsInstalledCopy) Installer.InstallOrOpen();
         else Run(args.Contains("--background"));
     }
 

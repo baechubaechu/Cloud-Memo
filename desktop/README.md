@@ -6,6 +6,7 @@
 ## 설치와 사용
 
 `CloudMemo.exe` 하나를 켜면 이 사용자에게 설치되고(관리자 권한 필요 없음) 바로 뜬다. 새 버전도 받은 파일을 켜면 덮어쓴다.
+이미 같은 버전이나 더 새 버전이 설치돼 있으면 설치된 앱의 창만 띄운다. 받은 파일을 바탕화면에 두고 켜도 된다.
 서명하지 않은 프로그램이라 처음에 "Windows의 PC 보호" 창이 뜰 수 있다 → 추가 정보 → 실행.
 
 - 메모 창과 위젯은 로그인을 같이 쓴다. 위젯에서 누른 노트는 메모 창에서 열린다. 바깥 링크는 기본 브라우저로 간다.
@@ -21,10 +22,11 @@
 
 .NET Framework 4.8 과 WebView2 런타임을 쓴다. 둘 다 Windows 11 에 들어 있다. .NET SDK 8 이 있으면 리눅스에서도 빌드된다.
 저장소가 공개라 메모 앱 주소는 빌드할 때 넣는다. 넣지 않으면 처음 켤 때 묻는다.
+버전 번호는 빌드한 시각으로 저절로 올라간다.
 
 ```
 dotnet build desktop -c Release -o out/build -p:DefaultAddress=https://memo.example.org
-powershell -File desktop\test\smoke.ps1 -Exe out\build\CloudMemo.exe -Out out\smoke
+powershell -File desktop\test\smoke.ps1 -Exe out\build\CloudMemo.exe -Older <옛 버전.exe> -Newer <새 버전.exe> -Out out\smoke
 ```
 
 시험은 설치부터 지우기까지 실제로 하므로 쓰던 PC 에서는 돌리지 않는다. GitHub Actions 의 "Desktop app" 이 이 폴더가 바뀔 때마다 돌린다.

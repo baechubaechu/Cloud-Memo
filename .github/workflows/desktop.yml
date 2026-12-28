@@ -16,10 +16,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - run: dotnet build desktop -c Release -o out/older -p:Version=1.0.0
+      - run: dotnet build desktop -c Release -o out/newer -p:Version=99.0.0
       - run: dotnet build desktop -c Release -o out/build
       - name: Install and use it on a real desktop
         shell: powershell
-        run: desktop/test/smoke.ps1 -Exe out/build/CloudMemo.exe -Out out/smoke
+        run: desktop/test/smoke.ps1 -Exe out/build/CloudMemo.exe -Older out/older/CloudMemo.exe -Newer out/newer/CloudMemo.exe -Out out/smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:

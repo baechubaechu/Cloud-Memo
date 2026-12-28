@@ -10,7 +10,9 @@
     <RootNamespace>CloudMemo</RootNamespace>
     <Product>Cloud Memo</Product>
     <AssemblyTitle>Cloud Memo</AssemblyTitle>
-    <Version>1.1.0</Version>
+    <!-- 빌드할 때마다 올라간다: 1.2.<2020년부터의 날 수>.<그날의 분> (UTC). 옛 파일이 새 버전을 덮어쓰지 않게 비교하는 데 쓴다. -->
+    <Version Condition="'$(Version)' == ''">1.2.$([System.DateTime]::UtcNow.Subtract($([System.DateTime]::Parse('2020-01-01'))).Days).$([System.Convert]::ToInt32($([MSBuild]::Add($([MSBuild]::Multiply($([System.DateTime]::UtcNow.Hour), 60)), $([System.DateTime]::UtcNow.Minute)))))</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
