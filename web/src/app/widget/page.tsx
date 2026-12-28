@@ -7,7 +7,7 @@ import { useAuth } from "@/app/providers";
 import { DesktopWidget } from "@/components/widget/DesktopWidget";
 import { loginPath } from "@/lib/appLinks";
 
-/** 바탕화면 위젯 화면. Windows 위젯 프로그램(desktop-widget/)이 띄운다. */
+/** 바탕화면 위젯 화면. Windows 앱(desktop/)이 띄운다. */
 export default function WidgetPage() {
   const { token, setToken } = useAuth();
   const router = useRouter();

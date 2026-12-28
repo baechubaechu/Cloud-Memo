@@ -1,0 +1,62 @@
+// 앱 바깥에서 온 부탁을 받는다.
+// - 주소(/memo?note=, ?today=1): 처음 열 때 한 번. 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
+//   노트는 폴더와 템플릿 설정을 읽은 뒤에 연다. 새로고침할 때 또 열지 않게 주소는 지운다.
+// - window.cloudMemoHost: Windows 앱(desktop/)이 떠 있는 화면을 새로 열지 않고 노트를 옮기거나 저장시킨다.
+
+import { useEffect, useRef } from "react";
+import { parseMemoLink } from "@/lib/appLinks";
+import { useStableHandlers } from "./useStableHandlers";
+
+type Options = {
+  /** 폴더와 템플릿 설정을 읽었는지. 그 전에는 어느 노트가 오늘 노트인지 알 수 없다. */
+  ready: boolean;
+  openNote: (id: string) => void;
+  openToday: () => void;
+  saveNow: () => void;
+};
+
+type AppHost = { open: (search: string) => boolean; save: () => boolean };
+
+declare global {
+  interface Window {
+    cloudMemoHost?: AppHost;
+  }
+}
+
+export function useAppLinks({ ready, ...options }: Options) {
+  const handlers = useStableHandlers(options);
+  const readyRef = useRef(ready);
+  readyRef.current = ready;
+  const todayPendingRef = useRef(false);
+
+  useEffect(() => {
+    if (!window.location.search) return;
+    todayPendingRef.current = parseMemoLink(window.location.search).today;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !todayPendingRef.current) return;
+    todayPendingRef.current = false;
+    handlers.openToday();
+  }, [handlers, ready]);
+
+  useEffect(() => {
+    window.cloudMemoHost = {
+      open: (search) => {
+        const link = parseMemoLink(search);
+        if (link.noteId) handlers.openNote(link.noteId);
+        else if (link.today && readyRef.current) handlers.openToday();
+        else if (link.today) todayPendingRef.current = true;
+        return true;
+      },
+      save: () => {
+        handlers.saveNow();
+        return true;
+      },
+    };
+    return () => {
+      delete window.cloudMemoHost;
+    };
+  }, [handlers]);
+}

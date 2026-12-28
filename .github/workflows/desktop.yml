@@ -1,10 +1,10 @@
-name: Desktop widget
+name: Desktop app
 
 on:
   push:
     paths:
-      - "desktop-widget/**"
-      - ".github/workflows/desktop-widget.yml"
+      - "desktop/**"
+      - ".github/workflows/desktop.yml"
   workflow_dispatch:
 
 jobs:
@@ -16,10 +16,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - run: dotnet build desktop-widget/CloudMemoWidget.csproj -c Release -o out/CloudMemoWidget
-      - name: Run it on a real desktop
+      - run: dotnet build desktop -c Release -o out/build
+      - name: Install and use it on a real desktop
         shell: powershell
-        run: desktop-widget/test/smoke.ps1 -Exe out/CloudMemoWidget/CloudMemoWidget.exe -Out out/smoke
+        run: desktop/test/smoke.ps1 -Exe out/build/CloudMemo.exe -Out out/smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -29,5 +29,5 @@ jobs:
             out/smoke/requests.log
       - uses: actions/upload-artifact@v4
         with:
-          name: CloudMemoWidget
-          path: out/CloudMemoWidget
+          name: CloudMemo
+          path: out/build/CloudMemo.exe

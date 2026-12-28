@@ -2,7 +2,7 @@ using System;
 using System.Text;
 using System.Windows.Forms;
 
-namespace CloudMemoWidget;
+namespace CloudMemo;
 
 /// <summary>
 /// 위젯을 바탕화면 바로 위, 다른 모든 창 아래에 둔다.
@@ -111,7 +111,7 @@ internal sealed class DesktopLayer : IDisposable
     {
         public MarkerWindow() => CreateHandle(new CreateParams
         {
-            Caption = "CloudMemoWidgetMarker",
+            Caption = "CloudMemoMarker",
             Style = unchecked((int)0x80000000), // WS_POPUP, 보이지 않음
             ExStyle = Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE,
         });

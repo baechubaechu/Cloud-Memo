@@ -34,7 +34,7 @@ cloud-memo/
 ├── caddy/Caddyfile            # /api/* → memo-api, 그 외는 정적 화면 (+ 보안 헤더). 허브용은 Caddyfile.hub
 ├── api/                       # FastAPI
 ├── web/                       # Next.js
-├── desktop-widget/            # Windows 바탕화면 위젯
+├── desktop/                   # Windows 앱과 바탕화면 위젯
 ├── docs/                      # 로드맵, 기능별 설명, 직접 확인 목록
 ├── scripts/                   # 개발·백업·가져오기 스크립트와 테스트
 └── data/                      # 호스트 마운트 (DATA_DIR)
@@ -153,7 +153,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | 템플릿 / 오늘 노트 | ✅ Templater 문법, 폴더별 자동 적용 — [`docs/TEMPLATES.md`](./docs/TEMPLATES.md) |
 | 단축키 설정 | ✅ 명령·노트·템플릿 — [`docs/SHORTCUTS.md`](./docs/SHORTCUTS.md) |
 | 캘린더 | ✅ 데일리 노트, 할 일, 구글 일정 — [`docs/CALENDAR.md`](./docs/CALENDAR.md) |
-| 바탕화면 위젯 (Windows) | ✅ [`desktop-widget/`](./desktop-widget/README.md) |
+| 바탕화면 위젯 (Windows) | ✅ [`desktop/`](./desktop/README.md) |
 | 버전 히스토리 | ✅ 편집 중 1시간마다 + 병합 직전 자동 스냅샷, 7일 보관, 되돌리기 |
 | 검색 (제목·본문·태그·첨부 파일명) | ✅ ILIKE + pg_trgm 인덱스 |
 | 이미지 첨부 + 썸네일 | ✅ Pillow 480px 자동 |

@@ -1,6 +1,6 @@
 "use client";
 // 바탕화면 위젯 화면: 오늘 일정, 오늘 노트의 할 일(체크·추가), 작은 달력. 데이터는 캘린더 화면과 같은
-// API 에서 온다. 노트는 여기서 열지 않고 새 창으로 넘긴다 — 위젯 프로그램이 기본 브라우저로 연다.
+// API 에서 온다. 노트는 여기서 열지 않고 새 창으로 넘긴다 — Windows 앱에서는 메모 창이 받는다.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError, api, type CalendarDay, type CalendarEvent } from "@/lib/api";
@@ -177,7 +177,7 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
 
   return (
     <main className="flex h-dvh select-none flex-col overflow-hidden bg-paper text-ink-900">
-      {/* 위젯 프로그램에서는 이 줄을 끌어 창을 옮긴다. */}
+      {/* Windows 앱에서는 이 줄을 끌어 창을 옮긴다. */}
       <header className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3 [-webkit-app-region:drag] [app-region:drag]">
         <h1 className="flex-1 text-[17px] font-semibold tracking-tight">
           {now.getMonth() + 1}월 {now.getDate()}일 <span className="font-normal text-ink-900/65">{WEEKDAYS[now.getDay()]}요일</span>

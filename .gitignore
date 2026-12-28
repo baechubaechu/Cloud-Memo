@@ -37,6 +37,6 @@ Thumbs.db
 # Uploads (local dev)
 data/
 
-# 바탕화면 위젯 (desktop-widget)
-desktop-widget/bin/
-desktop-widget/obj/
+# Windows 앱 (desktop)
+desktop/bin/
+desktop/obj/

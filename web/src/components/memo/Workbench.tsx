@@ -23,7 +23,6 @@ import type {
   TemplateSettings,
 } from "@/lib/api";
 import { ApiError, api } from "@/lib/api";
-import { parseMemoLink } from "@/lib/appLinks";
 import { offlineStore } from "@/lib/offlineStore";
 import { type OverlayDrawingLayerHandle, type OverlayDrawingTool } from "./OverlayDrawingLayer";
 import type {
@@ -42,7 +41,7 @@ import { dayToDate } from "./calendarDates";
 import { useCalendar } from "./useCalendar";
 import { useCompactLayout, usePanelOverlay } from "./compactLayout";
 import { HistoryButtons, WorkbenchTabs } from "./WorkbenchTabs";
-import { canStep } from "./noteTabs";
+import { canStep, revealNote } from "./noteTabs";
 import { clearStoredTabs, useNoteTabs } from "./useNoteTabs";
 import { useTabActions } from "./useTabActions";
 import { WorkbenchRibbon } from "./WorkbenchRibbon";
@@ -63,6 +62,7 @@ import { useNoteSync } from "./useNoteSync";
 import { useAutosave } from "./useAutosave";
 import { useSidebarTree } from "./useSidebarTree";
 import { useEditorSession } from "./useEditorSession";
+import { useAppLinks } from "./useAppLinks";
 import { useNoteLoader } from "./useNoteLoader";
 import { useTodoPanel } from "./useTodoPanel";
 import { useCommandPalette } from "./useCommandPalette";
@@ -885,20 +885,15 @@ export function MemoWorkbench({
     handleApiError,
   });
 
-  // 바깥에서 온 주소(/memo?note=, ?today=1). 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
-  // 노트는 설정을 읽은 뒤에 연다. 새로고침할 때 또 열지 않게 주소는 지운다.
-  const openTodayFromLinkRef = useRef(false);
-  useEffect(() => {
-    if (!window.location.search) return;
-    openTodayFromLinkRef.current = parseMemoLink(window.location.search).today;
-    window.history.replaceState(window.history.state, "", window.location.pathname);
-  }, []);
-  useEffect(() => {
-    if (metaStatus !== "ready" || !openTodayFromLinkRef.current) return;
-    openTodayFromLinkRef.current = false;
-    void handleOpenTodayNote();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [metaStatus]);
+  useAppLinks({
+    ready: metaStatus === "ready",
+    openNote: (id) => {
+      setCalendarOpen(false);
+      void goToTabs((state) => revealNote(state, id));
+    },
+    openToday: () => void handleOpenTodayNote(),
+    saveNow: () => flushAutosaveRef.current(),
+  });
 
   const baseCommands = buildAppCommands({
     activeNoteId,

@@ -1,0 +1,18 @@
+// 시험용 가짜 메모 앱. 받은 요청의 주소를 한 줄씩 파일에 적는다. 화면이 하는 일도 요청으로 알린다.
+const fs = require("node:fs");
+const [, , log] = process.argv;
+const style = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:16px sans-serif;color:#fff}
+header{height:60px;-webkit-app-region:drag;app-region:drag;background:#054}button{display:block;width:100%;height:100px}</style>`;
+const pages = {
+  "/widget": `${style}<body style="background:#0a7f5a"><header>drag</header>
+<button onclick="window.open('/memo?today=1','_blank','noopener')">open</button>
+<script>localStorage.setItem("login","widget");addEventListener("load",()=>fetch("/ready-widget"))</script>`,
+  "/memo": `${style}<body style="background:#246"><button onclick="window.open('http://localhost:8099/outside','_blank','noopener')">outside</button>
+<script>window.cloudMemoHost={open:(search)=>{fetch("/opened"+search);fetch("/login-from-"+localStorage.getItem("login"));return true},
+save:()=>{fetch("/saved");return true}};addEventListener("load",()=>fetch("/ready-memo"))</script>`,
+};
+require("node:http").createServer((request, response) => {
+  fs.appendFileSync(log, `${request.url}\n`);
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
+  response.end(pages[request.url.split("?")[0]] ?? "ok");
+}).listen(8099);

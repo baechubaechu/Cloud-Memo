@@ -1,6 +1,6 @@
-﻿# 위젯을 실제 Windows 바탕화면에 띄워 본다: 화면 읽기, 다른 창 아래에 있기, 바탕화면 보기에서 남기,
-# 끌어 옮기기, 링크를 브라우저로 넘기기, 다시 켰을 때 자리 기억, 두 번 켜지 않기.
-#   powershell -File desktop-widget\test\smoke.ps1 -Exe <CloudMemoWidget.exe> -Out <결과 폴더>
+﻿# 앱을 실제 Windows 바탕화면에 설치해 써 본다. 받은 파일 하나를 켜는 것부터 지우는 것까지.
+# 이 사용자에게 설치된 Cloud Memo 를 바꾸고 마지막에 지우므로, 쓰던 PC 에서는 돌리지 않는다.
+#   powershell -File desktop\test\smoke.ps1 -Exe <CloudMemo.exe> -Out <결과 폴더>
 param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -12,6 +12,8 @@ public static class W {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
@@ -34,7 +36,7 @@ public static class W {
     var all = new StringBuilder();
     for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero; h = GetWindow(h, 2)) {
       var c = new StringBuilder(64); GetClassName(h, c, 64); var t = new StringBuilder(64); GetWindowText(h, t, 64);
-      if (!IsWindowVisible(h) && !t.ToString().StartsWith("CloudMemo")) continue;
+      if (!IsWindowVisible(h) && !t.ToString().StartsWith("CloudMemoMarker")) continue;
       RECT r; GetWindowRect(h, out r);
       all.AppendFormat("      {0} [{1}] {2},{3},{4},{5}{6}\n", c, t, r.L, r.T, r.R, r.B, (GetWindowLong(h, -20) & 8) != 0 ? " topmost" : "");
     }
@@ -46,7 +48,9 @@ public static class W {
 [void][W]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Out | Out-Null
 $log = Join-Path $Out "requests.log"; Set-Content $log ""
-$data = Join-Path $Out "data"; New-Item -ItemType Directory -Force $data | Out-Null
+$data = Join-Path $env:LOCALAPPDATA "CloudMemo"; $program = Join-Path $env:LOCALAPPDATA "Programs\CloudMemo\CloudMemo.exe"
+if ((Test-Path $data) -or (Test-Path $program)) { throw "Cloud Memo is already installed for this user. Not touching it." }
+New-Item -ItemType Directory -Force $data | Out-Null
 Set-Content (Join-Path $data "settings.txt") "address=http://127.0.0.1:8099"
 $script:failed = 0
 
@@ -63,23 +67,46 @@ function Shot($name) {
   $image.Save((Join-Path $Out "$name.png")); $image.Dispose()
 }
 function Widget { [W]::FindWindow([NullString]::Value, "Cloud Memo 위젯") }
+function Memo { [W]::FindWindow([NullString]::Value, "Cloud Memo") }
+function Seen($path) { (Get-Content $log) -contains $path }
+function App { Get-Process CloudMemo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $program } }
+function Quit { $e = [Threading.EventWaitHandle]::OpenExisting("Local\CloudMemo.Quit"); [void]$e.Set(); $e.Dispose(); WaitUntil { -not (App) } 20 }
+function RunKey { Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" }
+function Start-Server { Start-Process node -ArgumentList "`"$PSScriptRoot\server.cjs`"", "`"$log`"" -PassThru -WindowStyle Hidden }
 function Rect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r); $r }
 function OnTopAtCenter($h) { $r = Rect $h; [W]::TopAt(($r.L + $r.R) / 2, ($r.T + $r.B) / 2) -eq $h }
-function Start-Widget { Start-Process $Exe -ArgumentList "--data", "`"$data`"" -PassThru }
 function Click($x, $y) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 200; [W]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 100; [W]::mouse_event(4,0,0,0,0) }
 
-$server = Start-Process node -ArgumentList "`"$PSScriptRoot\server.cjs`"", "`"$log`"" -PassThru -WindowStyle Hidden
-$widget = $null; $cover = $null
+$menu = Join-Path ([Environment]::GetFolderPath("Programs")) "Cloud Memo.lnk"
+$icon = Join-Path ([Environment]::GetFolderPath("DesktopDirectory")) "Cloud Memo.lnk"
+$uninstall = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\CloudMemo"
+$server = Start-Server; $cover = $null
 try {
   $shell = New-Object -ComObject Shell.Application
   $shell.MinimizeAll(); Start-Sleep 2
-  $widget = Start-Widget
-  Check "page loads" (WaitUntil { (Get-Content $log) -contains "/ready" } 60)
-  $h = Widget
-  Check "window is visible" ([W]::IsWindowVisible($h))
-  Check "hidden from Alt+Tab" (([W]::GetWindowLong($h, -20) -band 0x80) -ne 0)
-  Start-Sleep 2; Shot "1-desktop"
-  Check "visible on the desktop" (OnTopAtCenter $h)
+
+  # 설치: 받은 파일은 이것 하나뿐이다.
+  $download = Join-Path $Out "download"; New-Item -ItemType Directory -Force $download | Out-Null
+  $setup = Join-Path $download "CloudMemo-setup.exe"; Copy-Item $Exe $setup
+  Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" CloudMemoWidget "old.exe"
+  Check "setup finishes" ((Start-Process $setup -PassThru).WaitForExit(30000))
+  Check "installs and starts" (WaitUntil { App })
+  Check "adds shortcuts" ((Test-Path $menu) -and (Test-Path $icon))
+  Check "is listed in installed apps" ((Get-ItemProperty $uninstall).DisplayName -eq "Cloud Memo")
+  Check "starts with Windows" ((RunKey).CloudMemo -eq "`"$program`" --background")
+  Check "replaces the old widget" ($null -eq (RunKey).CloudMemoWidget)
+  Check "memo window loads" (WaitUntil { Seen "/ready-memo" } 60)
+  Check "widget loads" (WaitUntil { Seen "/ready-widget" } 60)
+  $m = Memo; $h = Widget; Start-Sleep 2; Shot "0-first-start"
+  Check "memo window is in front" (OnTopAtCenter $m)
+  Check "typing goes to the page" ([W]::GetForegroundWindow() -eq $m)
+
+  # 메모 창을 닫아도 위젯은 남는다.
+  [void][W]::SendMessage($m, 0x10, 0, 0); Start-Sleep 2; Shot "1-desktop"
+  Check "closing the memo window saves first" (Seen "/saved")
+  Check "closing the memo window keeps the widget" (-not [W]::IsWindowVisible($m) -and [W]::IsWindowVisible($h))
+  Check "widget is hidden from Alt+Tab" (([W]::GetWindowLong($h, -20) -band 0x80) -ne 0)
+  Check "widget is visible on the desktop" (OnTopAtCenter $h)
 
   # 다른 창으로 덮는다.
   $cover = Start-Process powershell -PassThru -ArgumentList '-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = \"WidgetCover\"; $f.WindowState = \"Maximized\"; [void]$f.ShowDialog()'
@@ -110,28 +137,58 @@ try {
   Check "dragging the header moves it" (($r.L - $moved.L) -gt 50)
   Shot "5-moved"
 
-  # 링크는 기본 브라우저로.
-  Click ($moved.L + 150) ($moved.T + 110)
-  Check "links open in the browser" (WaitUntil { (Get-Content $log) -contains "/memo?today=1" } 60)
-
-  # 두 번 켜면 하나만 남고, 껐다 켜면 제자리에 뜬다.
-  $second = Start-Widget
-  Check "second start exits" ($second.WaitForExit(10000))
-  Stop-Process $widget -Force; $widget.WaitForExit(); Start-Sleep 2
+  # 위젯에서 누른 노트는 메모 창에서 열린다. 화면을 새로 열지 않는다.
   Clear-Content $log
-  $widget = Start-Widget
-  Check "starts again" (WaitUntil { (Get-Content $log) -contains "/ready" } 60)
+  Click ($moved.L + 150) ($moved.T + 110)
+  Check "widget links open in the memo window" (WaitUntil { Seen "/opened?today=1" })
+  Start-Sleep 1; Shot "6-opened"
+  Check "memo window comes to the front" ([W]::IsWindowVisible($m) -and [W]::GetForegroundWindow() -eq $m)
+  Check "page is not reloaded" (-not (Seen "/ready-memo"))
+  Check "both windows share the login" (Seen "/login-from-widget")
+
+  # 바깥 링크는 기본 브라우저로.
+  $r = Rect $m; Click (($r.L + $r.R) / 2) ($r.T + 90)
+  Check "outside links open in the browser" (WaitUntil { Seen "/outside" } 60)
+  Start-Sleep 2; Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { [void]$_.CloseMainWindow() }
+
+  # 이미 켜져 있을 때 또 켜면 닫아 둔 창이 다시 나온다.
+  [void][W]::SetWindowPos($m, 0, 60, 40, 700, 500, 0x14); Start-Sleep 1
+  [void][W]::SendMessage($m, 0x10, 0, 0); Start-Sleep 1
+  $second = Start-Process $program -PassThru
+  Check "second start shows the window" (WaitUntil { [W]::IsWindowVisible($m) } 10)
+  Check "second start exits" ($second.WaitForExit(10000))
+
+  # 끝냈다 켜면 제자리에 뜬다. 자동 실행이면 위젯만.
+  Check "quits" (Quit)
+  Clear-Content $log
+  Start-Process $program -ArgumentList "--background"
+  Check "starts again" (WaitUntil { Seen "/ready-widget" } 60)
   $again = Rect (Widget)
-  Check "remembers its place" ($again.L -eq $moved.L -and $again.T -eq $moved.T)
+  Check "widget remembers its place" ($again.L -eq $moved.L -and $again.T -eq $moved.T)
+  Check "starts quietly with Windows" (-not [W]::IsWindowVisible((Memo)))
+  Start-Process $program; Check "memo window opens later" (WaitUntil { Seen "/ready-memo" } 30)
+  $r = Rect (Memo)
+  Check "memo window remembers its place" ($r.L -eq 60 -and $r.T -eq 40 -and ($r.R - $r.L) -eq 700)
 
   # 서버가 없을 때 켜도 서버가 돌아오면 이어진다.
-  Stop-Process $widget -Force; $widget.WaitForExit(); Stop-Process $server -Force; Start-Sleep 2
-  $widget = Start-Widget; Start-Sleep 6; Shot "6-offline"
-  Clear-Content $log
-  $server = Start-Process node -ArgumentList "`"$PSScriptRoot\server.cjs`"", "`"$log`"" -PassThru -WindowStyle Hidden
-  Check "reconnects by itself" (WaitUntil { (Get-Content $log) -contains "/ready" } 40)
+  [void](Quit); Stop-Process $server -Force; Start-Sleep 1
+  Start-Process $program; Start-Sleep 6; Shot "7-offline"
+  Clear-Content $log; $server = Start-Server
+  Check "reconnects by itself" (WaitUntil { (Seen "/ready-memo") -and (Seen "/ready-widget") } 40)
+
+  # 켜 둔 채로 새 버전을 덮어쓴다. 사용자가 지운 바로 가기는 되살리지 않는다.
+  Remove-Item $icon; Set-Content "$program.config" "old"; $before = (App).Id; Clear-Content $log
+  Check "update finishes" ((Start-Process $setup -PassThru).WaitForExit(40000))
+  Check "update restarts the app" (WaitUntil { (App) -and (App).Id -ne $before -and (Seen "/ready-memo") } 40)
+  Check "update replaces the files" ((Get-Content "$program.config" -Raw) -match "PerMonitorV2")
+  Check "update keeps removed shortcuts removed" (-not (Test-Path $icon))
+
+  # 지우기.
+  Check "uninstall finishes" ((Start-Process $program -ArgumentList "--uninstall", "--quiet" -PassThru).WaitForExit(40000))
+  Check "uninstall removes everything" (WaitUntil { -not ((App) -or (Test-Path $menu) -or (Test-Path $uninstall) -or (Test-Path $program) -or (Test-Path $data) -or (RunKey).CloudMemo) } 30)
 } finally {
-  foreach ($process in $widget, $cover, $server) { if ($process -and -not $process.HasExited) { Stop-Process $process -Force } }
+  App | Stop-Process -Force
+  foreach ($process in $cover, $server) { if ($process -and -not $process.HasExited) { Stop-Process $process -Force } }
 }
 if ($script:failed) { Write-Host "$script:failed check(s) failed"; exit 1 }
 Write-Host "ALL CHECKS PASSED"

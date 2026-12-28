@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- .NET Framework 4.8 은 Windows 10·11 에 들어 있다. 따로 설치할 것이 없고 파일도 작다. -->
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>CloudMemo</AssemblyName>
+    <RootNamespace>CloudMemo</RootNamespace>
+    <Product>Cloud Memo</Product>
+    <AssemblyTitle>Cloud Memo</AssemblyTitle>
+    <Version>1.1.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <DebugType>none</DebugType>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- 저장소가 공개라 주소는 코드에 두지 않는다. 빌드할 때 -p:DefaultAddress=https://... 로 넣으면 묻지 않는다. -->
+    <DefaultAddress></DefaultAddress>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="Microsoft.CSharp" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" GeneratePathProperty="true" />
+    <AssemblyMetadata Include="DefaultAddress" Value="$(DefaultAddress)" />
+  </ItemGroup>
+  <!-- 실행 파일 하나만 주고받게, 필요한 라이브러리와 설정 파일을 안에 넣는다 (Embedded.cs). -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/lib/net462/Microsoft.Web.WebView2.Core.dll" LogicalName="Microsoft.Web.WebView2.Core.dll" Visible="false" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/lib/net462/Microsoft.Web.WebView2.WinForms.dll" LogicalName="Microsoft.Web.WebView2.WinForms.dll" Visible="false" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Web_WebView2)/runtimes/win-x64/native/WebView2Loader.dll" LogicalName="WebView2Loader.dll" Visible="false" />
+    <EmbeddedResource Include="App.config" LogicalName="CloudMemo.exe.config" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,162 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace CloudMemo;
+
+/// <summary>
+/// 메모 앱의 한 화면을 띄우는 칸. 메모 창과 위젯이 같이 쓴다. 메모 앱이 아닌 주소는 기본 브라우저로 넘기고,
+/// 새 창으로 열려는 메모 앱 주소는 LinkOpened 로 알린다. 연결이 안 되면 스스로 다시 시도한다.
+/// </summary>
+internal sealed class MemoView : Panel
+{
+    public static readonly Color Paper = Color.FromArgb(0xfb, 0xfa, 0xf8);
+
+    private readonly Settings _settings;
+    private readonly bool _isWidget;
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Paper, Visible = false };
+    private readonly Label _status = new()
+    {
+        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "메모 앱에 연결하는 중…",
+    };
+    private readonly Timer _retry = new() { Interval = 10_000 };
+    private string _path;
+
+    public MemoView(Settings settings, string path, bool isWidget)
+    {
+        _settings = settings;
+        _path = path;
+        _isWidget = isWidget;
+        Dock = DockStyle.Fill;
+        BackColor = Paper;
+        Controls.Add(_web);
+        Controls.Add(_status);
+        _retry.Tick += (_, _) => Load(_path);
+    }
+
+    /// <summary>화면이 새 창으로 열려고 한 메모 앱 주소 (경로와 뒷부분).</summary>
+    public event Action<string>? LinkOpened;
+
+    public async Task Start(Task<CoreWebView2Environment> environment)
+    {
+        try
+        {
+            await _web.EnsureCoreWebView2Async(await environment);
+        }
+        catch (WebView2RuntimeNotFoundException)
+        {
+            ShowStatus("WebView2 런타임이 필요합니다.\nMicrosoft 사이트에서 설치한 뒤 다시 켜 주세요.");
+            if (!_isWidget) OpenOutside("https://developer.microsoft.com/microsoft-edge/webview2/");
+            return;
+        }
+        catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException)
+        {
+            ShowStatus($"화면을 띄우지 못했습니다.\n{error.Message}");
+            return;
+        }
+        if (IsDisposed) return;
+
+        var core = _web.CoreWebView2;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        if (_isWidget)
+        {
+            core.Settings.IsNonClientRegionSupportEnabled = true; // 화면의 날짜 줄을 끌어 창을 옮긴다
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+        }
+        core.NewWindowRequested += (_, args) =>
+        {
+            args.Handled = true;
+            if (IsMemoAddress(args.Uri)) LinkOpened?.Invoke(new Uri(args.Uri).PathAndQuery);
+            else OpenOutside(args.Uri);
+        };
+        core.NavigationStarting += (_, args) =>
+        {
+            if (IsMemoAddress(args.Uri)) return;
+            args.Cancel = true;
+            OpenOutside(args.Uri); // 구글 연결도 여기로 온다. 구글은 앱 안의 화면에서 로그인하는 것을 막는다.
+        };
+        core.PermissionRequested += (_, args) =>
+        {
+            // 녹음과 템플릿의 클립보드 읽기. 그 밖의 권한은 쓰지 않는다.
+            var used = !_isWidget && IsMemoAddress(args.Uri)
+                && args.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.ClipboardRead;
+            args.State = used ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+        };
+        core.NavigationCompleted += (_, args) =>
+        {
+            // 다른 주소로 가려다 막은 것은 실패가 아니다.
+            if (args.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+            _retry.Enabled = !args.IsSuccess;
+            if (!args.IsSuccess)
+            {
+                ShowStatus("메모 앱에 연결하지 못했습니다.\n잠시 뒤 다시 시도합니다.");
+                return;
+            }
+            _web.Visible = true;
+            _status.Visible = false;
+            if (!_isWidget && Form.ActiveForm == FindForm()) _web.Focus();
+        };
+        core.ProcessFailed += (_, args) =>
+        {
+            if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Application.Restart();
+            else if (args.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) Load(_path);
+        };
+        Load(_path);
+    }
+
+    /// <summary>주소를 새로 연다. 아직 준비되지 않았으면 준비된 뒤 그 주소로 시작한다.</summary>
+    public void Load(string path)
+    {
+        _path = path;
+        _web.CoreWebView2?.Navigate(new Uri(_settings.Address!, path).AbsoluteUri);
+        // 한 번 연 노트 주소를 다시 시도하거나 새로고침할 때 또 열지는 않는다.
+        if (_web.CoreWebView2 is not null && path.StartsWith("/memo?")) _path = "/memo";
+    }
+
+    public void Reload() => Load(_path);
+
+    /// <summary>
+    /// 떠 있는 메모 화면에 부탁한다 (web 의 useAppHost.ts). 쓰던 글을 두고 화면을 새로 열지 않으려는 것.
+    /// 화면이 아직 없거나 로그인 화면이면 false.
+    /// </summary>
+    public async Task<bool> Ask(string call)
+    {
+        if (_web.CoreWebView2 is null) return false;
+        return await _web.CoreWebView2.ExecuteScriptAsync($"window.cloudMemoHost?.{call} === true") == "true";
+    }
+
+    public void FocusPage() => _web.Focus();
+
+    private void ShowStatus(string text)
+    {
+        _status.Text = text;
+        _status.Visible = true;
+        _web.Visible = false;
+    }
+
+    private bool IsMemoAddress(string raw) =>
+        Uri.TryCreate(raw, UriKind.Absolute, out var uri)
+        && Uri.Compare(uri, _settings.Address, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
+
+    private static void OpenOutside(string raw)
+    {
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return;
+        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) return;
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _retry.Dispose();
+        base.Dispose(disposing);
+    }
+}

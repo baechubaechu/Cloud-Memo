@@ -2,7 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace CloudMemoWidget;
+namespace CloudMemo;
 
 /// <summary>처음 켰을 때 메모 앱 주소를 묻는다.</summary>
 internal sealed class AddressDialog : Form
@@ -12,7 +12,7 @@ internal sealed class AddressDialog : Form
 
     public AddressDialog(string current)
     {
-        Text = "Cloud Memo 위젯";
+        Text = "Cloud Memo";
         Font = SystemFonts.MessageBoxFont;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = MinimizeBox = false;
@@ -24,7 +24,7 @@ internal sealed class AddressDialog : Form
 
         _input.Text = current;
         _input.Width = 340;
-        var save = new Button { Text = "위젯 띄우기", AutoSize = true, Anchor = AnchorStyles.Right };
+        var save = new Button { Text = "시작하기", AutoSize = true, Anchor = AnchorStyles.Right };
         save.Click += (_, _) => Save();
         AcceptButton = save;
 
