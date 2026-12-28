@@ -32,6 +32,7 @@ APP_ENV="$(get_env APP_ENV || true)"
 JWT_SECRET="$(get_env JWT_SECRET || true)"
 INITIAL_USER_PASSWORD="$(get_env INITIAL_USER_PASSWORD || true)"
 DOMAIN="$(get_env DOMAIN || true)"
+POSTGRES_PASSWORD="$(get_env POSTGRES_PASSWORD || true)"
 
 if [[ "$APP_ENV" != "production" ]]; then
   echo "[ERROR] deploy/vps/.env 에 APP_ENV=production 이 필요합니다." >&2
@@ -45,6 +46,11 @@ fi
 
 if [[ -z "$INITIAL_USER_PASSWORD" || "$INITIAL_USER_PASSWORD" == "1234" || "$INITIAL_USER_PASSWORD" == change-me* ]]; then
   echo "[ERROR] INITIAL_USER_PASSWORD 를 강한 값으로 바꾸세요." >&2
+  exit 1
+fi
+
+if [[ -z "$POSTGRES_PASSWORD" || "$POSTGRES_PASSWORD" == "memo" || "$POSTGRES_PASSWORD" == change-me* ]]; then
+  echo "[ERROR] POSTGRES_PASSWORD 를 강한 값으로 바꾸세요." >&2
   exit 1
 fi
 

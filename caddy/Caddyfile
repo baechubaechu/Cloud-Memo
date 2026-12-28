@@ -11,12 +11,13 @@
         X-Frame-Options "DENY"
         # referrer 노출 최소화.
         Referrer-Policy "strict-origin-when-cross-origin"
-        # 권한 정책 — 카메라/마이크/위치 사용 안 함.
-        Permissions-Policy "camera=(), microphone=(), geolocation=(), interest-cohort=()"
+        # 권한 정책 — 마이크는 음성 녹음에 쓰므로 이 사이트에만 허용. 카메라/위치는 사용 안 함.
+        Permissions-Policy "camera=(), microphone=(self), geolocation=(), interest-cohort=()"
         # 호스트가 https 일 때만 HSTS 적용 (Caddy는 HTTPS 자동 활성화 시에만 의미가 있음)
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        # CSP — Next.js inline 스크립트 사용을 위해 'unsafe-inline' 허용. 이미지 data:/blob: 첨부 미리보기 허용.
-        Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; font-src 'self' https://cdn.jsdelivr.net data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        # CSP — Next.js inline 스크립트 사용을 위해 'unsafe-inline' 허용. 이미지 data:/blob: 첨부 미리보기,
+        # 녹음·오디오 첨부 재생(blob:) 허용.
+        Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' https://cdn.jsdelivr.net data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         # 서버 이름 노출 제거.
         -Server
     }

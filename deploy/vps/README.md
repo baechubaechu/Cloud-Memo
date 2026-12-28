@@ -30,6 +30,11 @@ python3 -c "import secrets; print(secrets.token_urlsafe(48))"
 docker compose -f deploy/vps/docker-compose.yml --env-file deploy/vps/.env up -d --build
 ```
 
+## 열리는 포트
+
+밖으로 여는 것은 Caddy 의 80·443 뿐입니다. DB(5432)·API(8000)·웹(3000)은 compose 내부 네트워크로만 통합니다.
+DB 에 직접 붙으려면 `docker compose -f deploy/vps/docker-compose.yml exec memo-postgres psql -U memo` 를 씁니다.
+
 ## 접속
 
 - `DOMAIN` 설정 시: `https://<DOMAIN>`

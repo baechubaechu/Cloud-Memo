@@ -1,5 +1,9 @@
 # VPS 프로필 — 레포 루트에서 실행:
 #   docker compose -f deploy/vps/docker-compose.yml --env-file deploy/vps/.env up -d --build
+#
+# 밖으로 여는 포트는 Caddy 의 80·443 뿐이다. DB·API·웹은 compose 내부 네트워크로만 통한다.
+# (`ports:` 로 연 포트는 ufw 같은 호스트 방화벽을 우회해 인터넷에 그대로 열린다.)
+# DB 에 직접 붙어야 하면: docker compose -f deploy/vps/docker-compose.yml exec memo-postgres psql -U memo
 
 services:
   memo-postgres:
@@ -12,8 +16,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-memo}
     volumes:
       - ${DATA_DIR:-./data}/postgres:/var/lib/postgresql/data
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-memo} -d ${POSTGRES_DB:-memo}"]
       interval: 5s
@@ -41,8 +43,6 @@ services:
       - ${DATA_DIR:-./data}/uploads:/data/uploads
       - ${DATA_DIR:-./data}/exports:/data/exports
       - ${DATA_DIR:-./data}/backups:/data/backups
-    ports:
-      - "${API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request, sys; urllib.request.urlopen('http://localhost:8000/api/health', timeout=2); sys.exit(0)"]
       interval: 10s
@@ -61,8 +61,6 @@ services:
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     container_name: memo-web
     restart: unless-stopped
-    ports:
-      - "${WEB_PORT:-3000}:3000"
     depends_on:
       - memo-api
 
