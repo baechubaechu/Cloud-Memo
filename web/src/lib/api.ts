@@ -30,6 +30,8 @@ export type NoteTemplate = {
   content: string;
   shortcut: string | null;
   target_folder_id: string | null;
+  /** 이 폴더들과 하위 폴더에 새 노트를 만들면 이 템플릿을 적용한다. */
+  auto_folder_ids: string[];
   /** "오늘 노트 열기" 가 쓰는 템플릿. 한 개만 켜진다. */
   daily: boolean;
 };
