@@ -8,6 +8,7 @@ Cloud Memo는 **벤더 메모 SaaS가 아닙니다.** 데이터는 사용자가 
 | **VPS** | 본인 임대 서버, 도메인 + HTTPS | [`vps/README.md`](./vps/README.md) |
 | **허브 (저전력)** | 라즈베리 파이, NAS, 24h 가동 집 장치 | [`hub/README.md`](./hub/README.md) |
 | **데스크톱 로컬** | 개발·PC 허브, Docker 최소 | [`desktop-local/README.md`](./desktop-local/README.md) |
+| **기존 Caddy 뒤** | 이미 다른 서비스의 Caddy 가 80·443 을 쓰는 서버 | [`behind-caddy/README.md`](./behind-caddy/README.md) |
 | **클라우드 VM** | AWS Lightsail, Hetzner 등 **본인 계정** VM | [`cloud/README.md`](./cloud/README.md) |
 
 ## 어떤 프로필을 쓸까
