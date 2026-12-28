@@ -1,14 +1,15 @@
 "use client";
-// 바탕화면 위젯 화면: 오늘 일정, 오늘 노트의 할 일(체크·추가), 작은 달력. 데이터는 캘린더 화면과 같은
+// 바탕화면 위젯 화면: 오늘 일정, 오늘 노트의 할 일(체크·추가), 달력(./WidgetCalendar). 데이터는 캘린더 화면과 같은
 // API 에서 온다. 노트는 여기서 열지 않고 새 창으로 넘긴다 — Windows 앱에서는 메모 창이 받는다.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ApiError, api, type CalendarDay, type CalendarEvent } from "@/lib/api";
 import { TODAY_LINK, noteLink } from "@/lib/appLinks";
-import { IconArrowLeft, IconArrowRight, IconCalendar, IconFile, IconPlus } from "../memo/Icons";
-import { WEEKDAYS, addMonths, dayToDate, eventTime, monthGrid, monthLabel, toDayKey } from "../memo/calendarDates";
+import { IconFile, IconPlus } from "../memo/Icons";
+import { WEEKDAYS, dayToDate, eventTime, monthGrid, toDayKey } from "../memo/calendarDates";
 import { useDailyAuto } from "../memo/useDailyAuto";
 import { toggledTodoLine } from "../memo/todoLines";
+import { WidgetCalendar } from "./WidgetCalendar";
 import { addTodo } from "./widgetTodos";
 
 // 늘 켜져 있는 화면이라 서버를 자주 부르지 않는다. 평소에는 변경 번호 한 줄만 묻고, 바뀌었을 때만
@@ -18,13 +19,6 @@ const MAX_POLL_MS = 2 * 60_000;
 const EVENTS_MS = 5 * 60_000;
 
 type Todo = CalendarDay["todos"][number];
-
-// 가로로 넓은 창에서는 할 일과 달력을 나란히 둔다. 달력 한 칸의 높이(--cell)는 창을 따라 커지고, 여섯 주짜리
-// 달도 할 일을 밀어내지 않게 창 높이로도 막는다. 글자 크기는 칸을 따른다.
-const CALENDAR =
-  "shrink-0 border-t border-ink-900/10 px-4 pb-3 pt-2 " +
-  "[--cell:max(28px,min((100vw-32px)/7,(56dvh-80px)/6))] [--day:clamp(12px,calc(var(--cell)*0.36),26px)] " +
-  "wide:w-[60vw] wide:border-l wide:border-t-0 wide:pt-0 wide:[--cell:max(28px,min((60vw-32px)/7,(100dvh-130px)/6))]";
 
 const openInApp = (path: string) => window.open(path, "_blank", "noopener");
 
@@ -47,6 +41,7 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
   const cells = useMemo(() => monthGrid(month), [month]);
   const day = days?.get(today);
   const todos = day?.todos ?? [];
+  const todayEvents = events.filter((event) => event.first_day <= today && today <= event.last_day);
   // 오늘 노트가 없으면 만들어 둔다. 만들면 서버의 변경 번호가 바뀌어 아래 폴링이 다시 읽는다.
   useDailyAuto({ token, ready: !!days && configured && !day, signal: today });
   const left = todos.filter((todo) => !todo.checked).length;
@@ -108,23 +103,29 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     const load = async () => {
       try {
         const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        const result = await api.calendarEvents(token, { start: today, end: today, tz });
+        const [first, last] = [cells[0], cells[cells.length - 1]];
+        // 다른 달을 보고 있어도 오늘의 일정은 필요하다.
+        const [grid, extra] = await Promise.all([
+          api.calendarEvents(token, { start: first, end: last, tz }),
+          today < first || today > last ? api.calendarEvents(token, { start: today, end: today, tz }) : null,
+        ]);
         if (stopped) return;
-        setEvents(result.events);
-        setEventsFailed(result.errors.length > 0);
+        // 두 요청에 다 걸친 여러 날 일정은 한 번만 남긴다.
+        const all = [...grid.events, ...(extra?.events ?? [])];
+        setEvents([...new Map(all.map((event) => [`${event.source_id}:${event.id}:${event.start}`, event])).values()]);
+        setEventsFailed(grid.errors.length > 0 || Boolean(extra?.errors.length));
       } catch {
         // 일정을 못 읽어도 할 일은 쓸 수 있어야 한다. 이미 읽은 일정은 그대로 둔다.
         if (!stopped) setEventsFailed(true);
       }
     };
-    setEvents([]);
     void load();
     const timer = window.setInterval(() => void load(), EVENTS_MS);
     return () => {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [today, token]);
+  }, [cells, today, token]);
 
   // 다음 날이 되면 달력도 그 달로 옮긴다.
   useEffect(() => {
@@ -211,10 +212,10 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
 
       <div className="flex min-h-0 flex-1 flex-col wide:flex-row">
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
-          {events.length > 0 || eventsFailed ? (
+          {todayEvents.length > 0 || eventsFailed ? (
             <section aria-label="오늘 일정" className="mb-3 border-b border-ink-900/10 pb-3">
               <ul className="space-y-1">
-                {events.map((event) => (
+                {todayEvents.map((event) => (
                   <li key={`${event.id}-${event.start}`} className="flex items-baseline gap-2 text-[13px] leading-5">
                     <span className="shrink-0 tabular-nums text-ink-900/65">{eventTime(event, today)}</span>
                     <span className="min-w-0 break-words" title={event.location ?? undefined}>{event.title}</span>
@@ -274,49 +275,19 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
           </section>
         </div>
 
-        <section aria-label="달력" className={CALENDAR}>
-          <div className="mb-1 flex items-center">
-            <h2 className="flex-1 text-[13px] font-semibold tabular-nums">{monthLabel(month)}</h2>
-            {month.slice(0, 7) !== today.slice(0, 7) ? (
-              <button
-                type="button" title="이번 달로" aria-label="이번 달로" className={iconButton}
-                onClick={() => setMonth(`${today.slice(0, 7)}-01`)}
-              >
-                <IconCalendar size={14} />
-              </button>
-            ) : null}
-            <button type="button" title="이전 달" aria-label="이전 달" className={iconButton} onClick={() => setMonth((current) => addMonths(current, -1))}><IconArrowLeft size={14} /></button>
-            <button type="button" title="다음 달" aria-label="다음 달" className={iconButton} onClick={() => setMonth((current) => addMonths(current, 1))}><IconArrowRight size={14} /></button>
-          </div>
-          <div className="grid grid-cols-7 text-center text-[length:var(--day)] tabular-nums">
-            {WEEKDAYS.map((name) => <span key={name} className="py-1 text-[length:clamp(12px,calc(var(--day)*0.8),16px)] text-ink-900/65">{name}</span>)}
-            {cells.map((cell) => {
-              const entry = days?.get(cell);
-              const isToday = cell === today;
-              const open = entry?.todos.some((todo) => !todo.checked);
-              const tone = isToday ? "bg-emerald-800 font-semibold text-white" : cell.slice(0, 7) === month.slice(0, 7) ? "" : "text-ink-900/45";
-              return (
-                <button
-                  key={cell}
-                  type="button"
-                  disabled={!entry && !isToday}
-                  title={entry ? entry.note.title : undefined}
-                  aria-label={`${cell}${entry ? " 노트 열기" : ""}${open ? ", 남은 할 일 있음" : ""}`}
-                  onClick={() => openInApp(entry ? noteLink(entry.note.id) : TODAY_LINK)}
-                  className={`relative grid h-[var(--cell)] w-full place-items-center rounded-md ${tone} ${entry && !isToday ? "hover:bg-ink-900/[0.07]" : ""}`}
-                >
-                  {Number(cell.slice(8))}
-                  {entry ? (
-                    <span
-                      aria-hidden
-                      className={`absolute bottom-[10%] h-[max(4px,calc(var(--cell)*0.11))] w-[max(4px,calc(var(--cell)*0.11))] rounded-full ${isToday ? "bg-white" : open ? "bg-amber-600" : "bg-ink-900/35"}`}
-                    />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        <WidgetCalendar
+          month={month}
+          today={today}
+          cells={cells}
+          days={days}
+          events={events}
+          buttonClass={iconButton}
+          onMonth={setMonth}
+          onOpen={(cell) => {
+            const row = days?.get(cell);
+            openInApp(row ? noteLink(row.note.id) : TODAY_LINK);
+          }}
+        />
       </div>
     </main>
   );

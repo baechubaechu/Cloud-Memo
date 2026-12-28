@@ -36,4 +36,4 @@ powershell -File desktop\test\smoke.ps1 -Exe out\build\CloudMemo.exe -Older <옛
 
 - 앱 → 화면: `window.cloudMemoHost.open("?note=<id>")`, `.save()` (`web/src/components/memo/useAppLinks.ts`). 없으면 주소로 연다.
 - 화면 → 앱: 새 창으로 여는 메모 앱 주소는 메모 창이 받는다.
-- 위젯은 15초마다 변경 번호 한 줄만 묻고, 바뀌었을 때만 한 번의 요청으로 한 달을 읽는다. 구글 일정은 5분마다.
+- 위젯은 15초마다 변경 번호 한 줄만 묻고, 바뀌었을 때만 한 번의 요청으로 한 달을 읽는다. 구글 일정도 한 달을 한 번에, 5분마다 읽는다.
