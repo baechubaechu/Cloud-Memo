@@ -10,6 +10,8 @@ const config: Config = {
         touch: { raw: TOUCH_QUERY },
         panelover: { raw: PANEL_OVERLAY_QUERY },
         compact: { raw: COMPACT_QUERY },
+        // 바탕화면 위젯을 가로로 넓게 키운 상태.
+        wide: { raw: "(min-width: 560px) and (min-aspect-ratio: 11/10)" },
       },
       colors: {
         ink: { 950: "#0b1020", 900: "#101727", 800: "#1a2438" },

@@ -3,7 +3,7 @@
 // 구글 계정 연결: 구글에 등록한 앱의 JSON 파일(또는 ID·비밀번호)로 로그인을 시작하고, 연결을 끊는다.
 // 파일은 이 화면에서만 읽고, 비밀번호는 서버로 보낸 뒤 화면에 남기지 않는다.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type GoogleStatus } from "@/lib/api";
 import { readClientFile } from "./googleClientFile";
 
@@ -30,6 +30,20 @@ export function GoogleAccount({ token, status, result, onChange, confirm }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(result && result !== "connected" ? RESULTS[result] ?? RESULTS.failed : null);
   const [notice, setNotice] = useState("");
+  // Windows 앱에서는 구글 로그인이 기본 브라우저에서 열리고 이 화면은 그대로 남는다. 돌아오면 상태를 다시 읽는다.
+  const waitingRef = useRef(false);
+  const connected = status?.connected ?? false;
+  useEffect(() => {
+    if (connected) {
+      if (waitingRef.current) setNotice("구글 계정을 연결했습니다.");
+      waitingRef.current = false;
+    }
+    const check = () => {
+      if (waitingRef.current) void onChange();
+    };
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [connected, onChange]);
   const id = clientId ?? status?.client_id ?? "";
   const savedSecret = Boolean(status?.has_secret && id === status.client_id);
 
@@ -59,7 +73,9 @@ export function GoogleAccount({ token, status, result, onChange, confirm }: {
     run(async () => {
       const { url } = await api.connectGoogle(token, { client_id: id, client_secret: secret, return_to: window.location.origin });
       setSecret("");
+      waitingRef.current = true;
       window.location.assign(url);
+      setNotice("구글 로그인 화면을 엽니다. 브라우저에서 열렸다면 로그인을 마치고 이 창으로 돌아오세요.");
     });
 
   async function disconnect() {

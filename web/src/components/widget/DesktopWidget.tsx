@@ -19,6 +19,13 @@ const EVENTS_MS = 5 * 60_000;
 
 type Todo = CalendarDay["todos"][number];
 
+// 가로로 넓은 창에서는 할 일과 달력을 나란히 둔다. 달력 한 칸의 높이(--cell)는 창을 따라 커지고, 여섯 주짜리
+// 달도 할 일을 밀어내지 않게 창 높이로도 막는다. 글자 크기는 칸을 따른다.
+const CALENDAR =
+  "shrink-0 border-t border-ink-900/10 px-4 pb-3 pt-2 " +
+  "[--cell:max(28px,min((100vw-32px)/7,(56dvh-80px)/6))] [--day:clamp(12px,calc(var(--cell)*0.36),26px)] " +
+  "wide:w-[60vw] wide:border-l wide:border-t-0 wide:pt-0 wide:[--cell:max(28px,min((60vw-32px)/7,(100dvh-130px)/6))]";
+
 const openInApp = (path: string) => window.open(path, "_blank", "noopener");
 
 export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
@@ -202,113 +209,115 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
         </p>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
-        {events.length > 0 || eventsFailed ? (
-          <section aria-label="오늘 일정" className="mb-3 border-b border-ink-900/10 pb-3">
-            <ul className="space-y-1">
-              {events.map((event) => (
-                <li key={`${event.id}-${event.start}`} className="flex items-baseline gap-2 text-[13px] leading-5">
-                  <span className="shrink-0 tabular-nums text-ink-900/65">{eventTime(event, today)}</span>
-                  <span className="min-w-0 break-words" title={event.location ?? undefined}>{event.title}</span>
+      <div className="flex min-h-0 flex-1 flex-col wide:flex-row">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+          {events.length > 0 || eventsFailed ? (
+            <section aria-label="오늘 일정" className="mb-3 border-b border-ink-900/10 pb-3">
+              <ul className="space-y-1">
+                {events.map((event) => (
+                  <li key={`${event.id}-${event.start}`} className="flex items-baseline gap-2 text-[13px] leading-5">
+                    <span className="shrink-0 tabular-nums text-ink-900/65">{eventTime(event, today)}</span>
+                    <span className="min-w-0 break-words" title={event.location ?? undefined}>{event.title}</span>
+                  </li>
+                ))}
+              </ul>
+              {eventsFailed ? <p className="mt-1 text-xs text-ink-900/65">구글 일정을 일부 읽지 못했습니다.</p> : null}
+            </section>
+          ) : null}
+
+          <section aria-label="오늘 할 일">
+            <div className="mb-1 flex items-baseline justify-between">
+              <h2 className="text-[13px] font-semibold">할 일</h2>
+              {todos.length > 0 ? (
+                <span className="text-xs tabular-nums text-ink-900/65">{left > 0 ? `${left}개 남음` : "모두 끝"}</span>
+              ) : null}
+            </div>
+            {days && !configured ? (
+              <p className="mt-1 text-[13px] leading-5 text-ink-900/75">어떤 노트가 오늘 노트인지 아직 정하지 않았습니다.</p>
+            ) : null}
+            {days && !day ? (
+              <button
+                type="button"
+                className="mt-1 w-full rounded-md border border-ink-900/20 px-3 py-2 text-[13px] hover:bg-ink-900/[0.05]"
+                onClick={() => openInApp(TODAY_LINK)}
+              >
+                {configured ? "오늘 노트 만들기" : "앱에서 오늘 노트 설정하기"}
+              </button>
+            ) : null}
+            <ul>
+              {todos.map((todo) => (
+                <li key={todo.line_index}>
+                  <label className="-mx-1 flex cursor-pointer items-start gap-2 rounded-md px-1 py-1 text-[14px] leading-5 hover:bg-ink-900/[0.05]">
+                    <input
+                      type="checkbox"
+                      checked={todo.checked}
+                      onChange={() => toggle(todo)}
+                      className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-emerald-700"
+                    />
+                    <span className={`min-w-0 break-words ${todo.checked ? "text-ink-900/60 line-through" : ""}`}>{todo.text}</span>
+                  </label>
                 </li>
               ))}
             </ul>
-            {eventsFailed ? <p className="mt-1 text-xs text-ink-900/65">구글 일정을 일부 읽지 못했습니다.</p> : null}
-          </section>
-        ) : null}
-
-        <section aria-label="오늘 할 일">
-          <div className="mb-1 flex items-baseline justify-between">
-            <h2 className="text-[13px] font-semibold">할 일</h2>
-            {todos.length > 0 ? (
-              <span className="text-xs tabular-nums text-ink-900/65">{left > 0 ? `${left}개 남음` : "모두 끝"}</span>
+            {day ? (
+              <form onSubmit={submit} className="mt-1 flex items-center gap-2 border-b border-ink-900/15 focus-within:border-emerald-700">
+                <IconPlus size={14} />
+                <input
+                  aria-label="할 일 추가"
+                  placeholder="할 일 추가"
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  className="min-w-0 flex-1 bg-transparent py-1.5 !text-[14px] !outline-none placeholder:text-ink-900/60"
+                />
+              </form>
             ) : null}
+          </section>
+        </div>
+
+        <section aria-label="달력" className={CALENDAR}>
+          <div className="mb-1 flex items-center">
+            <h2 className="flex-1 text-[13px] font-semibold tabular-nums">{monthLabel(month)}</h2>
+            {month.slice(0, 7) !== today.slice(0, 7) ? (
+              <button
+                type="button" title="이번 달로" aria-label="이번 달로" className={iconButton}
+                onClick={() => setMonth(`${today.slice(0, 7)}-01`)}
+              >
+                <IconCalendar size={14} />
+              </button>
+            ) : null}
+            <button type="button" title="이전 달" aria-label="이전 달" className={iconButton} onClick={() => setMonth((current) => addMonths(current, -1))}><IconArrowLeft size={14} /></button>
+            <button type="button" title="다음 달" aria-label="다음 달" className={iconButton} onClick={() => setMonth((current) => addMonths(current, 1))}><IconArrowRight size={14} /></button>
           </div>
-          {days && !configured ? (
-            <p className="mt-1 text-[13px] leading-5 text-ink-900/75">어떤 노트가 오늘 노트인지 아직 정하지 않았습니다.</p>
-          ) : null}
-          {days && !day ? (
-            <button
-              type="button"
-              className="mt-1 w-full rounded-md border border-ink-900/20 px-3 py-2 text-[13px] hover:bg-ink-900/[0.05]"
-              onClick={() => openInApp(TODAY_LINK)}
-            >
-              {configured ? "오늘 노트 만들기" : "앱에서 오늘 노트 설정하기"}
-            </button>
-          ) : null}
-          <ul>
-            {todos.map((todo) => (
-              <li key={todo.line_index}>
-                <label className="-mx-1 flex cursor-pointer items-start gap-2 rounded-md px-1 py-1 text-[14px] leading-5 hover:bg-ink-900/[0.05]">
-                  <input
-                    type="checkbox"
-                    checked={todo.checked}
-                    onChange={() => toggle(todo)}
-                    className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-emerald-700"
-                  />
-                  <span className={`min-w-0 break-words ${todo.checked ? "text-ink-900/60 line-through" : ""}`}>{todo.text}</span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          {day ? (
-            <form onSubmit={submit} className="mt-1 flex items-center gap-2 border-b border-ink-900/15 focus-within:border-emerald-700">
-              <IconPlus size={14} />
-              <input
-                aria-label="할 일 추가"
-                placeholder="할 일 추가"
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                className="min-w-0 flex-1 bg-transparent py-1.5 !text-[14px] !outline-none placeholder:text-ink-900/60"
-              />
-            </form>
-          ) : null}
+          <div className="grid grid-cols-7 text-center text-[length:var(--day)] tabular-nums">
+            {WEEKDAYS.map((name) => <span key={name} className="py-1 text-[length:clamp(12px,calc(var(--day)*0.8),16px)] text-ink-900/65">{name}</span>)}
+            {cells.map((cell) => {
+              const entry = days?.get(cell);
+              const isToday = cell === today;
+              const open = entry?.todos.some((todo) => !todo.checked);
+              const tone = isToday ? "bg-emerald-800 font-semibold text-white" : cell.slice(0, 7) === month.slice(0, 7) ? "" : "text-ink-900/45";
+              return (
+                <button
+                  key={cell}
+                  type="button"
+                  disabled={!entry && !isToday}
+                  title={entry ? entry.note.title : undefined}
+                  aria-label={`${cell}${entry ? " 노트 열기" : ""}${open ? ", 남은 할 일 있음" : ""}`}
+                  onClick={() => openInApp(entry ? noteLink(entry.note.id) : TODAY_LINK)}
+                  className={`relative grid h-[var(--cell)] w-full place-items-center rounded-md ${tone} ${entry && !isToday ? "hover:bg-ink-900/[0.07]" : ""}`}
+                >
+                  {Number(cell.slice(8))}
+                  {entry ? (
+                    <span
+                      aria-hidden
+                      className={`absolute bottom-[10%] h-[max(4px,calc(var(--cell)*0.11))] w-[max(4px,calc(var(--cell)*0.11))] rounded-full ${isToday ? "bg-white" : open ? "bg-amber-600" : "bg-ink-900/35"}`}
+                    />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
         </section>
       </div>
-
-      <section aria-label="달력" className="shrink-0 border-t border-ink-900/10 px-4 pb-3 pt-2">
-        <div className="mb-1 flex items-center">
-          <h2 className="flex-1 text-[13px] font-semibold tabular-nums">{monthLabel(month)}</h2>
-          {month.slice(0, 7) !== today.slice(0, 7) ? (
-            <button
-              type="button" title="이번 달로" aria-label="이번 달로" className={iconButton}
-              onClick={() => setMonth(`${today.slice(0, 7)}-01`)}
-            >
-              <IconCalendar size={14} />
-            </button>
-          ) : null}
-          <button type="button" title="이전 달" aria-label="이전 달" className={iconButton} onClick={() => setMonth((current) => addMonths(current, -1))}><IconArrowLeft size={14} /></button>
-          <button type="button" title="다음 달" aria-label="다음 달" className={iconButton} onClick={() => setMonth((current) => addMonths(current, 1))}><IconArrowRight size={14} /></button>
-        </div>
-        <div className="grid grid-cols-7 text-center text-xs tabular-nums">
-          {WEEKDAYS.map((name) => <span key={name} className="py-1 text-ink-900/65">{name}</span>)}
-          {cells.map((cell) => {
-            const entry = days?.get(cell);
-            const isToday = cell === today;
-            const open = entry?.todos.some((todo) => !todo.checked);
-            const tone = isToday ? "bg-emerald-800 font-semibold text-white" : cell.slice(0, 7) === month.slice(0, 7) ? "" : "text-ink-900/45";
-            return (
-              <button
-                key={cell}
-                type="button"
-                disabled={!entry && !isToday}
-                title={entry ? entry.note.title : undefined}
-                aria-label={`${cell}${entry ? " 노트 열기" : ""}${open ? ", 남은 할 일 있음" : ""}`}
-                onClick={() => openInApp(entry ? noteLink(entry.note.id) : TODAY_LINK)}
-                className={`relative mx-auto grid h-7 w-7 place-items-center rounded-md ${tone} ${entry && !isToday ? "hover:bg-ink-900/[0.07]" : ""}`}
-              >
-                {Number(cell.slice(8))}
-                {entry ? (
-                  <span
-                    aria-hidden
-                    className={`absolute bottom-[3px] h-1 w-1 rounded-full ${isToday ? "bg-white" : open ? "bg-amber-600" : "bg-ink-900/35"}`}
-                  />
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </section>
     </main>
   );
 }
