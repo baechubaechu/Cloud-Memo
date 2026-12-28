@@ -41,3 +41,23 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\pull-server-backup.ps1 -S
 ```
 
 받은 파일은 `data\server-backups` 에 있고, DB 덤프는 최신 30개, 첨부 묶음은 최신 5개를 남긴다.
+
+## 자동 배포 — `release` 브랜치를 따라가기
+
+`main` 에는 편하게 합치고, 서버에 올리고 싶을 때만 `release` 브랜치를 그 커밋으로 옮긴다.
+서버가 5분마다 `release` 를 확인해서, 새 커밋이고 CI 가 통과했으면 받아서 다시 빌드한다.
+
+```bash
+# 서버에서 한 번 (.env 에 AUTO_UPDATE_REPO, AUTO_UPDATE_BRANCH 를 넣은 뒤)
+bash /opt/cloud-memo/deploy/behind-caddy/install-auto-update.sh
+```
+
+```bash
+# 올리기: 개발 PC 에서
+git push origin origin/main:release
+```
+
+- 서버는 GitHub 에서 읽기만 한다 (공개 저장소라 열쇠가 필요 없다).
+- DB 마이그레이션이 바뀐 커밋은 올리기 전에 백업을 한 번 더 남긴다.
+- 올린 뒤 앱이 응답하지 않으면 직전 코드와 이미지로 되돌리고, 그 커밋은 브랜치가 움직일 때까지 다시 시도하지 않는다.
+- 기록: `DATA_DIR/auto-update.log`. 끄기: `systemctl disable --now cloud-memo-update.timer`.
