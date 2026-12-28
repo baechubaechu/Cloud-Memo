@@ -11,7 +11,7 @@ export function enterShortcut(event: KeyInfo): string | null {
   return modifiers ? `${modifiers}Enter` : null;
 }
 
-/** 템플릿에 정할 수 있는 단축키: Ctrl/Cmd+Alt(+Shift)+글자·숫자, 또는 Shift·Ctrl·Alt+Enter. */
+/** 템플릿·명령·노트에 정할 수 있는 단축키: Ctrl/Cmd+Alt(+Shift)+글자·숫자, 또는 Shift·Ctrl·Alt+Enter. */
 export function templateShortcut(event: KeyInfo): string | null {
   if (isComposingKey(event)) return null;
   const enter = enterShortcut(event);
@@ -24,3 +24,6 @@ export function templateShortcut(event: KeyInfo): string | null {
 export function shortcutLabel(shortcut: string | null): string {
   return shortcut?.replace("Mod", "Ctrl/Cmd").replace(/Key|Digit/g, "") ?? "";
 }
+
+/** "오늘 노트 열기" 명령의 id. 오늘 노트 템플릿이 있으면 그 템플릿의 단축키가 이 명령의 단축키다. */
+export const TODAY_COMMAND = "today-note";

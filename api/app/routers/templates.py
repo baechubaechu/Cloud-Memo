@@ -8,6 +8,7 @@ from app.database import get_db
 from app.deps import CurrentUser
 from app.schemas import TemplateBody, TemplateOut, TemplateSettings
 from app.services.note_names import lock_note_names
+from app.services.shortcuts import load_shortcuts, save_shortcuts
 from app.services.sync import touch_meta
 from app.services.templates import live_folder_ids, load_settings, require_folder, save_settings
 
@@ -29,6 +30,18 @@ def checked_body(body: TemplateBody, settings: TemplateSettings, exclude=None):
             raise HTTPException(status_code=409, detail="같은 이름의 템플릿이 이미 있습니다.")
         if body.shortcut and other.shortcut == body.shortcut:
             raise HTTPException(status_code=409, detail="다른 템플릿에서 사용 중인 단축키입니다.")
+
+
+def claim_shortcut(db, me, body: TemplateBody):
+    """명령·노트에 정한 단축키와 겹치면 막는다. 오늘 노트 템플릿은 '오늘 노트 열기' 명령의 단축키를 이어받는다."""
+    if not body.shortcut:
+        return
+    current = load_shortcuts(db, me)
+    rest = [b for b in current.shortcuts if not (body.daily and b.command == "today-note")]
+    if any(b.shortcut == body.shortcut for b in rest):
+        raise HTTPException(status_code=409, detail="다른 명령이나 노트에서 사용 중인 단축키입니다.")
+    if len(rest) != len(current.shortcuts):
+        save_shortcuts(me, current.model_copy(update={"shortcuts": rest}))
 
 
 def commit_settings(db, me, settings, saved=None):
@@ -58,6 +71,7 @@ def create_template(body: TemplateBody, db: Db, me: CurrentUser):
         raise HTTPException(status_code=400, detail="템플릿은 최대 100개까지 만들 수 있습니다.")
     require_folder(db, me.id, body.target_folder_id)
     checked_body(body, settings)
+    claim_shortcut(db, me, body)
     body.auto_folder_ids = live_folder_ids(db, me.id, body.auto_folder_ids)
     template = TemplateOut(id=uuid.uuid4(), **body.model_dump())
     settings.templates.append(template)
@@ -73,6 +87,7 @@ def update_template(template_id: uuid.UUID, body: TemplateBody, db: Db, me: Curr
         raise HTTPException(status_code=404, detail="템플릿을 찾을 수 없습니다.")
     require_folder(db, me.id, body.target_folder_id)
     checked_body(body, settings, template_id)
+    claim_shortcut(db, me, body)
     body.auto_folder_ids = live_folder_ids(db, me.id, body.auto_folder_ids)
     template = TemplateOut(id=template_id, **body.model_dump())
     settings.templates[position] = template

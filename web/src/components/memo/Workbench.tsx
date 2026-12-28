@@ -19,6 +19,7 @@ import type {
   NoteVersion,
   StorageUsage,
   Tag,
+  ShortcutSettings,
   TemplateSettings,
 } from "@/lib/api";
 import { ApiError, api } from "@/lib/api";
@@ -29,6 +30,7 @@ import type {
   HoverMeta,
   ListMode,
   ListStatus,
+  AppCommand,
 } from "./workbenchTypes";
 import { buildOfflineNoteList } from "./workbenchHelpers";
 import { CommandPalette } from "./CommandPalette";
@@ -48,6 +50,7 @@ import { WorkbenchRightPanel } from "./WorkbenchRightPanel";
 import { WorkbenchEditorCard } from "./WorkbenchEditor";
 import { buildAppCommands } from "./workbenchCommands";
 import type { TemplateSetup } from "./dailySetup";
+import { ShortcutManager } from "./ShortcutManager";
 import { TemplateManager } from "./TemplateManager";
 import { TemplatePrompt, type TemplatePromptState } from "./TemplatePrompt";
 import { AgentManager } from "./AgentManager";
@@ -62,11 +65,13 @@ import { useEditorSession } from "./useEditorSession";
 import { useNoteLoader } from "./useNoteLoader";
 import { useTodoPanel } from "./useTodoPanel";
 import { useCommandPalette } from "./useCommandPalette";
+import { TODAY_COMMAND, shortcutLabel } from "./templateShortcuts";
+import { useShortcuts } from "./useShortcuts";
 import { useTemplates } from "./useTemplates";
 import { useEditorExtensions } from "./useEditorExtensions";
 import { useNoteActions } from "./useNoteActions";
 import { useStableHandlers } from "./useStableHandlers";
-import { buildLinkCandidates, type LinkNote } from "./wikilinkPaths";
+import { buildLinkCandidates, folderLinkPath, type LinkNote } from "./wikilinkPaths";
 
 export function MemoWorkbench({
   token,
@@ -115,6 +120,9 @@ export function MemoWorkbench({
   const [linkNotes, setLinkNotes] = useState<LinkNote[]>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
   const [templateDialog, setTemplateDialog] = useState<true | TemplateSetup | null>(null);
+  const [shortcutSettings, setShortcutSettings] = useState<ShortcutSettings>({ shortcuts: [] });
+  // 단축키 창. noteId 를 주면 그 노트의 단축키부터 정한다.
+  const [shortcutDialog, setShortcutDialog] = useState<{ noteId: string | null } | null>(null);
   // 실행 중인 템플릿이 띄운 입력창.
   const [templatePrompt, setTemplatePrompt] = useState<TemplatePromptState | null>(null);
   const [agentDialog, setAgentDialog] = useState(false);
@@ -211,7 +219,7 @@ export function MemoWorkbench({
   const [drawingWidth, setDrawingWidth] = useState(2.5);
   const overlayHandleRef = useRef<OverlayDrawingLayerHandle | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const modalOpen = !!templateDialog || agentDialog || !!confirmDialog || !!templatePrompt;
+  const modalOpen = !!templateDialog || !!shortcutDialog || agentDialog || !!confirmDialog || !!templatePrompt;
   const palette = useCommandPalette({ suspended: modalOpen });
   // 위키링크 자동완성은 ./wikilinkExtension 의 CodeMirror autocomplete 확장이
   // 직접 들고 있다. 메뉴 상태 / 키보드 선택 / DOM 좌표 추적 모두 CodeMirror 가
@@ -243,14 +251,18 @@ export function MemoWorkbench({
   const refreshMeta = useCallback(async () => {
     try {
       setError(null);
-      const [folderRows, tagRows, templates] = await Promise.all([api.listFolders(token), api.listTags(token), api.listTemplates(token)]);
+      const [folderRows, tagRows, templates, shortcuts] = await Promise.all([
+        api.listFolders(token), api.listTags(token), api.listTemplates(token), api.listShortcuts(token),
+      ]);
       const liveFolders = folderRows.filter((f) => !f.deleted_at);
       const liveTags = tagRows.filter((t) => !t.deleted_at);
       setFolders(liveFolders);
       setTags(liveTags);
       setTemplateSettings(templates);
+      setShortcutSettings(shortcuts);
       setMetaStatus("ready");
       void offlineStore.setKv("templates", templates);
+      void offlineStore.setKv("shortcuts", shortcuts);
       void offlineStore.setKv("folders", liveFolders);
       void offlineStore.setKv("tags", liveTags);
     } catch (e) {
@@ -271,6 +283,7 @@ export function MemoWorkbench({
       setFolders(storedFolders);
       setTags((await offlineStore.getKv<Tag[]>("tags")) ?? []);
       setTemplateSettings((await offlineStore.getKv<TemplateSettings>("templates")) ?? { templates: [] });
+      setShortcutSettings((await offlineStore.getKv<ShortcutSettings>("shortcuts")) ?? { shortcuts: [] });
     }
   }, [handleApiError, setOffline, token]);
 
@@ -845,7 +858,6 @@ export function MemoWorkbench({
     handleNoteToTemplate,
     handleOpenDailyNote,
     handleOpenTodayNote,
-    todayShortcut,
     handleTemplateNote,
     handleTemplateInsert,
     previewTemplate,
@@ -861,7 +873,6 @@ export function MemoWorkbench({
     linkCandidatesRef,
     setTemplateDialog,
     setTemplatePrompt,
-    suspended: modalOpen || palette.open,
     loadNote: showNote,
     activateFreshDraft,
     flushDraftForNote,
@@ -873,7 +884,7 @@ export function MemoWorkbench({
     handleApiError,
   });
 
-  const appCommands = buildAppCommands({
+  const baseCommands = buildAppCommands({
     activeNoteId,
     drawingMode,
     rightPanel,
@@ -888,12 +899,26 @@ export function MemoWorkbench({
     searchInputRef,
     handleNewNote,
     handleOpenTodayNote,
-    todayShortcut,
     openCalendar,
+    openShortcuts: () => setShortcutDialog({ noteId: null }),
     openNewTab: tabActions.open,
     closeCurrentTab: tabActions.closeCurrent,
     handleExport,
-  }).concat(templateCommands);
+  });
+
+  // ---------- 단축키 ----------
+  const commandShortcut = (id: string) =>
+    (id === TODAY_COMMAND ? templateSettings.templates.find((template) => template.daily)?.shortcut : null)
+    ?? shortcutSettings.shortcuts.find((item) => item.command === id)?.shortcut ?? null;
+  const todayShortcut = shortcutLabel(commandShortcut(TODAY_COMMAND));
+  const appCommands = baseCommands
+    .map((command): AppCommand => ({ ...command, shortcut: shortcutLabel(commandShortcut(command.id)) || command.shortcut }))
+    .concat(templateCommands);
+  useShortcuts([
+    ...baseCommands.map((command) => ({ shortcut: commandShortcut(command.id), disabled: command.disabled, run: command.run })),
+    ...templateSettings.templates.map((template) => ({ shortcut: template.shortcut, run: () => void handleTemplateNote(template) })),
+    ...shortcutSettings.shortcuts.flatMap(({ shortcut, note_id: id }) => (id ? [{ shortcut, run: () => void showNote(id) }] : [])),
+  ], modalOpen || palette.open);
 
 
   const {
@@ -951,6 +976,10 @@ export function MemoWorkbench({
       onOpenAgents={() => {
         setDrawerOpen(false);
         setAgentDialog(true);
+      }}
+      onOpenShortcuts={() => {
+        setDrawerOpen(false);
+        setShortcutDialog({ noteId: null });
       }}
       todayShortcut={todayShortcut}
       onOpenToday={() => {
@@ -1215,6 +1244,14 @@ export function MemoWorkbench({
         confirmationOpen={!!confirmDialog || !!templatePrompt}
       /> : null}
       {templatePrompt ? <TemplatePrompt key={templatePrompt.id} state={templatePrompt} /> : null}
+      {shortcutDialog ? <ShortcutManager
+        token={token} startNoteId={shortcutDialog.noteId} commands={baseCommands}
+        notes={linkNotes.map((note) => ({ id: note.id, title: note.title, path: folderLinkPath(note.folder_id, folders) || "최상위" }))}
+        settings={shortcutSettings} templates={templateSettings.templates}
+        onSettings={(settings) => { setShortcutSettings(settings); void offlineStore.setKv("shortcuts", settings); }}
+        onTemplates={(settings) => { setTemplateSettings(settings); void offlineStore.setKv("templates", settings); }}
+        onClose={() => setShortcutDialog(null)}
+      /> : null}
       {agentDialog ? (
         <AgentManager
           token={token}
@@ -1314,6 +1351,7 @@ export function MemoWorkbench({
           onOpenNoteInNewTab={sidebarHandlers.openNoteInNewTab}
           onRenameNote={(id) => beginRename("note", id)}
           onNoteToTemplate={(id) => void handleNoteToTemplate(id)}
+          onNoteShortcut={(id) => setShortcutDialog({ noteId: id })}
           onDeleteNote={(id) => void handleNoteContextDelete(id)}
         />
 

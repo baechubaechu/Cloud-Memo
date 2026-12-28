@@ -30,6 +30,8 @@ type ContextMenuProps = {
   onRenameNote: (noteId: string) => void;
   /** 노트 우클릭 → 템플릿으로 등록 */
   onNoteToTemplate: (noteId: string) => void;
+  /** 노트 우클릭 → 단축키 정하기 */
+  onNoteShortcut: (noteId: string) => void;
   /** 노트 우클릭 → 삭제 */
   onDeleteNote: (noteId: string) => void;
 };
@@ -46,6 +48,7 @@ export function ContextMenu({
   onOpenNoteInNewTab,
   onRenameNote,
   onNoteToTemplate,
+  onNoteShortcut,
   onDeleteNote,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -170,6 +173,17 @@ export function ContextMenu({
             }}
           >
             템플릿으로 등록
+          </button>
+          <button
+            type="button"
+            className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+            onClick={() => {
+              const id = target.id;
+              onClose();
+              onNoteShortcut(id);
+            }}
+          >
+            단축키 정하기
           </button>
           <button
             type="button"

@@ -1,8 +1,8 @@
-// 노트 템플릿: 템플릿으로 새 노트 만들기, 오늘 노트 열기, 현재 노트에 넣기, 미리보기, 생성 단축키,
+// 노트 템플릿: 템플릿으로 새 노트 만들기, 오늘 노트 열기, 현재 노트에 넣기, 미리보기,
 // 명령 팔레트·슬래시 메뉴 항목. 템플릿 목록(templateSettings)과 창 열림 상태는 Workbench 가 들고
 // 있다. 문법 해석과 코드 실행은 ./templateSandbox. Workbench 에서 분리.
 
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { Folder, NoteDetail, NoteListItem, NoteTemplate, TemplateBody, TemplateSettings } from "@/lib/api";
 import { ApiError, api } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
@@ -18,7 +18,7 @@ import {
   type TemplateHost,
   type TemplateResult,
 } from "./templateSandbox";
-import { enterShortcut, isComposingKey, shortcutLabel, templateShortcut } from "./templateShortcuts";
+import { shortcutLabel } from "./templateShortcuts";
 import type { EditorSession } from "./useEditorSession";
 import { folderLinkPath, folderNames, resolveLink, type LinkCandidate } from "./wikilinkPaths";
 import { DEFAULT_NEW_NOTE_TITLE } from "./workbenchHelpers";
@@ -36,8 +36,6 @@ type Options = {
   linkCandidatesRef: MutableRefObject<LinkCandidate[]>;
   setTemplateDialog: Dispatch<SetStateAction<true | TemplateSetup | null>>;
   setTemplatePrompt: Dispatch<SetStateAction<TemplatePromptState | null>>;
-  /** 다른 창이 떠 있으면 생성 단축키를 받지 않는다. */
-  suspended: boolean;
   loadNote: (id: string) => Promise<void>;
   activateFreshDraft: (draft: NoteDetail, opts?: { bodyCursor?: number }) => Promise<void>;
   flushDraftForNote: (noteId: string, note: NoteDetail, opts?: { commit?: boolean }) => Promise<boolean>;
@@ -76,7 +74,6 @@ export function useTemplates(options: Options) {
     linkCandidatesRef,
     setTemplateDialog,
     setTemplatePrompt,
-    suspended,
     loadNote,
     activateFreshDraft,
     flushDraftForNote,
@@ -335,55 +332,7 @@ export function useTemplates(options: Options) {
     }
   }
 
-  // ---------- 단축키·메뉴 ----------
-
-  const templateCreateRef = useRef(handleTemplateNote);
-  templateCreateRef.current = handleTemplateNote;
-  useEffect(() => {
-    // 한글을 조합하는 중에 Shift+Enter 등을 누르면 그 키는 입력기가 글자를 확정하는 데 쓴다. 확정이
-    // 끝난 뒤에 실행하고, 함께 들어오는 줄바꿈은 막는다.
-    let armed: { template: NoteTemplate; timer: number } | null = null;
-    const disarm = () => { if (armed) window.clearTimeout(armed.timer); armed = null; };
-    const fire = () => {
-      const template = armed?.template;
-      disarm();
-      if (template) void templateCreateRef.current(template);
-    };
-    const find = (shortcut: string | null) =>
-      shortcut ? templateSettings.templates.find((item) => item.shortcut === shortcut) : undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (suspended || event.repeat || event.getModifierState("AltGraph")) return;
-      if (isComposingKey(event)) {
-        const template = find(enterShortcut(event));
-        if (!template) return;
-        disarm();
-        armed = { template, timer: window.setTimeout(disarm, 1000) };
-        return;
-      }
-      const template = find(templateShortcut(event));
-      if (!template) return;
-      // 같은 키를 듣는 슬래시 메뉴·에디터가 줄을 바꾸거나 항목을 고르지 않게 여기서 끝낸다.
-      event.preventDefault(); event.stopImmediatePropagation();
-      if (!armed) void templateCreateRef.current(template);
-    };
-    const onCompositionEnd = () => {
-      if (!armed) return;
-      window.clearTimeout(armed.timer);
-      armed.timer = window.setTimeout(fire, 60);
-    };
-    const onBeforeInput = (event: InputEvent) => {
-      if (armed && (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak")) event.preventDefault();
-    };
-    document.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("compositionend", onCompositionEnd, true);
-    document.addEventListener("beforeinput", onBeforeInput, true);
-    return () => {
-      disarm();
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("compositionend", onCompositionEnd, true);
-      document.removeEventListener("beforeinput", onBeforeInput, true);
-    };
-  }, [templateSettings, suspended]);
+  // ---------- 메뉴 ----------
 
   const templateCommands: AppCommand[] = [
     { id: "manage-templates", title: "노트 템플릿 관리", description: "", keywords: "template 템플릿 양식", run: () => setTemplateDialog(true) },
@@ -414,7 +363,5 @@ export function useTemplates(options: Options) {
       run: () => { clearToken(); void handleTemplateInsert(template); },
     }));
 
-  const todayShortcut = shortcutLabel(dailyTemplate(templateSettings)?.shortcut ?? null);
-
-  return { handleNewNoteIn, createLinkedNote, handleNoteToTemplate, handleOpenDailyNote, handleOpenTodayNote, todayShortcut, handleTemplateNote, handleTemplateInsert, previewTemplate, templateCommands, templateSlashCommands };
+  return { handleNewNoteIn, createLinkedNote, handleNoteToTemplate, handleOpenDailyNote, handleOpenTodayNote, handleTemplateNote, handleTemplateInsert, previewTemplate, templateCommands, templateSlashCommands };
 }

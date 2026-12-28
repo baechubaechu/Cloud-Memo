@@ -40,6 +40,10 @@ export type TemplateSettings = {
   templates: NoteTemplate[];
 };
 
+/** 앱 명령이나 노트에 정한 단축키. 템플릿의 단축키는 NoteTemplate.shortcut. */
+export type ShortcutBinding = { shortcut: string; command?: string | null; note_id?: string | null };
+export type ShortcutSettings = { shortcuts: ShortcutBinding[] };
+
 export type Attachment = {
   id: string;
   original_filename: string;
@@ -323,6 +327,16 @@ async function deleteTemplate(token: string, id: string) {
 }
 
 
+async function listShortcuts(token: string) {
+  return fetchJson("/api/shortcuts", {}, token) as Promise<ShortcutSettings>;
+}
+
+async function saveShortcuts(token: string, settings: ShortcutSettings) {
+  return fetchJson("/api/shortcuts", {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings),
+  }, token) as Promise<ShortcutSettings>;
+}
+
 async function listTags(token: string, trash?: boolean) {
   const qs = trash ? "?trash=true" : "";
   return fetchJson(`/api/tags${qs}`, {}, token) as Promise<Tag[]>;
@@ -589,6 +603,8 @@ export const api = {
   listTemplates,
   saveTemplate,
   deleteTemplate,
+  listShortcuts,
+  saveShortcuts,
   deleteFolder,
   listTags,
   createTag,

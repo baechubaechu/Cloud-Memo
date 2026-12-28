@@ -7,9 +7,9 @@ import { folderLinkPath } from "./wikilinkPaths";
 import type { TemplateSetup } from "./dailySetup";
 import { TEMPLATE_SNIPPETS, dailyExample } from "./templateExamples";
 import { EMPTY_TEMPLATE } from "./folderTemplates";
+import { ShortcutField } from "./ShortcutField";
 import { TemplateImport } from "./TemplateImport";
 import type { TemplateResult } from "./templateSandbox";
-import { shortcutLabel, templateShortcut } from "./templateShortcuts";
 
 const fieldClass = "w-full min-w-0 rounded border border-ink-900/20 bg-white px-2.5 py-2 text-sm outline-none focus:border-emerald-600";
 
@@ -162,15 +162,7 @@ export function TemplateManager({ token, setup, settings, folders, onSettings, o
               </section> : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-medium">{draft.daily ? "오늘 노트 열기 단축키" : "생성 단축키"}
-                  <div className="mt-1 flex gap-1">
-                    <input readOnly disabled={busy} aria-label="생성 단축키" title="Shift·Ctrl·Alt + Enter, 또는 Ctrl/Cmd + Alt + 영문자나 숫자" value={shortcutLabel(draft.shortcut)} placeholder="누르면 정해집니다 (예: Shift+Enter)" onKeyDown={(event) => {
-                      if (event.nativeEvent.isComposing || event.nativeEvent.getModifierState("AltGraph")) return;
-                      if (event.key === "Backspace" || event.key === "Delete") { event.preventDefault(); setDraft({ ...draft, shortcut: null }); return; }
-                      const shortcut = templateShortcut(event.nativeEvent);
-                      if (shortcut) { event.preventDefault(); event.stopPropagation(); setDraft({ ...draft, shortcut }); }
-                    }} className={fieldClass} />
-                    <button type="button" disabled={busy} title="단축키 해제" aria-label="단축키 해제" onClick={() => setDraft({ ...draft, shortcut: null })} className="grid w-8 shrink-0 place-items-center rounded hover:bg-black/5"><IconX size={14} /></button>
-                  </div>
+                  <div className="mt-1"><ShortcutField label="생성 단축키" value={draft.shortcut} disabled={busy} onChange={(shortcut) => setDraft({ ...draft, shortcut })} className={fieldClass} /></div>
                 </label>
                 <label className="block text-xs font-medium">생성 대상 폴더<select disabled={busy} value={draft.target_folder_id ?? "root"} onChange={(event) => setDraft({ ...draft, target_folder_id: event.target.value === "root" ? null : event.target.value })} className={`${fieldClass} mt-1`}>
                   {draft.target_folder_id && !folders.some((f) => f.id === draft.target_folder_id) ? <option value={draft.target_folder_id}>삭제된 폴더</option> : null}

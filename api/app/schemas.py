@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class TokenRequest(BaseModel):
@@ -89,6 +89,24 @@ class TemplateOut(TemplateBody):
 
 class TemplateSettings(BaseModel):
     templates: List[TemplateOut] = Field(default_factory=list)
+
+
+class ShortcutBinding(BaseModel):
+    """단축키 하나: 앱 명령을 실행하거나 노트를 연다. 템플릿의 단축키는 템플릿에 있다."""
+    shortcut: str = Field(pattern=TEMPLATE_SHORTCUT)
+    # 웹 workbenchCommands.ts 의 명령 id.
+    command: Optional[str] = Field(default=None, pattern=r"^[a-z0-9-]{1,64}$")
+    note_id: Optional[uuid.UUID] = None
+
+    @model_validator(mode="after")
+    def one_action(self):
+        if (self.command is None) == (self.note_id is None):
+            raise ValueError("command 와 note_id 중 하나만 적어야 합니다.")
+        return self
+
+
+class ShortcutSettings(BaseModel):
+    shortcuts: List[ShortcutBinding] = Field(default_factory=list, max_length=200)
 
 
 class NoteUpdate(BaseModel):

@@ -1,8 +1,8 @@
 // 왼쪽 세로 아이콘 막대 (작은 화면에서는 서랍 안에서 이름과 함께): 사이드바 접기, 새 노트, 오늘 노트, 목록 모드(전체·즐겨찾기·아카이브·휴지통),
-// 템플릿 관리, AI 연결, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
+// 템플릿 관리, AI 연결, 단축키, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
 
 import type { ReactElement } from "react";
-import { IconArchive, IconCalendar, IconCalendarMonth, IconFile, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
+import { IconArchive, IconCalendar, IconCalendarMonth, IconFile, IconKeyboard, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
 import type { ListMode } from "./workbenchTypes";
 
 const RIBBON_MODES: Array<{ key: ListMode; label: string; Icon: typeof IconList }> = [
@@ -31,13 +31,14 @@ type Props = {
   onModeChange: (mode: ListMode) => void;
   onOpenTemplates: () => void;
   onOpenAgents: () => void;
+  onOpenShortcuts: () => void;
   /** 단축키(Ctrl+K)를 쓸 수 없는 터치 기기용. */
   onOpenPalette: () => void;
   onLogout: () => void;
 };
 
 export function WorkbenchRibbon(props: Props): ReactElement {
-  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenToday, todayShortcut, calendarOpen, onToggleCalendar, onOpenPalette, onLogout } = props;
+  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, calendarOpen, onToggleCalendar, onOpenPalette, onLogout } = props;
   return (
     <div className="flex h-full w-11 flex-col items-center gap-1 overflow-y-auto border-r compact:w-[68px] compact:shrink-0 compact:gap-0 border-ink-900/10 bg-[#f4f4f3] py-2 text-ink-900/55">
       <button
@@ -99,6 +100,7 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       })}
       <button type="button" title="노트 템플릿" aria-label="노트 템플릿" onClick={onOpenTemplates} className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}><IconFile size={16} /><span className={LABEL}>템플릿</span></button>
       <button type="button" title="AI 연결" aria-label="AI 연결" onClick={onOpenAgents} className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}><IconLink size={16} /><span className={LABEL}>AI 연결</span></button>
+      <button type="button" title="단축키" aria-label="단축키" onClick={onOpenShortcuts} className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}><IconKeyboard size={16} /><span className={LABEL}>단축키</span></button>
       <button type="button" aria-label="명령 찾기" onClick={onOpenPalette} className={`${BUTTON} hidden touch:grid`}>
         <IconSearch size={16} /><span className={LABEL}>명령</span>
       </button>

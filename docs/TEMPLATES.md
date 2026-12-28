@@ -64,7 +64,7 @@ Folder Templates). 위쪽으로 가장 가까운 폴더에 정한 템플릿이 �
 - `templateSandbox.ts` — 출처 없는 sandbox iframe 안의 워커에서 실행. 로그인 토큰·저장소·네트워크에 닿지 못하고,
   `TemplateHost` 에 적힌 부탁(입력창, 노트 읽기 등)만 할 수 있다. 입력을 기다리는 시간을 빼고 10초가 지나면 끊는다.
   배포 CSP 의 `worker-src` 에 `blob:` 이 필요하다 (`caddy/`).
-- `useTemplates.ts` — 새 노트·오늘 노트·삽입·미리보기.
+- `useTemplates.ts` — 새 노트·오늘 노트·삽입·미리보기. 단축키를 듣는 곳은 `useShortcuts.ts` ([`SHORTCUTS.md`](./SHORTCUTS.md)).
 - `folderTemplates.ts` — 폴더에 적용할 템플릿을 고르는 규칙, 노트를 템플릿으로 옮기는 규칙. 화면은 `TemplateImport.tsx`.
 - 서버는 양식을 그대로 보관한다 (`daily` 는 사용자마다 하나). `POST /api/notes` 의 `template_id` 는 `{{date}}`·`{{time}}`·
   `{{title}}` 만 바꾸는 간단한 길이고 앱은 쓰지 않는다.

@@ -25,11 +25,10 @@ export type AppCommandDeps = {
   searchInputRef: RefObject<HTMLInputElement | null>;
   handleNewNote: () => void | Promise<void>;
   handleOpenTodayNote: () => unknown;
-  /** 사용자가 정한 단축키. 없으면 빈 글. */
-  todayShortcut: string;
   openNewTab: () => void;
   closeCurrentTab: () => void;
   openCalendar: () => void;
+  openShortcuts: () => void;
   handleExport: () => void | Promise<void>;
 };
 
@@ -46,7 +45,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     handleNewNote,
     handleOpenTodayNote,
     openCalendar,
-    todayShortcut,
+    openShortcuts,
     openNewTab,
     closeCurrentTab,
     handleExport,
@@ -64,7 +63,6 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       id: "today-note",
       title: "오늘 노트 열기",
       description: "오늘 노트를 열거나 새로 만들기",
-      shortcut: todayShortcut,
       keywords: "daily today 오늘 데일리 날짜",
       run: () => void handleOpenTodayNote(),
     },
@@ -74,6 +72,13 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       description: "월간 달력에서 데일리 노트, 할 일, 구글 일정 보기",
       keywords: "calendar schedule 캘린더 달력 일정 구글",
       run: openCalendar,
+    },
+    {
+      id: "shortcuts",
+      title: "단축키 설정",
+      description: "명령, 노트, 템플릿의 단축키 정하기",
+      keywords: "shortcut hotkey keyboard 단축키 설정",
+      run: openShortcuts,
     },
     {
       id: "new-tab",

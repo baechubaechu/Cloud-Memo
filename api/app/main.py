@@ -4,7 +4,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import assert_production_safe, settings
 from app.database import MAX_REQUESTS_AT_ONCE
 from app.request_limit import RequestLimit
-from app.routers import agent, attachments, auth, calendar, exports, folders, imports, mcp, notes, oauth, search, storage, sync, tags, templates
+from app.routers import agent, attachments, auth, calendar, exports, folders, imports, mcp, notes, oauth, search, shortcuts, storage, sync, tags, templates
 
 # APP_ENV=production 일 때 약한 기본값(JWT_SECRET 등)을 fail-fast 로 잡아낸다.
 assert_production_safe()
@@ -46,6 +46,7 @@ app.include_router(folders.router, prefix="/api")
 app.include_router(tags.router, prefix="/api")
 app.include_router(notes.router, prefix="/api")
 app.include_router(templates.router, prefix="/api")
+app.include_router(shortcuts.router, prefix="/api")
 app.include_router(calendar.router, prefix="/api")
 app.include_router(attachments.router, prefix="/api")
 app.include_router(search.router, prefix="/api")
