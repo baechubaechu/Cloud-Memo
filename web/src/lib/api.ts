@@ -30,6 +30,8 @@ export type NoteTemplate = {
   content: string;
   shortcut: string | null;
   target_folder_id: string | null;
+  /** 이 폴더들과 하위 폴더에 새 노트를 만들면 이 템플릿을 적용한다. */
+  auto_folder_ids: string[];
   /** "오늘 노트 열기" 가 쓰는 템플릿. 한 개만 켜진다. */
   daily: boolean;
 };
@@ -322,8 +324,9 @@ async function listNotes(token: string, params: ListNotesQuery = {}) {
   return fetchJson(`/api/notes${qs}`, {}, token) as Promise<NoteListItem[]>;
 }
 
-async function searchNotes(token: string, q: string, opts: { trash?: boolean; archived?: boolean } = {}) {
+async function searchNotes(token: string, q: string, opts: { trash?: boolean; archived?: boolean; limit?: number } = {}) {
   const sp = new URLSearchParams({ q });
+  if (opts.limit) sp.set("limit", String(opts.limit));
   if (opts.trash) sp.set("trash", "true");
   if (opts.archived !== undefined) sp.set("archived", opts.archived ? "true" : "false");
   return fetchJson(`/api/search?${sp}`, {}, token) as Promise<NoteListItem[]>;

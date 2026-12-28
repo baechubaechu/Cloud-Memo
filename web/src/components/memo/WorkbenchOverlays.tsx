@@ -28,6 +28,8 @@ type ContextMenuProps = {
   onOpenNoteInNewTab: (noteId: string) => void;
   /** 노트 우클릭 → 이름 변경 */
   onRenameNote: (noteId: string) => void;
+  /** 노트 우클릭 → 템플릿으로 등록 */
+  onNoteToTemplate: (noteId: string) => void;
   /** 노트 우클릭 → 삭제 */
   onDeleteNote: (noteId: string) => void;
 };
@@ -43,6 +45,7 @@ export function ContextMenu({
   onDeleteFolder,
   onOpenNoteInNewTab,
   onRenameNote,
+  onNoteToTemplate,
   onDeleteNote,
 }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
@@ -156,6 +159,17 @@ export function ContextMenu({
             }}
           >
             이름 변경
+          </button>
+          <button
+            type="button"
+            className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+            onClick={() => {
+              const id = target.id;
+              onClose();
+              onNoteToTemplate(id);
+            }}
+          >
+            템플릿으로 등록
           </button>
           <button
             type="button"

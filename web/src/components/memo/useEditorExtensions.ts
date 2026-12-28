@@ -7,7 +7,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { languages } from "@codemirror/language-data";
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import type { Folder } from "@/lib/api";
+import type { Folder, NoteDetail } from "@/lib/api";
 import { api } from "@/lib/api";
 import {
   cmEditorVisualTheme,
@@ -35,6 +35,8 @@ type Options = {
   linkCandidatesRef: MutableRefObject<LinkCandidate[]>;
   loadNote: (id: string, update?: TabsUpdate) => Promise<void>;
   reloadNotes: () => Promise<void>;
+  /** 링크에서 노트를 만든다. 폴더에 정한 템플릿이 실패했으면 failure 에 이유가 온다. */
+  createLinkedNote: (title: string, folderId: string | null) => Promise<{ note: NoteDetail; failure: string | null }>;
   /** 붙여넣거나 끌어 놓은 파일을 올리고 캐럿 위치에 넣는다. */
   uploadAndInsert: (file: File) => Promise<void>;
   slashMenuExtension: Extension;
@@ -51,6 +53,7 @@ export function useEditorExtensions(options: Options) {
     linkCandidatesRef,
     loadNote,
     reloadNotes,
+    createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
     setError,
@@ -60,6 +63,9 @@ export function useEditorExtensions(options: Options) {
   // Facet 컨텍스트의 insert/navigate 는 확장이 안정적이어야 하므로, 최신 구현은 ref 로 전달.
   const memoEditorInsertFileRef = useRef<(file: File) => void>(() => {});
   const memoEditorNavigateLinkRef = useRef<(title: string, newTab: boolean) => void>(() => {});
+
+  const createLinkedNoteRef = useRef(createLinkedNote);
+  createLinkedNoteRef.current = createLinkedNote;
 
   // 같은 제목의 노트가 이미 있으면 그걸 열고, 없으면 새로 만들고 본문에 링크만
   // 박는다. autocomplete 확장에서 "새 노트 만들기" 항목을 고를 때 이 함수를
@@ -74,13 +80,14 @@ export function useEditorExtensions(options: Options) {
         return;
       }
       try {
-        await api.createNote(token, { title: location.title, folder_id: location.folderId });
+        const { failure } = await createLinkedNoteRef.current(location.title, location.folderId);
         await reloadNotes();
+        if (failure) setError(failure);
       } catch (e) {
         handleApiError(e);
       }
     },
-    [handleApiError, reloadNotes, token, folders],
+    [handleApiError, reloadNotes, folders, setError],
   );
 
   // 위키링크 클릭 → 같은 제목 노트로 이동. 없으면 그 자리에서 만든다.
@@ -106,14 +113,15 @@ export function useEditorExtensions(options: Options) {
           setError("링크의 폴더 경로를 찾을 수 없거나 같은 경로가 여러 개 있습니다.");
           return;
         }
-        const draft = await api.createNote(token, { title: location.title, folder_id: location.folderId });
+        const { note, failure } = await createLinkedNoteRef.current(location.title, location.folderId);
         await reloadNotes();
-        await openNote(draft.id);
+        await openNote(note.id);
+        if (failure) setError(failure);
       } catch (e) {
         handleApiError(e);
       }
     },
-    [handleApiError, loadNote, linkCandidates, folders, reloadNotes, token],
+    [handleApiError, loadNote, linkCandidates, folders, reloadNotes, activeNoteRef, setError],
   );
 
   memoEditorInsertFileRef.current = (file) => void uploadAndInsert(file);

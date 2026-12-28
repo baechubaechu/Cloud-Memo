@@ -15,6 +15,7 @@ import {
   IconMoreHorizontal,
   IconSearch,
   IconStar,
+  IconX,
 } from "./Icons";
 import { compareName, formatBytes, formatDateTime } from "./utils";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, dndHasMime } from "./utils";
@@ -25,6 +26,7 @@ import type {
   DragItem,
   HoverMeta,
   ListMode,
+  ListStatus,
   RenamingState,
 } from "./workbenchTypes";
 
@@ -53,6 +55,9 @@ export type WorkbenchSidebarProps = {
   childrenOf: (parentId: string | null) => Folder[];
   notesInFolder: (folderId: string | null) => NoteListItem[];
   showTree: boolean;
+  /** 목록을 아직 못 받았거나 받지 못한 상태를 "노트가 없음"과 구분한다. */
+  listStatus: ListStatus;
+  onRetryList: () => void;
 
   // ---- 활성 / 선택 ----
   activeNoteId: string | undefined;
@@ -142,6 +147,8 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     childrenOf,
     notesInFolder,
     showTree,
+    listStatus,
+    onRetryList,
     activeNoteId,
     selectedNoteIds,
     setSelectedFolderId,
@@ -426,13 +433,14 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               );
             }}
             onMouseLeave={clearHoverMeta}
-            className={`group flex items-center gap-1 rounded py-1 pr-1 hover:bg-black/5 touch:min-h-11 touch:pr-0 ${
+            /* 위아래 테두리 1px 씩을 더해 폴더 한 줄이 24px 이 된다. 터치 화면은 누르기 쉽게 44px 그대로. */
+            className={`group flex h-[22px] items-center gap-1 rounded pr-1 hover:bg-black/5 touch:h-auto touch:min-h-11 touch:py-1 touch:pr-0 ${
               isDragging ? "opacity-40" : ""
             }`}
             style={{ paddingLeft: 4 }}
           >
             <span
-              className="grid h-6 w-6 shrink-0 place-items-center rounded text-ink-900/45"
+              className="grid h-5 w-6 shrink-0 place-items-center rounded text-ink-900/45"
               aria-hidden="true"
             >
               {expanded ? (
@@ -531,7 +539,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 {creatingFolder && creatingFolder.parentId === f.id ? (
                   <li className="list-none">
                     <div
-                      className="flex items-center gap-1 rounded py-1 pr-1"
+                      className="flex h-6 items-center gap-1 rounded pr-1 touch:h-auto touch:py-1"
                       style={{ paddingLeft: 4 }}
                     >
                       <span className="grid h-5 w-5 shrink-0 place-items-center text-ink-900/45">
@@ -591,7 +599,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           null));
 
   return (
-    <aside className="flex h-full min-w-0 flex-col border-r border-ink-900/10 bg-[#f7f7f6] text-ink-900/80">
+    // aside 와 목록의 z-[1] 은 글자 선명도 때문이다. 목록에 스크롤바가 생기면 그보다 나중에 그려지는
+    // 화면(본문 포함)이 투명한 층으로 밀려 Windows 에서 글자가 흐려진다. 목록을 맨 나중에 그리게 한다.
+    <aside className="relative z-[1] flex h-full min-w-0 flex-col border-r border-ink-900/10 bg-[#f7f7f6] text-ink-900/80">
       <div className="border-b border-ink-900/10 px-2 py-2">
         <div className="relative">
           <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ink-900/40">
@@ -602,8 +612,22 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             placeholder="검색 (#태그 + 텍스트)"
             value={query}
             onChange={(ev) => onQueryChange(ev.target.value)}
-            className="h-9 w-full rounded border touch:h-11 border-ink-900/12 bg-white/70 pl-8 pr-2 text-[14px] outline-none focus:border-sky-500"
+            className="h-9 w-full rounded border touch:h-11 border-ink-900/12 bg-white/70 pl-8 pr-9 text-[14px] outline-none touch:pr-12 focus:border-sky-500"
           />
+          {query ? (
+            <button
+              type="button"
+              title="검색어 지우기"
+              aria-label="검색어 지우기"
+              onClick={() => {
+                onQueryChange("");
+                searchInputRef.current?.focus();
+              }}
+              className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-ink-900/45 hover:bg-black/5 hover:text-ink-900 touch:right-0 touch:h-11 touch:w-11"
+            >
+              <IconX size={14} />
+            </button>
+          ) : null}
           {activeSearchTagToken !== null && tagAutocomplete.length > 0 ? (
             <div className="absolute left-0 right-0 z-20 mt-1 rounded-md border border-ink-900/15 bg-white p-1 shadow-lg">
               {tagAutocomplete.map((tag) => (
@@ -666,7 +690,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
       </header>
 
       <ul
-        className={`scrollbar-subtle flex-1 overflow-y-auto px-1 py-1 ${
+        className={`scrollbar-subtle relative z-[1] flex-1 overflow-y-auto px-1 py-1 ${
           rootDropActive && draggedItem ? "bg-sky-50/60" : ""
         }`}
         onContextMenu={(ev) => {
@@ -694,7 +718,19 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           dropOnto(ev, null);
         }}
       >
-        {showTree ? (
+        {listStatus === "loading" ? (
+          <li role="status" className="list-none px-3 py-8 text-center text-[13px] text-ink-900/45">
+            노트를 불러오는 중입니다.
+          </li>
+        ) : listStatus === "failed" ? (
+          <li role="alert" className="touch-targets list-none px-3 py-8 text-center text-[13px] leading-5 text-ink-900/65">
+            <p>노트 목록을 불러오지 못했습니다.</p>
+            <p>노트가 지워진 것은 아닙니다.</p>
+            <button type="button" className="mt-3 rounded-md border border-ink-900/15 bg-white px-3 py-1.5 hover:bg-black/5" onClick={onRetryList}>
+              다시 불러오기
+            </button>
+          </li>
+        ) : showTree ? (
           <>
             {draggingNeedsRootLanding ? (
               <li className="list-none sticky top-0 z-[5] px-1 pb-1 pt-0.5">
@@ -729,7 +765,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             {creatingFolder && creatingFolder.parentId === null ? (
               <li className="list-none">
                 <div
-                  className="flex items-center gap-1 rounded py-1 pr-1"
+                  className="flex h-6 items-center gap-1 rounded pr-1 touch:h-auto touch:py-1"
                   style={{ paddingLeft: 4 }}
                 >
                   <span className="grid h-5 w-5 shrink-0 place-items-center text-ink-900/45">

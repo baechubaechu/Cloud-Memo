@@ -2,7 +2,9 @@
 // 그 노트에 저장한다 (열린 노트면 에디터·저장 기준점도 같이 맞춘다). Workbench 에서 분리.
 
 import { useCallback, useEffect, useState, type MutableRefObject } from "react";
-import { api } from "@/lib/api";
+import { api, type NoteDetail } from "@/lib/api";
+import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
+import { offlineStore } from "@/lib/offlineStore";
 import { toggledTodoLine } from "./todoLines";
 import type { EditorSession } from "./useEditorSession";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
@@ -22,6 +24,22 @@ type Options = {
   handleApiError: (e: unknown) => void;
 };
 
+/** 체크박스가 있는 노트들. 기기에 받아 둔 사본이 있으면 그것을, 없으면 서버에서 찾아 그 노트만 읽는다. */
+async function notesWithTodos(token: string): Promise<NoteDetail[]> {
+  // cacheSeq 는 사본을 끝까지 받은 뒤에만 적힌다.
+  if (offlineStore.isActive() && (await offlineStore.getKv<number>("cacheSeq")) !== undefined) {
+    return (await offlineStore.listNotes())
+      .filter((note) => !note.deleted_at && !note.is_archived)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }
+  const [open, done] = await Promise.all(["[ ]", "[x]"].map((box) => api.searchNotes(token, box, { archived: false, limit: 500 })));
+  const rows = [...new Map([...open, ...done].map((note) => [note.id, note])).values()];
+  const results = await settleLimited(rows, NOTE_REQUESTS_AT_ONCE, (note) => api.getNote(token, note.id));
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+  return results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+}
+
 export function useTodoPanel(options: Options) {
   const { token, session, rightPanel, patchNote, lastSentRef, baseRef, reloadNotes, handleApiError } = options;
   const { activeNoteId, activeNote, setActiveNote, content, draftTitleRef, replaceEditorDoc, setSaveState } = session;
@@ -32,8 +50,7 @@ export function useTodoPanel(options: Options) {
     if (!token) return;
     setTodoLoading(true);
     try {
-      const rows = await api.listNotes(token, { archived: false, trash: false });
-      const details = await Promise.all(rows.map((n) => api.getNote(token, n.id)));
+      const details = await notesWithTodos(token);
       const items = details.flatMap((note) => {
         const sourceContent = activeNoteId === note.id ? content : note.content;
         const sourceTitle = activeNoteId === note.id ? draftTitleRef.current : note.title;
