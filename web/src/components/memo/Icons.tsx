@@ -313,3 +313,24 @@ export function IconMoreHorizontal(p: IconProps) {
     </Base>
   );
 }
+
+export function IconMenu(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M4 7h16" />
+      <path d="M4 12h16" />
+      <path d="M4 17h16" />
+    </Base>
+  );
+}
+
+export function IconCalendar(p: IconProps) {
+  return (
+    <Base {...p}>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M8 3v4" />
+      <path d="M16 3v4" />
+      <path d="M4 10h16" />
+    </Base>
+  );
+}

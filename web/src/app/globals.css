@@ -39,6 +39,24 @@ body {
   }
 }
 
+/* 손가락으로 쓰는 기기: 누르는 자리는 44px 이상, 입력칸 글자는 16px 이상
+   (더 작으면 iOS 가 입력칸을 누를 때 화면을 확대한다). 데스크톱에는 영향이 없다. */
+@media (pointer: coarse) {
+  .touch-targets button,
+  [role="dialog"] button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  [role="dialog"] label:has(input[type="checkbox"]) {
+    min-height: 44px;
+  }
+  input:not(.memo-title-input),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 /* 탭 시 파란 하이라이트 제거 (앱처럼) */
 * {
   -webkit-tap-highlight-color: transparent;

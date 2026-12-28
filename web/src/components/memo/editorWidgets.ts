@@ -56,7 +56,7 @@ export class ChecklistPrefixWidget extends WidgetType {
     btn.dataset.checked = this.checked ? "true" : "false";
     btn.dataset.checklistInlineToggle = "1";
     btn.className =
-      "memo-checklist-box mr-2 inline-grid h-4 w-4 shrink-0 place-items-center rounded border border-ink-900/25 bg-white align-text-top text-[11px] leading-none text-white data-[checked=true]:border-emerald-500 data-[checked=true]:bg-emerald-500";
+      "memo-checklist-box relative mr-2 inline-grid h-4 w-4 touch:h-5 touch:w-5 touch:after:absolute touch:after:-inset-x-3 touch:after:-inset-y-1 touch:after:content-[''] shrink-0 place-items-center rounded border border-ink-900/25 bg-white align-text-top text-[11px] leading-none text-white data-[checked=true]:border-emerald-500 data-[checked=true]:bg-emerald-500";
     btn.textContent = this.checked ? "✓" : "";
     btn.addEventListener("mousedown", (ev) => {
       ev.preventDefault();

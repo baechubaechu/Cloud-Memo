@@ -37,6 +37,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   // 핀치 줌은 접근성을 위해 허용 (maximumScale 제거)
   viewportFit: "cover",
+  // 안드로이드: 키보드가 뜨면 화면 높이를 줄여서 커서와 아래쪽이 키보드에 가리지 않게 한다.
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

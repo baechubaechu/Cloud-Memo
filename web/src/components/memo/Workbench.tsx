@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { compareName } from "./utils";
+import { flushSync } from "react-dom";
 import {
   useCallback,
   useEffect,
@@ -31,6 +32,8 @@ import type {
 import { buildOfflineNoteList } from "./workbenchHelpers";
 import { CommandPalette } from "./CommandPalette";
 import { ConfirmDialog, ContextMenu, HoverTooltip, StatusBanners } from "./WorkbenchOverlays";
+import { WorkbenchTopBar } from "./WorkbenchTopBar";
+import { useCompactLayout, usePanelOverlay } from "./compactLayout";
 import { WorkbenchRibbon } from "./WorkbenchRibbon";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
 import { WorkbenchRightPanel } from "./WorkbenchRightPanel";
@@ -140,9 +143,33 @@ export function MemoWorkbench({
   const [versions, setVersions] = useState<NoteVersion[]>([]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // 작은 화면: 사이드바는 서랍, 노트 툴바는 메뉴로 들어간다 (./compactLayout).
+  const compact = useCompactLayout();
+  const panelOverlay = usePanelOverlay();
+  const [drawerRequested, setDrawerOpen] = useState(false);
+  const [noteMenuRequested, setNoteMenuOpen] = useState(false);
+  const drawerOpen = compact && drawerRequested;
+  const noteMenuOpen = compact && noteMenuRequested;
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   // 데스크탑 우측 토글 패널: 평소엔 닫혀있고 버튼으로 파일/버전/할 일 중 하나 표시
   const [rightPanel, setRightPanel] = useState<"files" | "versions" | "todos" | "backlinks" | null>(null);
+  // 노트가 바뀌면 그 위를 덮고 있던 것을 치워 본문이 바로 보이게 한다.
+  useEffect(() => {
+    setNoteMenuOpen(false);
+    if (activeNoteId) setDrawerOpen(false);
+    if (panelOverlay) setRightPanel(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeNoteId]);
+  useEffect(() => {
+    if (!drawerOpen && !noteMenuOpen) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      setDrawerOpen(false);
+      setNoteMenuOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [drawerOpen, noteMenuOpen]);
   // 기기 사본이 바뀔 때마다 +1. 사본에서 계산하는 패널(백링크)이 다시 계산하는 신호.
   const [cacheTick, setCacheTick] = useState(0);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState>(null);
@@ -244,6 +271,8 @@ export function MemoWorkbench({
 
   const scheduleHoverMeta = useCallback(
     (meta: Omit<HoverMeta, "x" | "y">, x: number, y: number) => {
+      // 터치 기기는 탭할 때도 마우스 이벤트가 오지만 "벗어남"이 없어 툴팁이 남는다.
+      if (window.matchMedia("(hover: none)").matches) return;
       if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = window.setTimeout(() => {
         setHoverMeta({ ...meta, x, y });
@@ -734,7 +763,11 @@ export function MemoWorkbench({
     rightPanel,
     setRightPanel,
     setDrawingMode,
-    setSidebarCollapsed,
+    setSidebarCollapsed: (next) => {
+      // 바로 뒤에 검색칸으로 포커스가 가므로 서랍을 먼저 그려 둔다.
+      if (compact) flushSync(() => setDrawerOpen(!next));
+      else setSidebarCollapsed(next);
+    },
     imageInputRef,
     searchInputRef,
     handleNewNote,
@@ -780,8 +813,8 @@ export function MemoWorkbench({
 
   const ribbonCard = (
     <WorkbenchRibbon
-      sidebarCollapsed={sidebarCollapsed}
-      onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
+      sidebarCollapsed={sidebarCollapsed && !compact}
+      onToggleSidebar={() => (compact ? setDrawerOpen(false) : setSidebarCollapsed((v) => !v))}
       newNoteDisabled={debouncedQuery.length >= 1}
       onNewNote={handleNewNote}
       mode={mode}
@@ -789,8 +822,22 @@ export function MemoWorkbench({
         setMode(next);
         setSelectedTagId(undefined);
       }}
-      onOpenTemplates={() => setTemplateDialog(true)}
-      onOpenAgents={() => setAgentDialog(true)}
+      onOpenTemplates={() => {
+        setDrawerOpen(false);
+        setTemplateDialog(true);
+      }}
+      onOpenAgents={() => {
+        setDrawerOpen(false);
+        setAgentDialog(true);
+      }}
+      onOpenToday={() => {
+        setDrawerOpen(false);
+        void handleOpenTodayNote();
+      }}
+      onOpenPalette={() => {
+        setDrawerOpen(false);
+        palette.show();
+      }}
       onLogout={onLogout}
     />
   );
@@ -805,7 +852,11 @@ export function MemoWorkbench({
   // 다시 그리지 않도록 핸들러를 고정해서 넘긴다.
   const sidebarHandlers = useStableHandlers({
     handleNewNoteIn: (id: string | null) => void handleNewNoteIn(id),
-    loadNote: (id: string) => void loadNote(id),
+    loadNote: (id: string) => {
+      setDrawerOpen(false);
+      if (panelOverlay) setRightPanel(null);
+      void loadNote(id);
+    },
     handleExport: () => void handleExport(),
     handleRestoreNote: (id: string) => void handleRestoreNote(id),
     handlePurgeNote: (id: string, noteTitle: string) => void handlePurgeNote(id, noteTitle),
@@ -870,6 +921,8 @@ export function MemoWorkbench({
     <WorkbenchEditorCard
       activeNote={activeNote}
       onNewNote={handleNewNote}
+      noteMenuOpen={noteMenuOpen}
+      onCloseNoteMenu={() => setNoteMenuOpen(false)}
       saveState={saveState}
       folderOptions={folderOptions}
       onMoveNoteFolder={handleMoveNoteFolder}
@@ -952,7 +1005,10 @@ export function MemoWorkbench({
         todoLoading={todoLoading}
         refreshTodoItems={refreshTodoItems}
         toggleTodoFromPanel={toggleTodoFromPanel}
-        openNoteAtLine={openNoteAtLine}
+        openNoteAtLine={(id, line) => {
+          if (panelOverlay) setRightPanel(null);
+          return openNoteAtLine(id, line);
+        }}
         versions={versions}
         handleRestoreVersion={handleRestoreVersion}
         backlinks={backlinks}
@@ -964,7 +1020,7 @@ export function MemoWorkbench({
     ) : null;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-white">
+    <div className="flex h-dvh flex-col overflow-hidden bg-white pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
       <StatusBanners
         linkNotice={linkNotice}
         offline={offline}
@@ -1009,21 +1065,56 @@ export function MemoWorkbench({
           onNotesChanged={() => void reloadNotes()}
         />
       ) : null}
+      <WorkbenchTopBar
+        drawerOpen={drawerOpen}
+        onOpenDrawer={() => {
+          setNoteMenuOpen(false);
+          setDrawerOpen(true);
+        }}
+        hasNote={!!activeNote}
+        saveState={saveState}
+        isRecording={audioRecorder.isRecording}
+        onStopRecording={() => audioRecorder.stop()}
+        onOpenToday={() => void handleOpenTodayNote()}
+        onNewNote={() => void handleNewNote()}
+        noteMenuOpen={noteMenuOpen}
+        onToggleNoteMenu={() => setNoteMenuOpen((v) => !v)}
+      />
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {drawerOpen ? (
+          <div className="absolute inset-0 z-[34] bg-black/30" aria-hidden="true" onClick={() => setDrawerOpen(false)} />
+        ) : null}
         <div
-          className={`grid min-h-0 flex-1 ${
+          className={`grid min-h-0 flex-1 compact:!grid-cols-[minmax(0,1fr)] ${
             rightPanel
               ? sidebarCollapsed
-                ? "grid-cols-[44px_0px_minmax(0,1fr)_320px]"
-                : "grid-cols-[44px_260px_minmax(0,1fr)_320px]"
+                ? "grid-cols-[44px_0px_minmax(0,1fr)_320px] panelover:grid-cols-[44px_0px_minmax(0,1fr)]"
+                : "grid-cols-[44px_260px_minmax(0,1fr)_320px] panelover:grid-cols-[44px_260px_minmax(0,1fr)]"
               : sidebarCollapsed
                 ? "grid-cols-[44px_0px_minmax(0,1fr)]"
                 : "grid-cols-[44px_260px_minmax(0,1fr)]"
           }`}
         >
-          {ribbonCard}
-          <div className={sidebarCollapsed ? "min-h-0 overflow-hidden border-r-0" : "min-h-0"}>{sidebarCard}</div>
-          <div className="min-h-0 min-w-0 bg-white">{editorCard}</div>
+          {/* 데스크톱에서는 contents 라 막대와 사이드바가 그리드 칸이 되고, 작은 화면에서는 서랍이 된다. */}
+          <div
+            className={`contents compact:absolute compact:inset-y-0 compact:left-0 compact:z-[35] compact:flex compact:w-[min(360px,calc(100%-44px))] compact:shadow-xl compact:transition-transform compact:duration-200 motion-reduce:compact:transition-none ${
+              drawerOpen ? "" : "compact:invisible compact:-translate-x-full"
+            }`}
+          >
+            {ribbonCard}
+            <div
+              className={
+                sidebarCollapsed
+                  ? "min-h-0 overflow-hidden border-r-0 compact:min-w-0 compact:flex-1"
+                  : "min-h-0 compact:min-w-0 compact:flex-1"
+              }
+            >
+              {sidebarCard}
+            </div>
+          </div>
+          <div className="min-h-0 min-w-0 bg-white" inert={drawerOpen}>
+            {editorCard}
+          </div>
           {rightPanelCard}
         </div>
 

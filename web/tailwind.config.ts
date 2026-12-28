@@ -1,9 +1,16 @@
 import type { Config } from "tailwindcss";
+import { COMPACT_QUERY, PANEL_OVERLAY_QUERY, TOUCH_QUERY } from "./src/components/memo/screenQueries";
 
 const config: Config = {
   content: ["./src/**/*.{js,ts,jsx,tsx,mdx}"],
   theme: {
     extend: {
+      // 뒤에 있는 것이 이긴다: compact 가 panelover 보다 뒤여야 한다.
+      screens: {
+        touch: { raw: TOUCH_QUERY },
+        panelover: { raw: PANEL_OVERLAY_QUERY },
+        compact: { raw: COMPACT_QUERY },
+      },
       colors: {
         ink: { 950: "#0b1020", 900: "#101727", 800: "#1a2438" },
         paper: "#fbfaf8",

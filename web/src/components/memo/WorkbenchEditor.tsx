@@ -9,6 +9,7 @@ import {
   useCallback,
   useRef,
   type ChangeEvent,
+  type CSSProperties,
   type CompositionEvent,
   type Dispatch,
   type RefObject,
@@ -39,6 +40,7 @@ import {
   type OverlayDrawingTool,
 } from "./OverlayDrawingLayer";
 import type { Folder, NoteDetail, OverlayStroke, Tag } from "@/lib/api";
+import { COMPACT_QUERY } from "./screenQueries";
 import type { SlashMenuState } from "./workbenchTypes";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
 
@@ -53,6 +55,35 @@ const BASIC_SETUP = {
 
 export type SaveState = "saved" | "saving" | "dirty" | "offline";
 
+export function SaveBadge({ saveState }: { saveState: SaveState }) {
+  return (
+    <span
+      className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+        saveState === "offline"
+          ? "bg-rose-100 text-rose-800"
+          : saveState === "dirty"
+          ? "bg-amber-100 text-amber-800"
+          : saveState === "saving"
+            ? "bg-sky-100 text-sky-900"
+            : "bg-emerald-100 text-emerald-800"
+      }`}
+    >
+      {saveState === "offline"
+        ? "오프라인 · 연결되면 저장"
+        : saveState === "dirty"
+          ? "편집 중"
+          : saveState === "saving"
+            ? "저장 중"
+            : "저장됨"}
+    </span>
+  );
+}
+
+// 툴바 버튼. 작은 화면에서는 툴바가 이름이 붙은 메뉴로 바뀌므로 한 줄짜리 항목이 된다.
+const TOOL =
+  "grid h-7 w-7 place-items-center rounded touch:h-11 touch:w-11 compact:flex compact:h-11 compact:w-full compact:justify-start compact:gap-3 compact:px-3";
+const TOOL_LABEL = "hidden compact:inline";
+
 export type SlashMenuEntry = {
   id: string;
   title: string;
@@ -60,9 +91,21 @@ export type SlashMenuEntry = {
   run: () => void;
 };
 
+/** 커서 옆 자리. 작은 화면에서는 넘치지 않게 안쪽으로 당기고, 아래가 좁으면 커서 위에 띄운다. */
+function slashMenuPosition({ x, y }: { x: number; y: number }): CSSProperties {
+  if (!window.matchMedia(COMPACT_QUERY).matches) return { left: x, top: y };
+  const left = Math.max(8, Math.min(x, window.innerWidth - 288 - 8));
+  const lineHeight = 36;
+  return y > window.innerHeight * 0.6 ? { left, bottom: window.innerHeight - y + lineHeight } : { left, top: y };
+}
+
 export type WorkbenchEditorCardProps = {
   activeNote: NoteDetail | undefined;
   onNewNote: () => void;
+
+  /** 작은 화면에서 툴바를 메뉴로 펼쳤는지 (데스크톱에서는 늘 툴바로 보인다). */
+  noteMenuOpen: boolean;
+  onCloseNoteMenu: () => void;
 
   saveState: SaveState;
   folderOptions: Folder[];
@@ -128,6 +171,8 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
   const {
     activeNote,
     onNewNote,
+    noteMenuOpen,
+    onCloseNoteMenu,
     saveState,
     folderOptions,
     onMoveNoteFolder,
@@ -196,32 +241,28 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col bg-white">
-      <div className="flex h-9 items-center gap-2 border-b border-ink-900/10 bg-[#fafaf9] px-3 text-[12px] text-ink-900/65">
-        <span
-          className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-            saveState === "offline"
-              ? "bg-rose-100 text-rose-800"
-              : saveState === "dirty"
-              ? "bg-amber-100 text-amber-800"
-              : saveState === "saving"
-                ? "bg-sky-100 text-sky-900"
-                : "bg-emerald-100 text-emerald-800"
-          }`}
-        >
-          {saveState === "offline"
-            ? "오프라인 · 연결되면 저장"
-            : saveState === "dirty"
-              ? "편집 중"
-              : saveState === "saving"
-                ? "저장 중"
-                : "저장됨"}
+    <section className="flex h-full min-h-0 flex-col bg-white compact:relative">
+      {noteMenuOpen ? (
+        <div className="absolute inset-0 z-[31] hidden compact:block" aria-hidden="true" onClick={onCloseNoteMenu} />
+      ) : null}
+      <div
+        className={`flex h-9 items-center gap-2 border-b touch:h-12 border-ink-900/10 bg-[#fafaf9] px-3 text-[12px] text-ink-900/65 ${
+          noteMenuOpen
+            ? "compact:absolute compact:right-2 compact:top-2 compact:z-[32] compact:grid compact:h-auto compact:max-h-[calc(100%-16px)] compact:w-[min(340px,calc(100%-16px))] compact:grid-cols-2 compact:gap-1 compact:overflow-y-auto compact:rounded-xl compact:border compact:bg-white compact:p-2 compact:text-[14px] compact:shadow-xl"
+            : "compact:hidden"
+        }`}
+        onClick={(ev) => {
+          if (noteMenuOpen && (ev.target as HTMLElement).closest("button, label")) onCloseNoteMenu();
+        }}
+      >
+        <span className="flex compact:hidden">
+          <SaveBadge saveState={saveState} />
         </span>
         <select
           value={activeNote.folder_id ?? ""}
           onChange={onMoveNoteFolder}
           aria-label="폴더 배치"
-          className="h-6 rounded border border-ink-900/12 bg-white/70 px-1 text-[12px]"
+          className="h-6 rounded border touch:h-9 compact:col-span-2 compact:h-11 compact:w-full border-ink-900/12 bg-white/70 px-1 text-[12px]"
         >
           <option value="">루트</option>
           {folderOptions.map((f) => (
@@ -235,40 +276,55 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           onClick={() => void onToggleFavorite()}
           title="즐겨찾기"
           aria-label="즐겨찾기 토글"
-          className={`grid h-7 w-7 place-items-center rounded ${
+          className={`${TOOL} ${
             activeNote.is_favorite ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
           }`}
         >
           <IconStar size={15} filled={activeNote.is_favorite} />
+            <span className={TOOL_LABEL}>즐겨찾기</span>
         </button>
         <button
           type="button"
           onClick={() => void onToggleArchive()}
           title="아카이브"
           aria-label="아카이브 토글"
-          className={`grid h-7 w-7 place-items-center rounded ${
+          className={`${TOOL} ${
             activeNote.is_archived ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
           }`}
         >
           <IconArchive size={15} />
+            <span className={TOOL_LABEL}>아카이브</span>
         </button>
         <button
           type="button"
           onClick={() => void onDeleteNote()}
           title="노트 삭제"
           aria-label="노트 삭제"
-          className="grid h-7 w-7 place-items-center rounded hover:bg-black/5 hover:text-ink-900"
+          className={`${TOOL} hover:bg-black/5 hover:text-ink-900`}
         >
           <IconTrash size={15} />
+            <span className={TOOL_LABEL}>노트 삭제</span>
         </button>
 
-        <div className="ml-auto flex items-center gap-1">
+        {/* 작은 화면에서는 그리기 막대를 켰을 때만 보이므로 켜는 버튼이 여기에 있다. */}
+        <button
+          type="button"
+          onClick={() => setDrawingMode((v) => !v)}
+          aria-pressed={drawingMode}
+          className={`${TOOL} hidden ${drawingMode ? "bg-indigo-500 text-white" : ""}`}
+        >
+          <IconBrush size={15} />
+          <span className={TOOL_LABEL}>{drawingMode ? "그리기 끄기" : "그리기"}</span>
+        </button>
+
+        <div className="ml-auto flex items-center gap-1 compact:contents">
           <label
             title="이미지 본문에 삽입"
             aria-label="이미지 본문에 삽입"
-            className="grid h-7 w-7 cursor-pointer place-items-center rounded hover:bg-black/5 hover:text-ink-900"
+            className={`${TOOL} cursor-pointer hover:bg-black/5 hover:text-ink-900`}
           >
             <IconImage size={15} />
+            <span className={TOOL_LABEL}>이미지 넣기</span>
             <input
               ref={imageInputRef}
               type="file"
@@ -286,18 +342,20 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
             onClick={onToggleAudioRecording}
             title={isRecording ? "녹음 종료" : "음성 녹음 시작"}
             aria-label={isRecording ? "녹음 종료" : "음성 녹음 시작"}
-            className={`grid h-7 w-7 place-items-center rounded ${
+            className={`${TOOL} ${
               isRecording ? "bg-red-500 text-white animate-pulse" : "hover:bg-black/5 hover:text-ink-900"
             }`}
           >
             {isRecording ? <IconStop size={15} /> : <IconMic size={15} />}
+            <span className={TOOL_LABEL}>{isRecording ? "녹음 종료" : "음성 녹음"}</span>
           </button>
           <label
             title="오디오 파일 본문에 삽입"
             aria-label="오디오 파일 본문에 삽입"
-            className="grid h-7 w-7 cursor-pointer place-items-center rounded hover:bg-black/5 hover:text-ink-900"
+            className={`${TOOL} cursor-pointer hover:bg-black/5 hover:text-ink-900`}
           >
             <IconMusic size={15} />
+            <span className={TOOL_LABEL}>오디오 넣기</span>
             <input
               type="file"
               accept="audio/*"
@@ -312,9 +370,10 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           <label
             title="일반 파일 본문에 삽입"
             aria-label="일반 파일 본문에 삽입"
-            className="grid h-7 w-7 cursor-pointer place-items-center rounded hover:bg-black/5 hover:text-ink-900"
+            className={`${TOOL} cursor-pointer hover:bg-black/5 hover:text-ink-900`}
           >
             <IconFile size={15} />
+            <span className={TOOL_LABEL}>파일 넣기</span>
             <input
               type="file"
               className="hidden"
@@ -326,55 +385,63 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
             />
           </label>
 
-          <span className="mx-1 h-4 w-px bg-ink-900/10" aria-hidden="true" />
+          <span className="mx-1 h-4 w-px bg-ink-900/10 compact:hidden" aria-hidden="true" />
           <button
             type="button"
             onClick={() => setRightPanel(rightPanel === "files" ? null : "files")}
             title="첨부 파일"
             aria-label="첨부 파일 토글"
-            className={`grid h-7 w-7 place-items-center rounded ${
+            className={`${TOOL} ${
               rightPanel === "files" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
             }`}
           >
             <IconPaperclip size={15} />
+            <span className={TOOL_LABEL}>첨부 파일</span>
           </button>
           <button
             type="button"
             onClick={() => setRightPanel(rightPanel === "todos" ? null : "todos")}
             title="모든 할 일"
             aria-label="모든 할 일 토글"
-            className={`grid h-7 w-7 place-items-center rounded ${
+            className={`${TOOL} ${
               rightPanel === "todos" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
             }`}
           >
             <IconList size={15} />
+            <span className={TOOL_LABEL}>모든 할 일</span>
           </button>
           <button
             type="button"
             onClick={() => setRightPanel(rightPanel === "backlinks" ? null : "backlinks")}
             title="백링크"
             aria-label="백링크 토글"
-            className={`grid h-7 w-7 place-items-center rounded ${
+            className={`${TOOL} ${
               rightPanel === "backlinks" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
             }`}
           >
             <IconLink size={15} />
+            <span className={TOOL_LABEL}>백링크</span>
           </button>
           <button
             type="button"
             onClick={() => setRightPanel(rightPanel === "versions" ? null : "versions")}
             title="버전 히스토리"
             aria-label="버전 히스토리 토글"
-            className={`grid h-7 w-7 place-items-center rounded ${
+            className={`${TOOL} ${
               rightPanel === "versions" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
             }`}
           >
             <IconClock size={15} />
+            <span className={TOOL_LABEL}>버전 기록</span>
           </button>
         </div>
       </div>
 
-      <div className="flex items-center gap-1 border-b border-ink-900/10 bg-[#fafaf9] px-3 py-1.5">
+      <div
+        className={`touch-targets flex items-center gap-1 border-b border-ink-900/10 bg-[#fafaf9] px-3 py-1.5 compact:flex-wrap compact:px-2 ${
+          drawingMode ? "" : "compact:hidden"
+        }`}
+      >
         <button
           type="button"
           onClick={() => setDrawingMode((v) => !v)}
@@ -429,7 +496,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                 type="button"
                 onClick={() => setDrawingColor(c)}
                 title={c}
-                className={`h-5 w-5 rounded-full border ${
+                className={`h-5 w-5 rounded-full border touch:mx-0.5 touch:!min-h-8 touch:!min-w-8 ${
                   drawingColor === c ? "border-ink-900 ring-2 ring-indigo-300" : "border-ink-900/20"
                 }`}
                 style={{ backgroundColor: c }}
@@ -487,7 +554,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
       </div>
 
       <main
-        className="scrollbar-subtle relative flex-1 overflow-y-auto overflow-x-hidden px-6 py-6 md:px-10"
+        className="scrollbar-subtle relative flex-1 overflow-y-auto overflow-x-hidden px-6 py-6 md:px-10 compact:px-4 compact:py-3 md:compact:px-8"
         // 렌더된 줄(위젯) 위나 여백에 떨어뜨린 파일은 CodeMirror 가 처리하지 않는다.
         // 여기서 받아 주지 않으면 브라우저가 파일을 새 탭으로 연다.
         onDragOver={(ev) => {
@@ -511,7 +578,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
             ref={titleInputRef}
             type="text"
             autoComplete="off"
-            className="memo-title-input mx-auto block w-full max-w-3xl border-0 bg-transparent px-0 py-2 text-3xl font-semibold tracking-tight text-ink-900 outline-none ring-0 placeholder:text-ink-900/25 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+            className="memo-title-input mx-auto block w-full max-w-3xl border-0 bg-transparent px-0 py-2 text-3xl font-semibold compact:text-2xl tracking-tight text-ink-900 outline-none ring-0 placeholder:text-ink-900/25 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
             value={title}
             onChange={(ev) => onTitleChange(ev.target.value)}
             onCompositionStart={onTitleCompositionStart}
@@ -530,14 +597,14 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                   key={tag.id}
                   onClick={() => void onToggleTagForActive(tag, false)}
                   title="태그 해제"
-                  className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] text-sky-800 hover:bg-sky-100"
+                  className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] touch:min-h-9 touch:px-3 touch:text-[13px] text-sky-800 hover:bg-sky-100"
                 >
                   #{tag.name}
                 </button>
               ))
             )}
             <details className="relative">
-              <summary className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] text-ink-900/45 hover:bg-black/5">
+              <summary className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] touch:px-3 touch:py-2.5 touch:text-[13px] text-ink-900/45 hover:bg-black/5">
                 + 태그
               </summary>
               <div className="absolute left-0 z-30 mt-1 w-56 rounded-md border border-ink-900/15 bg-white p-2 shadow-lg">
@@ -545,7 +612,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                   type="text"
                   placeholder="새 태그 이름 입력 후 Enter"
                   aria-label="새 태그 이름"
-                  className="mb-2 h-7 w-full rounded border border-ink-900/15 bg-white px-2 text-[12px] text-ink-900 outline-none focus:border-sky-500"
+                  className="mb-2 h-7 touch:h-11 w-full rounded border border-ink-900/15 bg-white px-2 text-[12px] text-ink-900 outline-none focus:border-sky-500"
                   onKeyDown={(ev) => {
                     // 한글 조합 중 Enter 는 글자 확정용이므로 무시한다.
                     if (ev.key !== "Enter" || ev.nativeEvent.isComposing) return;
@@ -568,7 +635,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                           type="button"
                           key={tag.id}
                           onClick={() => void onToggleTagForActive(tag, !on)}
-                          className={`rounded px-1.5 py-0.5 text-[11px] ${
+                          className={`rounded px-1.5 py-0.5 text-[11px] touch:min-h-9 touch:px-3 touch:text-[13px] ${
                             on ? "bg-ink-900 text-white" : "bg-black/5 text-ink-900/65 hover:bg-black/10"
                           }`}
                         >
@@ -595,17 +662,17 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
               placeholder="내용은 Markdown 스타일로 자유롭게 작성하세요. 자동 저장이 켜져 있습니다."
               onCreateEditor={onEditorMount}
               onChange={handleBodyChange}
-              className="[&_.cm-editor]:border-0 [&_.cm-editor]:bg-transparent [&_.cm-editor]:font-inherit [&_.cm-scroller]:text-[15px] [&_.cm-scroller]:leading-6 [&_.cm-content]:min-h-[58dvh] [&_.cm-content]:px-0 [&_.cm-content]:py-1"
+              className="[&_.cm-editor]:border-0 [&_.cm-editor]:bg-transparent [&_.cm-editor]:font-inherit [&_.cm-scroller]:text-[15px] [&_.cm-scroller]:leading-6 touch:[&_.cm-scroller]:text-[16px] touch:[&_.cm-scroller]:leading-7 [&_.cm-content]:min-h-[58dvh] [&_.cm-content]:px-0 [&_.cm-content]:py-1"
             />
             {slashMenu && filteredSlashCommands.length > 0 ? (
               <div
                 className="fixed z-[70] w-72 overflow-hidden rounded-xl border border-ink-900/12 bg-white text-[13px] shadow-xl"
-                style={{ left: slashMenu.x, top: slashMenu.y }}
+                style={slashMenuPosition(slashMenu)}
               >
-                <div className="border-b border-ink-900/8 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-900/40">
+                <div className="border-b border-ink-900/8 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-900/40 touch:hidden">
                   슬래시 커맨드 · ↑↓ 이동 · Enter 실행 · Esc 닫기
                 </div>
-                <div className="max-h-72 overflow-y-auto py-1">
+                <div className="max-h-72 overflow-y-auto py-1 compact:max-h-[34dvh]">
                   {filteredSlashCommands.slice(0, 8).map((cmd, idx) => {
                     const selected = idx === slashSelected;
                     return (

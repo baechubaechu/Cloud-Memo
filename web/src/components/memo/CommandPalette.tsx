@@ -88,7 +88,7 @@ export function CommandPalette({
             ))
           )}
         </div>
-        <div className="border-t border-ink-900/8 px-3 py-2 text-[11px] text-ink-900/40">
+        <div className="border-t border-ink-900/8 px-3 py-2 text-[11px] text-ink-900/40 touch:hidden">
           Enter 실행 · Esc 닫기 · Ctrl+K / Ctrl+P 열기
         </div>
       </div>

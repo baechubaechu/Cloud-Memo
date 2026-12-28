@@ -57,8 +57,8 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
   } = props;
 
   return (
-    <aside className="flex h-full min-w-0 flex-col border-l border-ink-900/10 bg-[#fafaf9]">
-      <header className="flex h-9 items-center gap-1 border-b border-ink-900/10 px-2 text-[12px]">
+    <aside className="flex h-full min-w-0 flex-col border-l border-ink-900/10 bg-[#fafaf9] panelover:absolute panelover:inset-y-0 panelover:right-0 panelover:z-[32] panelover:w-[min(380px,100%)] panelover:shadow-xl">
+      <header className="touch-targets flex h-9 touch:h-12 touch:text-[14px] items-center gap-1 border-b border-ink-900/10 px-2 text-[12px]">
         <button
           type="button"
           onClick={() => setRightPanel("files")}
@@ -183,7 +183,7 @@ function FilesPanel(props: {
             )}
             <button
               type="button"
-              className="mt-2 w-full rounded border border-amber-200 px-2 py-1 text-[11px] text-amber-800 hover:bg-amber-50"
+              className="mt-2 w-full rounded border touch:min-h-11 border-amber-200 px-2 py-1 text-[11px] text-amber-800 hover:bg-amber-50"
               onClick={() => {
                 void handleDeleteAttachment(att);
               }}
@@ -222,7 +222,7 @@ function TodosPanel(props: {
           onClick={() => {
             void refreshTodoItems();
           }}
-          className="rounded border border-ink-900/10 bg-white px-2 py-1 text-[11px] text-ink-900/60 hover:bg-black/5"
+          className="rounded border border-ink-900/10 bg-white px-2 py-1 text-[11px] touch:min-h-11 touch:px-3 touch:text-[13px] text-ink-900/60 hover:bg-black/5"
         >
           새로고침
         </button>
@@ -258,7 +258,7 @@ function TodosPanel(props: {
                     onClick={() => {
                       void toggleTodoFromPanel(item);
                     }}
-                    className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded border text-[11px] leading-none ${
+                    className={`relative mt-0.5 grid h-4 w-4 shrink-0 touch:h-5 touch:w-5 touch:after:absolute touch:after:-inset-3 touch:after:content-[''] place-items-center rounded border text-[11px] leading-none ${
                       item.checked
                         ? "border-emerald-500 bg-emerald-500 text-white"
                         : "border-ink-900/25 bg-white text-transparent hover:border-emerald-500"
@@ -319,7 +319,7 @@ function BacklinksPanel(props: {
           onClick={() => {
             void refresh();
           }}
-          className="rounded border border-ink-900/10 bg-white px-2 py-1 text-[11px] text-ink-900/60 hover:bg-black/5"
+          className="rounded border border-ink-900/10 bg-white px-2 py-1 text-[11px] touch:min-h-11 touch:px-3 touch:text-[13px] text-ink-900/60 hover:bg-black/5"
         >
           새로고침
         </button>
@@ -363,7 +363,7 @@ function BacklinksPanel(props: {
                 onClick={() => {
                   void openLinkTitle(title);
                 }}
-                className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] text-amber-800 hover:bg-amber-100"
+                className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] touch:min-h-11 touch:px-3 touch:text-[13px] text-amber-800 hover:bg-amber-100"
               >
                 [[{title}]]
               </button>
@@ -401,7 +401,7 @@ function VersionsPanel(props: {
             </div>
             <button
               type="button"
-              className="text-[11px] font-semibold text-sky-700"
+              className="text-[11px] font-semibold text-sky-700 touch:min-h-11 touch:px-2 touch:text-[13px]"
               onClick={() => {
                 void handleRestoreVersion(v);
               }}

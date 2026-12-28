@@ -3,6 +3,7 @@
 // (= 새 노트 / 폴더 생성, 이름 변경, 삭제 등) 은 모두 부모(MemoWorkbench 와 그 훅들)
 // 가 가지고 있다.
 
+import { useLayoutEffect, useRef } from "react";
 import { formatDateTime } from "./utils";
 import type { ConfirmDialogState, ContextMenuTarget, HoverMeta } from "./workbenchTypes";
 
@@ -41,11 +42,20 @@ export function ContextMenu({
   onRenameNote,
   onDeleteNote,
 }: ContextMenuProps) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  // 화면 오른쪽·아래로 넘치면 안쪽으로 당긴다.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (!menu || !target) return;
+    menu.style.left = `${Math.max(8, Math.min(target.x, window.innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(target.y, window.innerHeight - menu.offsetHeight - 8))}px`;
+  }, [target]);
   if (!target) return null;
   return (
     <div
+      ref={menuRef}
       id="tree-context-menu"
-      className="fixed z-50 min-w-[180px] overflow-hidden rounded-md border border-ink-900/15 bg-white py-1 text-[13px] shadow-lg"
+      className="touch-targets fixed z-50 min-w-[180px] touch:text-[15px] overflow-hidden rounded-md border border-ink-900/15 bg-white py-1 text-[13px] shadow-lg"
       style={{ left: target.x, top: target.y }}
     >
       {target.kind === "blank" ? (

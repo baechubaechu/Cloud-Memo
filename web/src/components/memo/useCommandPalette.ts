@@ -39,6 +39,12 @@ export function useCommandPalette({ suspended }: Options) {
     return commands.filter((cmd) => `${cmd.title} ${cmd.description} ${cmd.keywords}`.toLowerCase().includes(needle));
   }
 
+  /** 단축키 없이(터치 기기의 버튼으로) 연다. */
+  function show() {
+    setQuery("");
+    setOpen(true);
+  }
+
   function close() {
     setOpen(false);
   }
@@ -49,5 +55,5 @@ export function useCommandPalette({ suspended }: Options) {
     cmd.run();
   }
 
-  return { open, query, setQuery, inputRef, filter, close, run };
+  return { open, query, setQuery, inputRef, filter, show, close, run };
 }

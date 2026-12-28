@@ -12,6 +12,7 @@ import {
   IconFolder,
   IconFolderOpen,
   IconFolderPlus,
+  IconMoreHorizontal,
   IconSearch,
   IconStar,
 } from "./Icons";
@@ -262,7 +263,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             );
           }}
           onMouseLeave={clearHoverMeta}
-          className={`flex cursor-pointer items-center gap-1 rounded py-1 pr-2 outline-none ${
+          className={`flex cursor-pointer items-center gap-1 rounded py-1 pr-2 outline-none touch:min-h-11 touch:pr-0 ${
             isActive
               ? "bg-black/[0.08] text-ink-900"
               : isSelected
@@ -295,7 +296,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                   cancelRename();
                 }
               }}
-              className="h-5 min-w-0 flex-1 rounded border border-sky-400 bg-white px-1 text-[13px] outline-none"
+              className="h-5 min-w-0 flex-1 rounded border touch:h-9 border-sky-400 bg-white px-1 text-[13px] outline-none"
             />
           ) : (
             <span className="line-clamp-1 flex-1 text-[14px]">{n.title || "무제 노트"}</span>
@@ -305,6 +306,21 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               <IconStar size={11} filled />
             </span>
           ) : null}
+          {/* 터치 기기에는 우클릭이 없으므로 메뉴 버튼을 보인다. */}
+          {isRenaming ? null : (
+            <button
+              type="button"
+              aria-label="노트 메뉴"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                const r = ev.currentTarget.getBoundingClientRect();
+                setContextMenu({ kind: "note", id: n.id, x: r.right, y: r.bottom });
+              }}
+              className="-my-1 hidden h-11 w-11 shrink-0 place-items-center text-ink-900/45 touch:grid"
+            >
+              <IconMoreHorizontal size={16} />
+            </button>
+          )}
         </div>
       </li>
     );
@@ -399,7 +415,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               );
             }}
             onMouseLeave={clearHoverMeta}
-            className={`group flex items-center gap-1 rounded py-1 pr-1 hover:bg-black/5 ${
+            className={`group flex items-center gap-1 rounded py-1 pr-1 hover:bg-black/5 touch:min-h-11 touch:pr-0 ${
               isDragging ? "opacity-40" : ""
             }`}
             style={{ paddingLeft: 4 + depth * 14 }}
@@ -441,13 +457,13 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                       cancelRename();
                     }
                   }}
-                  className="h-5 min-w-0 flex-1 rounded border border-sky-400 bg-white px-1 text-[13px] outline-none"
+                  className="h-5 min-w-0 flex-1 rounded border touch:h-9 border-sky-400 bg-white px-1 text-[13px] outline-none"
                 />
               ) : (
                 <span className="truncate text-[14px] text-ink-900/85">{f.name}</span>
               )}
             </span>
-            <span className="hidden gap-0.5 group-hover:flex">
+            <span className="hidden gap-0.5 group-hover:flex touch:!hidden">
               <button
                 type="button"
                 title="이 폴더에 새 노트"
@@ -473,6 +489,18 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 <IconFolderPlus size={12} />
               </button>
             </span>
+            <button
+              type="button"
+              aria-label="폴더 메뉴"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                const r = ev.currentTarget.getBoundingClientRect();
+                setContextMenu({ kind: "folder", id: f.id, x: r.right, y: r.bottom });
+              }}
+              className="-my-1 hidden h-11 w-11 shrink-0 place-items-center text-ink-900/45 touch:grid"
+            >
+              <IconMoreHorizontal size={16} />
+            </button>
           </div>
           <div
             className="grid transition-[grid-template-rows,opacity] duration-200 ease-out"
@@ -519,7 +547,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                             cancelCreateFolder();
                           }
                         }}
-                        className="h-5 min-w-0 flex-1 rounded border border-sky-400 bg-white px-1 text-[13px] outline-none"
+                        className="h-5 min-w-0 flex-1 rounded border touch:h-9 border-sky-400 bg-white px-1 text-[13px] outline-none"
                       />
                     </div>
                   </li>
@@ -561,7 +589,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             placeholder="검색 (#태그 + 텍스트)"
             value={query}
             onChange={(ev) => onQueryChange(ev.target.value)}
-            className="h-9 w-full rounded border border-ink-900/12 bg-white/70 pl-8 pr-2 text-[14px] outline-none focus:border-sky-500"
+            className="h-9 w-full rounded border touch:h-11 border-ink-900/12 bg-white/70 pl-8 pr-2 text-[14px] outline-none focus:border-sky-500"
           />
           {activeSearchTagToken !== null && tagAutocomplete.length > 0 ? (
             <div className="absolute left-0 right-0 z-20 mt-1 rounded-md border border-ink-900/15 bg-white p-1 shadow-lg">
@@ -569,7 +597,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 <button
                   key={tag.id}
                   type="button"
-                  className="block w-full rounded px-2 py-1 text-left text-[12px] text-ink-900/80 hover:bg-black/5"
+                  className="block w-full rounded px-2 py-1 text-left text-[12px] text-ink-900/80 hover:bg-black/5 touch:min-h-11 touch:text-[15px]"
                   onMouseDown={(ev) => {
                     ev.preventDefault();
                     applyTagAutocomplete(tag.name);
@@ -583,7 +611,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
         </div>
       </div>
 
-      <header className="flex h-9 items-center justify-between border-b border-ink-900/10 px-3">
+      <header className="touch-targets flex h-9 items-center touch:h-12 touch:pr-1 justify-between border-b border-ink-900/10 px-3">
         <span className="text-[14px] font-semibold tracking-tight text-ink-900">
           {mode === "favorite" ? "즐겨찾기" : mode === "archive" ? "아카이브" : mode === "trash" ? "휴지통" : "전체 노트"}
         </span>
@@ -717,7 +745,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                         cancelCreateFolder();
                       }
                     }}
-                    className="h-5 min-w-0 flex-1 rounded border border-sky-400 bg-white px-1 text-[13px] outline-none"
+                    className="h-5 min-w-0 flex-1 rounded border touch:h-9 border-sky-400 bg-white px-1 text-[13px] outline-none"
                   />
                 </div>
               </li>
@@ -742,7 +770,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             {notes.map((n) => (
               <li key={`t-${n.id}`} className="list-none rounded px-2 py-1.5 hover:bg-black/5">
                 <p className="line-clamp-1 text-[14px] text-ink-900/85">{n.title || "무제 노트"}</p>
-                <div className="mt-0.5 flex items-center gap-2 text-[11px] text-ink-900/45">
+                <div className="touch-targets mt-0.5 flex items-center gap-2 text-[11px] text-ink-900/45 touch:text-[13px]">
                   <span className="min-w-0 flex-1 truncate">{formatDateTime(n.deleted_at)} 삭제</span>
                   <button
                     type="button"
@@ -780,7 +808,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
         )}
       </ul>
 
-      <footer className="flex items-center justify-between border-t border-ink-900/10 px-3 py-1.5 text-[11px] text-ink-900/45">
+      <footer className="touch-targets flex items-center touch:py-0 touch:text-[13px] justify-between border-t border-ink-900/10 px-3 py-1.5 text-[11px] text-ink-900/45">
         <span>{usage ? formatBytes(usage.total_bytes) : "저장소"}</span>
         {mode === "trash" ? (
           <button
