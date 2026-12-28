@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
+import { offlineStore } from "@/lib/offlineStore";
 import { clearLegacyNoteCaches } from "@/lib/privacyCache";
 
 type AuthCtx = {
@@ -21,7 +22,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // 이전 평문 캐시를 먼저 정리한 뒤 인증 상태를 공개한다.
   useLayoutEffect(() => {
     let cancelled = false;
-    void clearLegacyNoteCaches().then(() => {
+    void clearLegacyNoteCaches().then(async () => {
+      // 이 기기에 노트를 보관하는 설정이면, 기억해 둔 키로 보관소를 먼저 연다.
+      // 열리면 페이지를 새로 열어도 비밀번호를 다시 묻지 않는다.
+      await offlineStore.restore().catch(() => false);
       if (cancelled) return;
       try {
         setTokenState(window.localStorage.getItem(STORAGE_KEY));
