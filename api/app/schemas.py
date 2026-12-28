@@ -65,6 +65,12 @@ class NoteCreate(BaseModel):
     template_timezone_offset: int = Field(default=0, ge=-840, le=840)
 
 
+class CarriedTodos(BaseModel):
+    """지난 데일리 노트(note_id)에서 오늘 노트로 이어 넣은 할 일."""
+    note_id: uuid.UUID
+    texts: List[str] = Field(max_length=1000)
+
+
 class DailyNoteCreate(BaseModel):
     """앱이 템플릿을 실행해 완성한 그날의 노트."""
     date: date
@@ -74,6 +80,8 @@ class DailyNoteCreate(BaseModel):
     folder_id: Optional[uuid.UUID] = None
     # 사용자가 누르지 않았는데 만드는 것인지.
     auto: bool = False
+    # content 에 이어 넣은 할 일.
+    carried: Optional[CarriedTodos] = None
 
 
 class DailyNoteResult(BaseModel):
@@ -100,10 +108,19 @@ class TemplateBody(BaseModel):
     daily: bool = False
     # 오늘 노트를 여는 사람이 없어도, 켜져 있는 앱이나 위젯이 그날의 노트를 만들어 둔다.
     daily_auto: bool = True
+    # 지난 데일리 노트에서 못 끝낸 할 일을 오늘 노트에 이어 넣는다.
+    daily_carry: bool = False
+    # 있으면 content 대신 이 노트의 그때 내용을 본문으로 쓴다.
+    content_note_id: Optional[uuid.UUID] = None
 
 
 class TemplateOut(TemplateBody):
     id: uuid.UUID
+
+
+class DailyCarry(CarriedTodos):
+    # 할 일을 받은 오늘 노트.
+    to_note_id: uuid.UUID
 
 
 class TemplateSettings(BaseModel):
@@ -112,6 +129,8 @@ class TemplateSettings(BaseModel):
     daily_configured: bool = False
     # 마지막으로 오늘 노트를 만든 날. 그날 만든 노트를 지우면 자동으로 다시 만들지 않는다.
     daily_created_on: Optional[date] = None
+    # 이어 넣은 뒤 아직 지난 노트에서 끝내지 않은 할 일. 거기서 체크하면 오늘 노트에서도 체크한다.
+    daily_carried: Optional[DailyCarry] = None
 
 
 class ShortcutBinding(BaseModel):

@@ -30,6 +30,7 @@ from app.models import Attachment, Folder, Note, NoteVersion, Tag
 from app.schemas import (
     AttachmentOut,
     BacklinkOut,
+    DailyCarry,
     DailyNoteCreate,
     DailyNoteResult,
     NoteCreate,
@@ -46,7 +47,7 @@ from app.services.note_ops import create_note_record
 from app.services.note_names import UNTITLED, choose_note_title, free_title, lock_note_names, name_key
 from app.services.sync import add_tombstone, merge_text_checked, remove_tombstone, touch_note
 from app.services.versions import maybe_snapshot_before_update
-from app.services.daily_notes import existing_daily_note
+from app.services.daily_notes import existing_daily_note, finish_carried
 from app.services.templates import load_settings, save_settings
 from app.services.template_variables import render_template
 from app.services.wikilinks import FolderRef, LinkIndex, NoteRef, encode_part, folder_path, rewrite_links
@@ -312,8 +313,9 @@ def create_daily_note(body: DailyNoteCreate, db: Db, me: CurrentUser):
         return DailyNoteResult(created=False)
     title = choose_note_title(db, me.id, body.folder_id, body.title)
     note = create_note_record(db, me.id, title=title, content=body.content, folder_id=body.folder_id)
-    if is_today and (last is None or last < body.date):
-        save_settings(me, settings.model_copy(update={"daily_created_on": body.date}))
+    if is_today and (last is None or last <= body.date):
+        carried = DailyCarry(**body.carried.model_dump(), to_note_id=note.id) if body.carried else None
+        save_settings(me, settings.model_copy(update={"daily_created_on": body.date, "daily_carried": carried}))
     db.commit()
     return DailyNoteResult(created=True, note_id=note.id)
 
@@ -469,6 +471,8 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
                     touch_note(db, source, text_changed=True)
 
     touch_note(db, n, text_changed=title_changed or content_changed)
+    if content_changed:
+        finish_carried(db, me, n)
     db.commit()
     n2 = _load_with_relations(db, n.id, me.id)
     assert n2 is not None

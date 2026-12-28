@@ -17,7 +17,9 @@ from sqlalchemy.orm import Session, load_only
 
 from app.models import Folder, Note, User
 from app.services.note_names import name_key
-from app.services.templates import load_settings
+from app.services.sync import touch_note
+from app.services.templates import load_settings, save_settings
+from app.services.versions import maybe_snapshot_before_update
 
 # 2026-12-28, 2026.12.28, 2026년 12월 28일 / 20261228. 날짜 뒤에는 요일 같은 글이 붙어도 된다.
 _DATE = re.compile(r"\s*(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?!\d)\s*일?(.*)$", re.S)
@@ -128,3 +130,42 @@ def existing_daily_note(db: Session, user: User, day: date, title: str, folder_i
         if (found and found[1]) or name_key(note.title) == name_key(title):
             return note
     return None
+
+
+def _todo_key(text: str) -> str:
+    return " ".join(text.split()).lower()
+
+
+def finish_carried(db: Session, user: User, source: Note) -> None:
+    """지난 노트에서 끝낸 할 일을, 그 할 일을 이어받은 오늘 노트에서도 체크한다.
+
+    오늘 노트는 자정에 만들어지기도 하므로, 그 뒤에 어제 할 일을 마저 끝내도 오늘 노트에 남지 않게
+    한다. 한 번 맞춘 할 일은 목록에서 빼서, 사용자가 체크를 다시 풀어도 건드리지 않는다.
+    lock_note_names 아래에서 부른다.
+    """
+    settings = load_settings(db, user)
+    carried = settings.daily_carried
+    if carried is None or carried.note_id != source.id:
+        return
+    done = {_todo_key(item["text"]) for item in checklist(source.content or "") if item["checked"]}
+    finished = {key for key in map(_todo_key, carried.texts) if key in done}
+    if not finished:
+        return
+    target = db.get(Note, carried.to_note_id)
+    if target is not None and target.user_id == user.id and target.deleted_at is None:
+        lines = (target.content or "").split("\n")
+        changed = False
+        for item in checklist(target.content or ""):
+            if item["checked"] or _todo_key(item["text"]) not in finished:
+                continue
+            line = lines[item["line_index"]]
+            lines[item["line_index"]] = (
+                line.replace("[ ]", "[x]", 1) if item["checkbox"] else re.sub(r"^([-*]\s+)", r"\1[x] ", line)
+            )
+            changed = True
+        if changed:
+            maybe_snapshot_before_update(db, target, reason="periodic_autosave")
+            target.content = "\n".join(lines)
+            touch_note(db, target, text_changed=True)
+    left = [text for text in carried.texts if _todo_key(text) not in finished]
+    save_settings(user, settings.model_copy(update={"daily_carried": carried.model_copy(update={"texts": left}) if left else None}))

@@ -24,6 +24,14 @@ function plainBullet(line: string): string | null {
   return parseChecklistLine(line) ? null : (line.match(/^[-*]\s+(\S.*)$/)?.[1] ?? null);
 }
 
+/** 본문에 이미 있는 할 일의 글. */
+export function todoTexts(content: string): string[] {
+  const lines = content.split("\n");
+  const [start, end] = todoSection(lines) ?? [0, 0];
+  return lines.flatMap((line, index) =>
+    parseChecklistLine(line)?.text.trim() || (index >= start && index < end && plainBullet(line)?.trim()) || []);
+}
+
 /**
  * 할 일을 더한다. "Todos"·"할 일" 제목이 있으면 그 아래, 없으면 첫 체크리스트에 넣는다. 빈 칸이 있으면
  * 그 칸을 채우고, 없으면 마지막 할 일(과 그 아래 들여쓴 줄) 다음에 붙인다. 둘 다 없으면 본문 끝에 만든다.

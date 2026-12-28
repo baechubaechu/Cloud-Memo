@@ -5,7 +5,9 @@
 import { ApiError, api, type Folder, type NoteListItem, type NoteTemplate, type TemplateSettings } from "@/lib/api";
 import { toDayKey } from "./calendarDates";
 import { dailyNoteTitle, dailyTemplate, findDailyNote, nameKey, newNoteInput } from "./dailyNote";
+import { carryUnfinished } from "./dailyCarry";
 import { suggestDailySetup } from "./dailySetup";
+import { withBody } from "./templateSource";
 import { TemplateError, renderTemplate, type TemplateHost } from "./templateSandbox";
 import { buildLinkCandidates, folderNames, resolveLink } from "./wikilinkPaths";
 
@@ -57,7 +59,7 @@ export function autoSetupDaily(token: string): Promise<DailySetup | null> {
     const { content } = await api.getNote(token, setup.templateNoteId);
     if (!content.trim()) return null;
     try {
-      return { settings: await api.saveTemplate(token, null, { ...setup.draft, content }), created: true };
+      return { settings: await api.saveTemplate(token, null, setup.draft), created: true };
     } catch (error) {
       // 두 기기가 동시에 정하면 이름이 겹쳐 한쪽만 저장된다.
       if (!(error instanceof ApiError) || error.status !== 409) throw error;
@@ -77,7 +79,7 @@ function unattendedHost(token: string, template: NoteTemplate, settings: Templat
     exists: (link) => !!findNote(link),
     include: async (link) => {
       const other = settings.templates.find((item) => nameKey(item.name) === nameKey(link));
-      if (other) return { kind: "template", content: other.content };
+      if (other) return { kind: "template", content: (await withBody(token, other)).content };
       const note = findNote(link);
       return note ? { kind: "note", content: (await api.getNote(token, note.id)).content } : null;
     },
@@ -104,12 +106,15 @@ export async function createTodayNote(token: string): Promise<void> {
     const title = await dailyNoteTitle(template, folders, date);
     if (findDailyNote(template, title, folders, notes)) return;
     const result = await renderTemplate(
-      { ...newNoteInput(template, folders, date), titleTemplate: null, title },
+      { ...newNoteInput(await withBody(token, template), folders, date), titleTemplate: null, title },
       unattendedHost(token, template, settings, folders, notes),
     );
     const moved = result.folder && result.folder.join("/") !== folderNames(template.target_folder_id, folders).join("/");
+    const { content, carried } = template.daily_carry
+      ? await carryUnfinished(token, today, result)
+      : { content: result.content, carried: null };
     await api.createDailyNote(token, {
-      date: today, template_id: template.id, title: result.title, content: result.content, auto: true,
+      date: today, template_id: template.id, title: result.title, content, carried, auto: true,
       folder_id: moved ? (await ensureFolder(token, result.folder!, folders)).id : template.target_folder_id,
     });
   } catch (error) {

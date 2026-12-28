@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type NoteTemplate, type ShortcutBinding, type ShortcutSettings, type TemplateSettings } from "@/lib/api";
 import { IconX } from "./Icons";
+import { NotePicker, type PickableNote } from "./NotePicker";
 import { ShortcutField } from "./ShortcutField";
 import { TODAY_COMMAND, shortcutLabel } from "./templateShortcuts";
 import { useModalDialog } from "./useModalDialog";
@@ -17,17 +18,15 @@ const FIXED: Array<[string, string]> = [
   ["새 탭 / 탭 닫기 / 다음 탭 (설치한 앱에서만)", "Ctrl+T / Ctrl+W / Ctrl+Tab"],
 ];
 const FIELD = "w-full min-w-0 rounded border border-ink-900/20 bg-white px-2.5 py-2 text-sm outline-none focus:border-emerald-600";
-const SHOWN = 8;
 
 type Row = { key: string; name: string; detail?: string; value: string | null; save: (shortcut: string | null) => Promise<void> };
-export type ShortcutNote = { id: string; title: string; path: string };
 
 export function ShortcutManager({ token, startNoteId, commands, notes, settings, templates, onSettings, onTemplates, onClose }: {
   token: string;
   /** 단축키를 정하려고 고른 노트. */
   startNoteId: string | null;
   commands: Array<{ id: string; title: string }>;
-  notes: ShortcutNote[];
+  notes: PickableNote[];
   settings: ShortcutSettings;
   templates: NoteTemplate[];
   onSettings: (settings: ShortcutSettings) => void;
@@ -37,7 +36,6 @@ export function ShortcutManager({ token, startNoteId, commands, notes, settings,
   const [adding, setAdding] = useState<string | null>(
     settings.shortcuts.some((item) => item.note_id === startNoteId) ? null : startNoteId,
   );
-  const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -106,8 +104,6 @@ export function ShortcutManager({ token, startNoteId, commands, notes, settings,
     }
   }
 
-  const wanted = query.trim().toLowerCase();
-  const found = wanted ? notes.filter((note) => note.title.toLowerCase().includes(wanted) && !noteRows.some((row) => row.key === `note-${note.id}`)) : [];
   const renderRow = (row: Row) => (
     <li key={row.key} className="grid items-center gap-x-3 gap-y-1 py-1.5 sm:grid-cols-[minmax(0,1fr)_260px]">
       <span className="min-w-0 break-words text-sm">{row.name}{row.detail ? <span className="block text-xs text-ink-900/65">{row.detail}</span> : null}</span>
@@ -127,14 +123,11 @@ export function ShortcutManager({ token, startNoteId, commands, notes, settings,
           <section aria-labelledby="shortcut-notes">
             <h3 id="shortcut-notes" className="text-sm font-semibold">노트 열기</h3>
             <ul className="mt-1">{noteRows.map(renderRow)}</ul>
-            <input type="search" aria-label="단축키로 열 노트 찾기" placeholder="단축키로 열 노트를 제목으로 찾기" value={query} disabled={busy} onChange={(event) => setQuery(event.target.value)} className={`${FIELD} mt-1`} />
-            {wanted ? <ul aria-label="찾은 노트" className="mt-1 rounded border border-ink-900/15">
-              {found.slice(0, SHOWN).map((note) => <li key={note.id}>
-                <button type="button" disabled={busy} onClick={() => { setAdding(note.id); setQuery(""); setError(null); setNotice(""); }} className="block w-full px-3 py-2 text-left text-sm hover:bg-black/5"><span className="break-words">{note.title}</span><span className="block text-xs text-ink-900/65">{note.path}</span></button>
-              </li>)}
-              {!found.length ? <li className="px-3 py-2 text-sm text-ink-900/65">제목이 맞는 노트가 없습니다.</li> : null}
-              {found.length > SHOWN ? <li className="px-3 py-2 text-xs text-ink-900/65">{found.length}개 중 {SHOWN}개만 보입니다. 제목을 더 적어 주세요.</li> : null}
-            </ul> : null}
+            <NotePicker
+              label="단축키로 열 노트 찾기" placeholder="단축키로 열 노트를 제목으로 찾기" disabled={busy} className={FIELD}
+              notes={notes.filter((note) => !noteRows.some((row) => row.key === `note-${note.id}`))}
+              onPick={(id) => { setAdding(id); setError(null); setNotice(""); }}
+            />
           </section>
           <section aria-labelledby="shortcut-commands">
             <h3 id="shortcut-commands" className="text-sm font-semibold">명령</h3>

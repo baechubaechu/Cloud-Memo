@@ -5,7 +5,7 @@ import { folderIds, nameKey } from "./dailyNote";
 import type { TemplateSetup } from "./dailySetup";
 
 export const EMPTY_TEMPLATE: TemplateBody = {
-  name: "", title: "", content: "", shortcut: null, target_folder_id: null, auto_folder_ids: [], daily: false, daily_auto: true,
+  name: "", title: "", content: "", shortcut: null, target_folder_id: null, auto_folder_ids: [], daily: false, daily_auto: true, daily_carry: false, content_note_id: null,
 };
 const NAME_LIMIT = 128;
 const TEMPLATE_FOLDER = /^(템플릿|templates?)$/i;
@@ -41,7 +41,7 @@ export function noteTemplateSetup(templates: NoteTemplate[], title: string, cont
     };
   }
   const { id, ...body } = existing;
-  return { id, draft: { ...body, content }, notice: "같은 이름의 템플릿이 있어 본문을 노트 내용으로 바꿔 두었습니다. 저장하면 반영됩니다." };
+  return { id, draft: { ...body, content, content_note_id: null }, notice: "같은 이름의 템플릿이 있어 본문을 노트 내용으로 바꿔 두었습니다. 저장하면 반영됩니다." };
 }
 
 /** 템플릿으로 보이는 노트: Templater 문법이 있거나, 제목 또는 위쪽 폴더 이름에 "템플릿" 이 들어간 것. */

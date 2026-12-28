@@ -159,6 +159,28 @@ def main():
                 notes.remove(made)
                 assert daily() == {"created": False, "note_id": None}
                 assert daily(auto=False)["created"] is True
+            # Carried todos: finishing one in the older note checks it in the new note, once.
+            if created_before is None:
+                source = note(title=str(today - timedelta(days=1)), folder_id=child, content="## Todos\n- 우유\n- [ ] 빨래\n- 청소")
+                other = request("GET", "/api/templates")["daily_created_on"]
+                assert other == str(today)
+                old = daily(auto=False)["note_id"]
+                client.delete(f"/api/notes/{old}").raise_for_status()
+                if old in notes:
+                    notes.remove(old)
+                target = daily(auto=False, content="## Todos\n- 청소\n- 우유\n- [ ] 빨래",
+                               carried={"note_id": source["id"], "texts": ["우유", "빨래"]})["note_id"]
+                def body_of():
+                    return request("GET", f"/api/notes/{target}")
+                before_revision = body_of()["revision"]
+                request("PATCH", f"/api/notes/{source['id']}", {"content": "## Todos\n- [x]  우유\n- [ ] 빨래\n- [x] 청소"})
+                assert body_of()["content"] == "## Todos\n- 청소\n- [x] 우유\n- [ ] 빨래"
+                assert body_of()["revision"] == before_revision + 1
+                # The person's own change afterwards is left alone.
+                request("PATCH", f"/api/notes/{target}", {"content": "## Todos\n- 우유\n- [ ] 빨래"})
+                request("PATCH", f"/api/notes/{source['id']}", {"content": "## Todos\n- [x] 우유\n- [x] 빨래"})
+                assert body_of()["content"] == "## Todos\n- 우유\n- [x] 빨래"
+                assert request("GET", "/api/templates")["daily_carried"] is None
             past = {"date": other_day, "template_id": second, "title": other_day, "folder_id": child}
             assert client.post("/api/notes/daily", json={**past, "auto": True}).status_code == 400
             assert daily(**past, auto=False)["created"] is True

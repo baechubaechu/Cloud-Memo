@@ -3,6 +3,7 @@
 
 import type { Folder, NoteListItem, NoteTemplate, TemplateBody } from "@/lib/api";
 import { folderIds } from "./dailyNote";
+import { EMPTY_TEMPLATE } from "./folderTemplates";
 import { dailyExample } from "./templateExamples";
 
 /** 관리창을 열 때 채워 둘 양식과 안내. id 가 null 이면 새 템플릿. */
@@ -73,7 +74,11 @@ export function suggestDailySetup(
       : undefined;
     return {
       id: null, certain, templateNoteId: note?.id ?? null, notice: NOTICE,
-      draft: { ...example, shortcut: null, target_folder_id: found.folderId, auto_folder_ids: [] },
+      // 양식 노트가 있으면 복사하지 않고 그 노트를 본문으로 쓴다. 노트를 고치면 다음 날부터 반영된다.
+      draft: {
+        ...EMPTY_TEMPLATE, ...example, content: note ? "" : example.content, content_note_id: note?.id ?? null,
+        target_folder_id: found.folderId,
+      },
     };
   }
   const { id, ...body } = existing;

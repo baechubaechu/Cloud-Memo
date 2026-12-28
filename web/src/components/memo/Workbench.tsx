@@ -903,6 +903,9 @@ export function MemoWorkbench({
     handleApiError,
   });
 
+  const pickableNotes = () =>
+    linkNotes.map((note) => ({ id: note.id, title: note.title, path: folderLinkPath(note.folder_id, folders) || "최상위" }));
+
   const online = metaStatus === "ready" && !offline;
   // 오늘 노트 템플릿을 정한 적이 없으면 앱을 켤 때 한 번 자동으로 정해 본다.
   const dailyChosen = !!templateSettings.daily_configured || !!dailyTemplate(templateSettings);
@@ -1284,7 +1287,7 @@ export function MemoWorkbench({
       />
 
       {templateDialog ? <TemplateManager
-        token={token} setup={templateDialog === true ? null : templateDialog} settings={templateSettings} folders={folders}
+        token={token} setup={templateDialog === true ? null : templateDialog} settings={templateSettings} folders={folders} notes={pickableNotes()}
         onSettings={(settings) => { setTemplateSettings(settings); void offlineStore.setKv("templates", settings); }}
         onClose={() => setTemplateDialog(null)} onCreate={handleTemplateNote}
         canInsert={!!activeNote && !activeNote.deleted_at} onInsert={handleTemplateInsert} onPreview={previewTemplate}
@@ -1294,7 +1297,7 @@ export function MemoWorkbench({
       {templatePrompt ? <TemplatePrompt key={templatePrompt.id} state={templatePrompt} /> : null}
       {shortcutDialog ? <ShortcutManager
         token={token} startNoteId={shortcutDialog.noteId} commands={baseCommands}
-        notes={linkNotes.map((note) => ({ id: note.id, title: note.title, path: folderLinkPath(note.folder_id, folders) || "최상위" }))}
+        notes={pickableNotes()}
         settings={shortcutSettings} templates={templateSettings.templates}
         onSettings={(settings) => { setShortcutSettings(settings); void offlineStore.setKv("shortcuts", settings); }}
         onTemplates={(settings) => { setTemplateSettings(settings); void offlineStore.setKv("templates", settings); }}

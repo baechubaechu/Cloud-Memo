@@ -3,12 +3,14 @@
 // 있다. 문법 해석과 코드 실행은 ./templateSandbox. Workbench 에서 분리.
 
 import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import type { Folder, NoteDetail, NoteTemplate, TemplateBody, TemplateSettings } from "@/lib/api";
+import type { CarriedTodos, Folder, NoteDetail, NoteTemplate, TemplateBody, TemplateSettings } from "@/lib/api";
 import { ApiError, api } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
 import { toDayKey } from "./calendarDates";
 import { ensureFolder, listAllNotes } from "./dailyAuto";
 import { dailyNoteTitle, dailyTemplate, findDailyNote, folderIds, nameKey, newNoteInput } from "./dailyNote";
+import { carryUnfinished } from "./dailyCarry";
+import { hasBody, withBody } from "./templateSource";
 import { suggestDailySetup, type TemplateSetup } from "./dailySetup";
 import { folderTemplate, noteTemplateSetup, suggestedFolder } from "./folderTemplates";
 import { insertTemplateText, templateInsertRange } from "./editorInsert";
@@ -107,7 +109,7 @@ export function useTemplates(options: Options) {
       exists: (link) => !!findNote(link),
       include: async (link) => {
         const template = templateSettings.templates.find((item) => nameKey(item.name) === nameKey(link));
-        if (template) return { kind: "template", content: template.content };
+        if (template) return { kind: "template", content: (await withBody(token, template)).content };
         const found = findNote(link);
         if (!found) return null;
         if (found.id === activeNoteIdRef.current) return { kind: "note", content: draftContentRef.current };
@@ -166,7 +168,7 @@ export function useTemplates(options: Options) {
     const rows = await listAllNotes(token);
     const titlesIn = (folderId: string | null) =>
       new Set(rows.filter((note) => (note.folder_id ?? null) === folderId).map((note) => nameKey(note.title)));
-    const input = newNoteInput(template, folders, daily?.date);
+    const input = newNoteInput(await withBody(token, template), folders, daily?.date);
     if (daily) Object.assign(input, { titleTemplate: null, title: daily.title });
     const result = await renderTemplate(
       input,
@@ -178,10 +180,14 @@ export function useTemplates(options: Options) {
       : { id: template.target_folder_id, path: folderIds(template.target_folder_id, folders), created: false };
     if (target.created) await refreshMeta();
     let draft: NoteDetail;
+    let { content, cursor } = result;
     if (daily) {
+      const day = toDayKey(daily.date);
+      let carried: CarriedTodos | null = null;
+      if (template.daily_carry && day === toDayKey(new Date())) ({ content, cursor, carried } = await carryUnfinished(token, day, result));
       // 다른 기기나 위젯이 그 사이 만들었으면 또 만들지 않고 그 노트를 연다.
       const { created, note_id } = await api.createDailyNote(token, {
-        date: toDayKey(daily.date), template_id: template.id, title: result.title, content: result.content,
+        date: day, template_id: template.id, title: result.title, content, carried,
         folder_id: target.id, auto: false,
       });
       if (!created) return showDaily(note_id!, target.path);
@@ -189,13 +195,13 @@ export function useTemplates(options: Options) {
     } else {
       draft = await api.createNote(token, {
         title: numberedTitle(result.title, titlesIn(target.id)),
-        content: result.content,
+        content,
         folder_id: target.id,
         tag_ids: tagIds,
       });
     }
     // 제목이 이미 정해진 데일리 노트는 바로 본문을 쓰게 한다.
-    const bodyCursor = result.cursor ?? (daily ? result.content.length : undefined);
+    const bodyCursor = cursor ?? (daily ? content.length : undefined);
     await activateFreshDraft(draft, { bodyCursor });
     setTemplateDialog(null);
     setSelectedFolderId(target.id ?? undefined);
@@ -218,9 +224,8 @@ export function useTemplates(options: Options) {
     const template = dailyTemplate(templateSettings) ?? dailyTemplate((await setUpDaily()) ?? { templates: [] });
     const notes = await listAllNotes(token);
     if (!template) {
-      const { templateNoteId, id, draft, notice } = suggestDailySetup(templateSettings.templates, folders, notes);
-      const content = templateNoteId ? (await api.getNote(token, templateNoteId)).content : "";
-      setTemplateDialog({ id, notice, draft: content.trim() ? { ...draft, content } : draft });
+      const { id, draft, notice } = suggestDailySetup(templateSettings.templates, folders, notes);
+      setTemplateDialog({ id, notice, draft });
       return null;
     }
     const title = await dailyNoteTitle(template, folders, date);
@@ -262,7 +267,7 @@ export function useTemplates(options: Options) {
     if (template) {
       try {
         content = (await renderTemplate(
-          { ...newNoteInput({ ...template, target_folder_id: folderId }, folders), titleTemplate: null, title },
+          { ...newNoteInput(await withBody(token, { ...template, target_folder_id: folderId }), folders), titleTemplate: null, title },
           buildHost(folderId, (value) => value),
         )).content;
       } catch (e) {
@@ -301,7 +306,7 @@ export function useTemplates(options: Options) {
     return guarded(async () => {
       const result: TemplateResult = await renderTemplate({
         mode: "insert", titleTemplate: null, title: titleInputRef.current?.value ?? draftTitleRef.current,
-        content: template.content, folder: folderNames(note.folder_id, folders), noteContent: view.state.doc.toString(),
+        content: (await withBody(token, template)).content, folder: folderNames(note.folder_id, folders), noteContent: view.state.doc.toString(),
         selection: view.state.sliceDoc(at.from, at.to), tags: note.tags.map((tag) => tag.name),
         createdAt: Date.parse(note.created_at), updatedAt: Date.parse(note.updated_at), now: Date.now(),
       }, buildHost(note.folder_id, (title) => title));
@@ -320,7 +325,12 @@ export function useTemplates(options: Options) {
   /** 저장하지 않은 양식을 실행만 해 본다. 노트는 만들지 않는다. */
   async function previewTemplate(template: TemplateBody): Promise<TemplateResult | null> {
     try {
-      return await renderTemplate(newNoteInput(template, folders), buildHost(template.target_folder_id, (title) => title || DEFAULT_NEW_NOTE_TITLE));
+      const result = await renderTemplate(
+        newNoteInput(await withBody(token, template), folders),
+        buildHost(template.target_folder_id, (title) => title || DEFAULT_NEW_NOTE_TITLE),
+      );
+      if (!template.daily || !template.daily_carry) return result;
+      return { ...result, ...(await carryUnfinished(token, toDayKey(new Date()), result)) };
     } catch (e) {
       if (e instanceof TemplateCancelled) return null;
       throw e;
@@ -345,14 +355,14 @@ export function useTemplates(options: Options) {
     ...templateSettings.templates.map((template) => ({
       id: `insert-template-${template.id}`, title: `${template.name} 현재 노트에 삽입`,
       description: "", keywords: `template 템플릿 삽입 ${template.name}`,
-      disabled: !activeNote || !!activeNote.deleted_at || !template.content,
+      disabled: !activeNote || !!activeNote.deleted_at || !hasBody(template),
       run: () => void handleTemplateInsert(template),
     })),
   ];
 
   /** 본문 `/` 메뉴 항목. clearToken 은 입력한 `/검색어` 를 지운다. */
   const templateSlashCommands = (clearToken: () => void): SlashCommand[] =>
-    templateSettings.templates.filter((template) => template.content).map((template) => ({
+    templateSettings.templates.filter(hasBody).map((template) => ({
       id: `template-${template.id}`, title: template.name, description: "템플릿 삽입",
       keywords: "template 템플릿 양식",
       run: () => { clearToken(); void handleTemplateInsert(template); },
