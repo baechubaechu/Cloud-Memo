@@ -132,6 +132,15 @@ def main():
             assert daily_ids() == [second]
             request("PUT", f"/api/templates/{second}", variable_body)
             assert daily_ids() == []
+            # A folder applies one template; saving it elsewhere moves it, and dead folders are dropped.
+            def auto_folders():
+                rows = {t["id"]: t["auto_folder_ids"] for t in request("GET", "/api/templates")["templates"]}
+                return rows[first], rows[second]
+            assert auto_folders() == ([], [])
+            request("PUT", f"/api/templates/{first}", {**body, "auto_folder_ids": [parent, child, parent, str(uuid.uuid4())]})
+            assert auto_folders() == ([parent, child], [])
+            request("PUT", f"/api/templates/{second}", {**variable_body, "auto_folder_ids": [child]})
+            assert auto_folders() == ([parent], [child])
             deleted = request("DELETE", f"/api/templates/{first}")
             templates.remove(first)
             assert all(t["id"] != first for t in deleted["templates"])

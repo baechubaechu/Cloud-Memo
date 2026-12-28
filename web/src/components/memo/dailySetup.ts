@@ -5,7 +5,10 @@ import type { Folder, NoteListItem, NoteTemplate, TemplateBody } from "@/lib/api
 import { folderIds } from "./dailyNote";
 import { dailyExample } from "./templateExamples";
 
-export type TemplateSetup = { id: string | null; draft: TemplateBody };
+/** 관리창을 열 때 채워 둘 양식과 안내. id 가 null 이면 새 템플릿. */
+export type TemplateSetup = { id: string | null; draft: TemplateBody; notice: string };
+
+const NOTICE = "오늘 노트로 쓸 템플릿이 아직 없어 짐작한 값으로 채웠습니다. 제목 형식, 본문, 대상 폴더를 확인하고 저장해 주세요.";
 
 /** 알아보는 날짜 제목과 그 moment 형식. */
 const TITLE_FORMATS: Array<[RegExp, string]> = [
@@ -48,12 +51,16 @@ export function suggestDailySetup(
     const note = found.folderId
       ? notes.find((item) => TEMPLATE_NOTE.test(item.title.trim()) && folderIds(item.folder_id, folders).includes(found.folderId!))
       : undefined;
-    return { id: null, templateNoteId: note?.id ?? null, draft: { ...example, shortcut: null, target_folder_id: found.folderId } };
+    return {
+      id: null, templateNoteId: note?.id ?? null, notice: NOTICE,
+      draft: { ...example, shortcut: null, target_folder_id: found.folderId, auto_folder_ids: [] },
+    };
   }
   const { id, ...body } = existing;
   return {
     id,
     templateNoteId: null,
+    notice: NOTICE,
     draft: { ...body, daily: true, title: body.title.trim() || example.title, target_folder_id: body.target_folder_id ?? found.folderId },
   };
 }

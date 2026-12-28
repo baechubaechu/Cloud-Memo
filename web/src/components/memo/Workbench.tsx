@@ -724,7 +724,7 @@ export function MemoWorkbench({
 
   // ---------- 열린 노트 동작 (새 노트, 폴더·태그·즐겨찾기·아카이브, 버전 복원, 줄로 이동) ----------
   const {
-    handleNewNoteIn,
+    handleNewNoteIn: createBlankNote,
     handleNewNote,
     handleMoveNoteFolder,
     toggleTagForActive,
@@ -831,6 +831,9 @@ export function MemoWorkbench({
 
   // ---------- 템플릿 ----------
   const {
+    handleNewNoteIn,
+    createLinkedNote,
+    handleNoteToTemplate,
     handleOpenDailyNote,
     handleOpenTodayNote,
     todayShortcut,
@@ -843,6 +846,8 @@ export function MemoWorkbench({
     token,
     session,
     templateSettings,
+    createBlankNote,
+    selectedTagId,
     folders,
     linkCandidatesRef,
     setTemplateDialog,
@@ -908,6 +913,7 @@ export function MemoWorkbench({
     linkCandidatesRef,
     loadNote,
     reloadNotes,
+    createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
     setError,
@@ -1296,6 +1302,7 @@ export function MemoWorkbench({
           onDeleteFolder={(id) => void handleDeleteFolder(id)}
           onOpenNoteInNewTab={sidebarHandlers.openNoteInNewTab}
           onRenameNote={(id) => beginRename("note", id)}
+          onNoteToTemplate={(id) => void handleNoteToTemplate(id)}
           onDeleteNote={(id) => void handleNoteContextDelete(id)}
         />
 

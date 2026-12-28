@@ -19,25 +19,44 @@ export const cmEditorVisualTheme = EditorView.theme({
   ".cm-line": {
     padding: "0 !important",
   },
-  ".cm-line.cm-heading-l1": {
+  ".cm-heading-l1": {
     fontSize: "1.875rem",
     fontWeight: "600",
     lineHeight: "1.25",
   },
-  ".cm-line.cm-heading-l2": {
+  ".cm-heading-l2": {
     fontSize: "1.5rem",
     fontWeight: "600",
     lineHeight: "1.3",
   },
-  ".cm-line.cm-heading-l3": {
+  ".cm-heading-l3": {
     fontSize: "1.25rem",
     fontWeight: "600",
     lineHeight: "1.35",
   },
-  ".cm-line.cm-heading-l4": {
+  ".cm-heading-l4": {
     fontSize: "1.125rem",
     fontWeight: "600",
     lineHeight: "1.4",
+  },
+  /* margin 은 CodeMirror 의 높이 계산에 잡히지 않아 padding 으로 띄운다. */
+  ".cm-line.memo-heading-gap, .memo-heading-gap": {
+    paddingTop: "0.6em !important",
+  },
+  /* 목록: 표시는 왼쪽 여백 안에, 본문은 줄이 넘어가도 같은 위치에서 시작한다. */
+  ".cm-line.memo-list-line, .memo-list-line": {
+    paddingLeft: "var(--memo-list-indent) !important",
+    textIndent: "calc(var(--memo-list-indent) * -1)",
+  },
+  ".memo-list-prefix": {
+    display: "inline-block",
+    boxSizing: "border-box",
+    width: "var(--memo-list-indent)",
+    paddingRight: "0.5em",
+    textIndent: "0",
+    textAlign: "right",
+    whiteSpace: "pre",
+    color: "rgba(15, 23, 42, 0.6)",
   },
   ".cm-line.memo-quote-line": {
     borderLeft: "3px solid rgba(15,17,28,0.2)",

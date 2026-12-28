@@ -43,6 +43,21 @@
 단축키는 `Ctrl/Cmd+Alt(+Shift)+글자·숫자` 또는 `Shift`·`Ctrl/Cmd`·`Alt` 와 `Enter`. `Shift+Enter` 를 정하면 본문의
 Shift+Enter 줄바꿈 대신 실행된다 (줄바꿈은 Enter). 한글 조합 중에 누르면 글자를 확정한 뒤 실행한다.
 
+## 폴더별 템플릿
+
+템플릿의 「자동 적용 폴더」에 폴더를 더하면, 그 폴더와 하위 폴더에서 새 노트를 만들 때 템플릿이 적용된다 (Templater 의
+Folder Templates). 위쪽으로 가장 가까운 폴더에 정한 템플릿이 이기고, 한 폴더에는 템플릿 하나만 정할 수 있다. 다른 템플릿에
+저장하면 그쪽으로 옮겨 간다. 노트는 「생성 대상 폴더」가 아니라 새 노트를 누른 폴더에 생긴다.
+
+- 없는 노트로 가는 링크에서 만들 때도 적용한다. 링크가 끊기지 않게 제목과 폴더는 링크대로 두고 `tp.file.move`·`rename` 은 무시한다.
+- 템플릿이 오류로 멈추면 이유를 알리고 빈 노트를 만든다. 입력창에서 취소하면 노트를 만들지 않는다 (링크에서는 빈 노트).
+- AI 연결, 옵시디언 가져오기, 최상위의 새 노트에는 적용하지 않는다.
+
+노트를 템플릿으로 등록하는 길은 둘이다. 관리창의 「노트에서 가져오기」는 Templater 문법이 있거나 이름·폴더에 "템플릿"/"template" 이
+들어간 노트를 보여 주고 여러 개를 한꺼번에 등록한다. 노트 우클릭의 「템플릿으로 등록」은 한 개를 관리창에 채운다. 본문을 복사하는
+것이라 노트를 나중에 고쳐도 템플릿은 바뀌지 않고, 같은 이름으로 다시 등록하면 본문만 갱신한다.
+`02 Projects/Templates/양식` 처럼 `Templates`·`템플릿` 하위 폴더에 둔 노트는 그 위 폴더에 자동 적용하도록 제안하고, 끄거나 바꿀 수 있다.
+
 ## 구현
 
 - `web/src/components/memo/templateRuntime.js` — 문법 해석과 `tp`. 앱 번들과 섞이지 않고 원문(`rawLoader.cjs`)으로 읽는다.
@@ -50,6 +65,7 @@ Shift+Enter 줄바꿈 대신 실행된다 (줄바꿈은 Enter). 한글 조합 �
   `TemplateHost` 에 적힌 부탁(입력창, 노트 읽기 등)만 할 수 있다. 입력을 기다리는 시간을 빼고 10초가 지나면 끊는다.
   배포 CSP 의 `worker-src` 에 `blob:` 이 필요하다 (`caddy/`).
 - `useTemplates.ts` — 새 노트·오늘 노트·삽입·미리보기.
+- `folderTemplates.ts` — 폴더에 적용할 템플릿을 고르는 규칙, 노트를 템플릿으로 옮기는 규칙. 화면은 `TemplateImport.tsx`.
 - 서버는 양식을 그대로 보관한다 (`daily` 는 사용자마다 하나). `POST /api/notes` 의 `template_id` 는 `{{date}}`·`{{time}}`·
   `{{title}}` 만 바꾸는 간단한 길이고 앱은 쓰지 않는다.
 - 테스트: `node scripts/test_template_variables.cjs`, `scripts/test_templates_api.py`.

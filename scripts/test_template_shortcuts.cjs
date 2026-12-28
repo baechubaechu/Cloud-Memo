@@ -40,10 +40,23 @@ assert.ok(setup.draft.content.includes('tp.date.now("YYYY-MM-DD ddd", -i)'));
 setup = suggestDailySetup([], folders, hermes);
 assert.deepEqual([setup.draft.target_folder_id, setup.draft.title], ["d", "{{date}}"]);
 setup = suggestDailySetup([{ id: "t", name: "데일리", title: "", content: "내 양식", shortcut: "Shift+Enter", target_folder_id: null, daily: false }], folders, dated("d", "2026-12-28 월"));
-assert.equal(JSON.stringify(setup), JSON.stringify({ id: "t", templateNoteId: null, draft: { name: "데일리", title: "{{date:YYYY-MM-DD ddd}}", content: "내 양식", shortcut: "Shift+Enter", target_folder_id: "d", daily: true } }));
+assert.equal(JSON.stringify({ ...setup, notice: undefined }), JSON.stringify({ id: "t", templateNoteId: null, draft: { name: "데일리", title: "{{date:YYYY-MM-DD ddd}}", content: "내 양식", shortcut: "Shift+Enter", target_folder_id: "d", daily: true } }));
 // 월별 하위 폴더에 정리한 노트는 데일리 폴더의 것으로 세고, 그 안의 양식 노트를 찾는다.
 setup = suggestDailySetup([], [{ id: "b", name: "Brain" }, { id: "d", name: "00 Daily", parent_id: "b" }, { id: "m", name: "2026-11", parent_id: "d" }, { id: "h", name: "헤르메스" }],
   [...hermes, ...dated("m", "2026-11-02 월", "2026-11-03 화"), { id: "n", title: "Templates", folder_id: "d" }, { id: "x", title: "Templates", folder_id: "h" }]);
 assert.deepEqual([setup.draft.target_folder_id, setup.draft.title, setup.templateNoteId], ["d", "{{date:YYYY-MM-DD ddd}}", "n"]);
 assert.equal(suggestDailySetup([], [], []).draft.target_folder_id, null);
-console.log("PASS: template shortcut modifiers, IME guards, reserved combinations, labels, daily note setup");
+
+// 폴더별 템플릿: 가까운 폴더가 이기고, 노트에서 옮길 후보와 같은 이름 처리
+const dailyNote = load("dailyNote.ts", () => ({}));
+const { folderTemplate, noteTemplateSetup, suggestedFolder, templateNoteCandidates } = load("folderTemplates.ts", () => dailyNote);
+const tree = [{ id: "p", name: "Projects", parent_id: null }, { id: "a", name: "앱", parent_id: "p" }, { id: "b", name: "문서", parent_id: "a" }, { id: "t", name: "Templates", parent_id: null }];
+const byFolder = { templates: [{ id: "1", name: "Project", content: "옛", auto_folder_ids: ["p"] }, { id: "2", auto_folder_ids: ["a"], name: "앱" }, { id: "3", name: "옛 기기 사본" }] };
+assert.deepEqual(["p", "a", "b", "t", null].map((id) => folderTemplate(byFolder, id, tree)?.id), ["1", "2", "2", undefined, undefined]);
+assert.deepEqual([noteTemplateSetup(byFolder.templates, " project ", "새").id, noteTemplateSetup(byFolder.templates, " project ", "새").draft.content], ["1", "새"]);
+assert.deepEqual([noteTemplateSetup([], "회의", "새").id, noteTemplateSetup([], "회의", "새").draft.name], [null, "회의"]);
+const nested = [...tree, { id: "pt", name: "Templates", parent_id: "p" }];
+assert.deepEqual(["pt", "p", "t", null].map((folder_id) => suggestedFolder({ folder_id }, nested)), ["p", null, null, null]);
+const rows = [{ id: "n1", title: "Project Details Template", folder_id: null }, { id: "n2", title: "회의", folder_id: "t" }, { id: "n3", title: "문법 있음", folder_id: "a" }, { id: "n4", title: "보통", folder_id: "a" }];
+assert.equal([...templateNoteCandidates(rows, new Set(["n3"]), tree)].join(), "n1,n2,n3");
+console.log("PASS: template shortcut modifiers, IME guards, reserved combinations, labels, daily note setup, folder templates");

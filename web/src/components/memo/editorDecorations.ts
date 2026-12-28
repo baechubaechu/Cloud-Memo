@@ -3,8 +3,10 @@ import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import {
   headingLevelClass,
   isWikilinkEditPosition,
+  listIndent,
   parseAttachmentLine,
   parseChecklistLine,
+  parseListLine,
   parseQuoteLine,
   parseWikilinks,
 } from "./markdown";
@@ -57,7 +59,7 @@ function buildHybridDecorations(state: EditorView["state"]): DecorationSet {
       }
       const headingCls = headingLevelClass(line.text);
       if (headingCls) {
-        lineDecos.push(Decoration.line({ class: headingCls }).range(line.from));
+        lineDecos.push(Decoration.line({ class: i > 1 ? `${headingCls} memo-heading-gap` : headingCls }).range(line.from));
       }
       const activeQuote = parseQuoteLine(line.text);
       if (activeQuote) {
@@ -65,6 +67,23 @@ function buildHybridDecorations(state: EditorView["state"]): DecorationSet {
         const prefixEnd = line.from + activeQuote.prefixLen;
         markDecos.push(
           Decoration.replace({ widget: new QuotePrefixWidget() }).range(line.from, prefixEnd),
+        );
+      }
+      const activeList = parseListLine(line.text);
+      if (activeList) {
+        lineDecos.push(
+          Decoration.line({
+            class: "memo-list-line",
+            attributes: { style: `--memo-list-indent: ${listIndent(activeList)}` },
+          }).range(line.from),
+        );
+        const prefixEnd = line.from + activeList.prefixLen;
+        // 선택 표시를 겹쳐 두면 폭이 고정된 prefix 가 둘로 쪼개지므로 한 표시로 합친다.
+        const prefixSelected = hasRangeSelection && selTo > line.from && selFrom < prefixEnd;
+        markDecos.push(
+          Decoration.mark({
+            class: `memo-list-prefix${prefixSelected ? " memo-selection" : ""}`,
+          }).range(line.from, prefixEnd),
         );
       }
       for (const link of parseWikilinks(line.text)) {
@@ -78,8 +97,8 @@ function buildHybridDecorations(state: EditorView["state"]): DecorationSet {
         );
       }
       if (hasRangeSelection) {
-        const activeQuotePrefixEnd = activeQuote ? line.from + activeQuote.prefixLen : line.from;
-        const overlapFrom = Math.max(activeQuotePrefixEnd, selFrom);
+        const activePrefixEnd = line.from + (activeQuote?.prefixLen ?? activeList?.prefixLen ?? 0);
+        const overlapFrom = Math.max(activePrefixEnd, selFrom);
         const overlapTo = Math.min(line.to, selTo);
         if (overlapTo > overlapFrom) {
           markDecos.push(

@@ -200,6 +200,35 @@ export function parseQuoteLine(line: string): QuoteLine | null {
   };
 }
 
+export type ListLine = {
+  /** 화면에 보이는 표시: 글머리표는 `•`, 번호는 그대로 `1.`. */
+  marker: string;
+  /** 들여쓴 단계. 0 이 맨 바깥. */
+  depth: number;
+  /** 들여쓰기·표시·공백까지 합친 prefix 길이 (raw line 기준). */
+  prefixLen: number;
+  text: string;
+};
+
+/** `- 본문`, `* 본문`, `1. 본문` 과 들여쓴 하위 목록. 체크리스트는 따로 처리한다. */
+export function parseListLine(line: string): ListLine | null {
+  if (parseChecklistLine(line)) return null;
+  const m = line.match(/^([ \t]*)([-*]|\d{1,9}[.)])([ \t]+)(.*)$/);
+  if (!m) return null;
+  const columns = [...m[1]].reduce((n, ch) => n + (ch === "\t" ? 4 : 1), 0);
+  return {
+    marker: m[2] === "-" || m[2] === "*" ? "•" : m[2],
+    depth: Math.min(8, Math.ceil(columns / 4)),
+    prefixLen: m[1].length + m[2].length + m[3].length,
+    text: m[4],
+  };
+}
+
+/** 목록 본문이 시작하는 위치. 편집 중인 줄과 렌더된 줄이 같은 값을 써야 줄이 흔들리지 않는다. */
+export function listIndent(list: ListLine): string {
+  return `${(list.depth + 1) * 1.5}em`;
+}
+
 export function renderMarkdownLineHtml(line: string): string {
   if (!line.trim()) return "&nbsp;";
   const att = parseAttachmentLine(line);
@@ -209,23 +238,15 @@ export function renderMarkdownLineHtml(line: string): string {
     const checkedAttr = checklist.checked ? ' aria-checked="true" data-checked="true"' : ' aria-checked="false"';
     const mark = checklist.checked ? "✓" : "";
     const textCls = checklist.checked ? "line-through text-ink-900/45" : "text-ink-900";
-    return `<span class="memo-checklist-line inline-flex items-start gap-2"><button type="button" role="checkbox"${checkedAttr} class="memo-checklist-box mt-[3px] grid h-4 w-4 shrink-0 place-items-center rounded border border-ink-900/25 bg-white text-[11px] leading-none text-white data-[checked=true]:border-emerald-500 data-[checked=true]:bg-emerald-500" data-checklist-toggle="1">${mark}</button><span class="${textCls}">${renderInlineMarkdown(checklist.text)}</span></span>`;
+    return `<span class="memo-checklist-line inline-flex items-start gap-2 align-top"><button type="button" role="checkbox"${checkedAttr} class="memo-checklist-box mt-[5px] grid h-4 w-4 shrink-0 place-items-center rounded border border-ink-900/25 bg-white text-[11px] leading-none text-white data-[checked=true]:border-emerald-500 data-[checked=true]:bg-emerald-500" data-checklist-toggle="1">${mark}</button><span class="${textCls}">${renderInlineMarkdown(checklist.text)}</span></span>`;
   }
   const heading = line.match(/^(#{1,6})\s+(.+)$/);
-  if (heading) {
-    const level = Math.min(6, heading[1].length);
-    const cls =
-      level === 1
-        ? "text-3xl font-semibold"
-        : level === 2
-          ? "text-2xl font-semibold"
-          : level === 3
-            ? "text-xl font-semibold"
-            : "text-lg font-semibold";
-    return `<span class="${cls}">${renderInlineMarkdown(heading[2])}</span>`;
+  // 크기와 여백은 줄 전체에 붙는 headingLevelClass 가 정한다 (편집 중인 줄과 같은 규칙).
+  if (heading) return renderInlineMarkdown(heading[2]);
+  const list = parseListLine(line);
+  if (list) {
+    return `<span class="memo-list-prefix">${escapeHtml(list.marker)}</span>${renderInlineMarkdown(list.text)}`;
   }
-  const item = line.match(/^[-*]\s+(.+)$/);
-  if (item) return `&bull; ${renderInlineMarkdown(item[1])}`;
   if (line.startsWith("> ")) {
     return `<span class="border-l-2 border-ink-900/20 pl-2 text-ink-900/75">${renderInlineMarkdown(line.slice(2))}</span>`;
   }
@@ -248,6 +269,10 @@ export function getRenderedOffset(rawLine: string, rawOffset: number): number {
   if (heading) return Math.max(0, rawOffset - heading[0].length);
   const checklist = parseChecklistLine(rawLine);
   if (checklist) return Math.max(0, rawOffset - checklist.textOffset);
+  const list = parseListLine(rawLine);
+  if (list) {
+    return rawOffset < list.prefixLen ? 0 : rawOffset - list.prefixLen + list.marker.length;
+  }
   if (rawLine.startsWith("> ")) return Math.max(0, rawOffset - 2);
   return rawOffset;
 }
