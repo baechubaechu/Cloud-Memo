@@ -5,7 +5,7 @@
 routers/notes.py · routers/folders.py 함수 그대로 — 링크 갱신과 이름 중복 처리가 같아야 한다).
 
 AI 는 허용된 폴더(와 그 하위 폴더) 안에서는 앱 사용자와 같은 일을 할 수 있다: 읽기, 만들기,
-이어 쓰기, 고치기, 이름 변경, 옮기기, 휴지통으로 보내기, 폴더 만들기·이름 변경·옮기기·지우기.
+이어 쓰기, 고치기, 태그 바꾸기, 이름 변경, 옮기기, 휴지통으로 보내기, 폴더 만들기·이름 변경·옮기기·지우기.
 허용 폴더 밖은 있는지조차 알려 주지 않는다. 밖으로 꺼내거나 밖에서 들여오는 이동도 안 된다.
 되돌릴 수 없는 일(완전 삭제, 휴지통 비우기)은 함수가 없다.
 """
@@ -23,7 +23,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.models import AgentLog, AgentToken, AgentWrite, Folder, Note, OAuthToken, Tag, User
@@ -190,10 +190,14 @@ def find_notes(
         scope_ids = list(scope)
     if not scope_ids:
         return []
-    stmt = select(Note).where(
-        Note.user_id == token.user_id,
-        Note.deleted_at.is_(None),
-        Note.folder_id.in_(scope_ids),
+    stmt = (
+        select(Note)
+        .options(selectinload(Note.tags))
+        .where(
+            Note.user_id == token.user_id,
+            Note.deleted_at.is_(None),
+            Note.folder_id.in_(scope_ids),
+        )
     )
     text = query.strip()
     if text:
@@ -212,6 +216,7 @@ def find_notes(
                 "folder": folder_path(folder, scope, everything) if folder else "/",
                 "revision": note.revision,
                 "updated_at": note.updated_at.isoformat() if note.updated_at else None,
+                "tags": _tag_names(note),
                 "tail": (note.content or "")[-TAIL_CHARS:],
             }
         )
@@ -258,6 +263,10 @@ def _replay(db: Session, token: AgentToken, key: str, payload_hash: str) -> Opti
     if previous.payload_hash != payload_hash:
         raise HTTPException(status_code=409, detail="같은 고유 키가 다른 내용의 요청에 이미 쓰였습니다.")
     return {**previous.response, "replayed": True}
+
+
+def _tag_names(note: Note) -> list[str]:
+    return sorted(t.name for t in note.tags if t.deleted_at is None)
 
 
 def _tags_by_name(db: Session, user_id: uuid.UUID, names: list[str]) -> list[Tag]:
@@ -423,7 +432,7 @@ def read_note(db: Session, token: AgentToken, note_id: uuid.UUID) -> dict:
         "folder_id": str(note.folder_id),
         "folder": folder_path(everything[note.folder_id], scope, everything),
         "revision": note.revision,
-        "tags": sorted(t.name for t in note.tags if t.deleted_at is None),
+        "tags": _tag_names(note),
         "created_at": note.created_at.isoformat() if note.created_at else None,
         "updated_at": note.updated_at.isoformat() if note.updated_at else None,
     }
@@ -472,13 +481,20 @@ def update_note(
     title: Optional[str] = None,
     content: Optional[str] = None,
     folder_id: Optional[uuid.UUID] = None,
+    tags: Optional[list[str]] = None,
 ) -> dict:
-    """본문 고치기, 이름 변경, 다른 허용 폴더로 옮기기. 읽은 버전(expected_revision)과 다르면 거절한다."""
+    """본문 고치기, 이름 변경, 다른 허용 폴더로 옮기기, 태그 바꾸기. 읽은 버전(expected_revision)과 다르면 거절한다.
+
+    tags 는 노트의 태그 전체를 이 목록으로 바꾼다. None 이면 그대로 두고, 빈 목록이면 모두 뗀다.
+    """
     from app.routers import notes as notes_api
     from app.schemas import NoteUpdate
 
-    if title is None and content is None and folder_id is None:
-        raise HTTPException(status_code=422, detail="바꿀 것이 없습니다 (title, content, folder_id 중 하나 이상).")
+    if title is None and content is None and folder_id is None and tags is None:
+        raise HTTPException(status_code=422, detail="바꿀 것이 없습니다 (title, content, folder_id, tags 중 하나 이상).")
+    if tags and not any(t.strip().lstrip("#").strip() for t in tags):
+        # 빈 이름만 온 것을 "모두 떼기" 로 받아들이지 않는다.
+        raise HTTPException(status_code=422, detail="태그 이름이 비어 있습니다. 태그를 모두 떼려면 빈 목록을 보내세요.")
     if content is not None:
         _check_content(content)
     if title is not None:
@@ -496,6 +512,8 @@ def update_note(
             "title": title,
             "content": content,
             "folder": str(folder_id) if folder_id else None,
+            # 태그가 없는 요청의 해시는 예전과 같게 둔다 (배포 전에 처리한 요청의 재시도도 알아보게).
+            **({"tags": tags} if tags is not None else {}),
         },
     )
     if replay is not None:
@@ -518,8 +536,24 @@ def update_note(
         fields["content"] = content
     if folder_id is not None and folder_id != note.folder_id:
         fields["folder_id"] = folder_id
-    kind = "edit" if "content" in fields else "move" if "folder_id" in fields else "rename"
+    before_tags = _tag_names(note)
+    if tags is not None:
+        wanted = _tags_by_name(db, token.user_id, tags)
+        if {t.id for t in wanted} != {t.id for t in note.tags if t.deleted_at is None}:
+            fields["tag_ids"] = [t.id for t in wanted]
+    kind = (
+        "edit" if "content" in fields
+        else "move" if "folder_id" in fields
+        else "tags" if "tag_ids" in fields and "title" not in fields
+        else "rename"
+    )
     write = _stage(db, token, kind, note.id, note.title, key, payload_hash)
+    if "tag_ids" in fields:
+        # 버전 기록에는 태그가 없으므로, 무엇이 바뀌었는지 사용자가 기록에서 볼 수 있게 남긴다.
+        def shown(names: list[str]) -> str:
+            return " ".join(f"#{n}" for n in names) or "없음"
+
+        write.text = f"태그: {shown(before_tags)} → {shown(sorted(t.name for t in wanted))}"
     if fields:
         if "content" in fields or "title" in fields:
             # 사용자가 버전 기록에서 AI 가 고치기 전으로 되돌릴 수 있게 반드시 남긴다.
@@ -530,10 +564,17 @@ def update_note(
             "title": result.title,
             "folder_id": str(result.folder_id),
             "revision": result.revision,
+            "tags": sorted(t.name for t in result.tags),
             "updated_link_note_count": result.updated_link_note_count,
         }
     else:
-        response = {"id": str(note.id), "title": note.title, "folder_id": str(note.folder_id), "revision": note.revision}
+        response = {
+            "id": str(note.id),
+            "title": note.title,
+            "folder_id": str(note.folder_id),
+            "revision": note.revision,
+            "tags": before_tags,
+        }
     return _finish(db, write, response)
 
 

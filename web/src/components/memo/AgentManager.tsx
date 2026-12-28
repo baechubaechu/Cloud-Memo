@@ -20,6 +20,7 @@ const WRITE_KIND_LABELS: Record<string, string> = {
   edit: "본문 고침",
   rename: "이름 변경",
   move: "노트 옮김",
+  tags: "태그 바꿈",
   trash: "휴지통으로 보냄",
   folder_create: "폴더 만듦",
   folder_rename: "폴더 이름 변경",

@@ -169,6 +169,8 @@ class AgentNoteUpdate(BaseModel):
     title: Optional[str] = Field(default=None, max_length=agent_service.MAX_TITLE_CHARS)
     content: Optional[str] = None
     folder_id: Optional[uuid.UUID] = None
+    # 없으면 그대로, 빈 목록이면 모두 떼기.
+    tags: Optional[list[str]] = None
 
 
 class AgentFolderCreate(BaseModel):
@@ -206,6 +208,7 @@ def agent_update_note(note_id: str, body: AgentNoteUpdate, db: Db, agent: Agent,
             title=body.title,
             content=body.content,
             folder_id=body.folder_id,
+            tags=body.tags,
         ),
         size=len(body.content or ""),
         note_id=nid,
