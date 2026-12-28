@@ -8,6 +8,7 @@ import { ApiError, api } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
 import { dailyNoteTitle, dailyTemplate, findDailyNote, folderIds, nameKey, newNoteInput } from "./dailyNote";
 import { suggestDailySetup, type TemplateSetup } from "./dailySetup";
+import { folderTemplate, noteTemplateSetup, suggestedFolder } from "./folderTemplates";
 import { insertTemplateText, templateInsertRange } from "./editorInsert";
 import type { TemplateAnswer, TemplatePromptState } from "./TemplatePrompt";
 import {
@@ -27,6 +28,10 @@ type Options = {
   token: string;
   session: EditorSession;
   templateSettings: TemplateSettings;
+  /** 템플릿을 정하지 않은 폴더에 빈 노트를 만든다. */
+  createBlankNote: (folderId: string | null) => Promise<void>;
+  /** 태그를 골라 둔 목록에서 새 노트를 만들면 그 태그를 붙인다. */
+  selectedTagId: string | undefined;
   folders: Folder[];
   linkCandidatesRef: MutableRefObject<LinkCandidate[]>;
   setTemplateDialog: Dispatch<SetStateAction<true | TemplateSetup | null>>;
@@ -65,6 +70,8 @@ export function useTemplates(options: Options) {
     token,
     session,
     templateSettings,
+    createBlankNote,
+    selectedTagId,
     folders,
     linkCandidatesRef,
     setTemplateDialog,
@@ -169,7 +176,9 @@ export function useTemplates(options: Options) {
   }
 
   /** daily 를 주면 제목 양식 대신 그 제목을 쓰고, 템플릿의 "오늘" 을 그 날짜로 둔다. */
-  async function createFrom(template: NoteTemplate, daily?: { title: string; date: Date }): Promise<string | null> {
+  async function createFrom(
+    template: NoteTemplate, { daily, tagIds }: { daily?: { title: string; date: Date }; tagIds?: string[] } = {},
+  ): Promise<string | null> {
     const current = activeNoteRef.current;
     if (current && !current.deleted_at) {
       if (!(await flushDraftForNote(current.id, current, { commit: true })) || !(await flushOverlayForNote(current.id))) {
@@ -193,6 +202,7 @@ export function useTemplates(options: Options) {
       title: numberedTitle(result.title, titlesIn(target.id)),
       content: result.content,
       folder_id: target.id,
+      tag_ids: tagIds,
     });
     // 제목이 이미 정해진 데일리 노트는 바로 본문을 쓰게 한다.
     const bodyCursor = result.cursor ?? (daily ? result.content.length : undefined);
@@ -219,7 +229,7 @@ export function useTemplates(options: Options) {
     }
     const title = await dailyNoteTitle(template, folders, date);
     const existing = findDailyNote(template, title, folders, notes);
-    if (!existing) return createFrom(template, { title, date });
+    if (!existing) return createFrom(template, { daily: { title, date } });
     await loadNote(existing.id);
     setTemplateDialog(null);
     const path = folderIds(existing.folder_id, folders);
@@ -232,6 +242,60 @@ export function useTemplates(options: Options) {
   /** 오늘 노트 템플릿은 하루에 하나만 만든다: 이미 있으면 연다. */
   const handleTemplateNote = (template: NoteTemplate) =>
     guarded(() => (template.daily ? openDaily(new Date()) : createFrom(template)));
+
+  // ---------- 폴더에 정한 템플릿 ----------
+
+  /** 폴더에 새 노트. 정해 둔 템플릿이 있으면 적용하고, 템플릿이 고장 나 있으면 알리고 빈 노트를 만든다. */
+  async function handleNewNoteIn(folderId: string | null): Promise<void> {
+    const template = folderTemplate(templateSettings, folderId, folders);
+    if (!template) return createBlankNote(folderId);
+    await guarded(async () => {
+      try {
+        return await createFrom({ ...template, target_folder_id: folderId }, { tagIds: selectedTagId ? [selectedTagId] : [] });
+      } catch (e) {
+        if (e instanceof TemplateError) await createBlankNote(folderId);
+        throw e;
+      }
+    });
+  }
+
+  /**
+   * 링크에서 만드는 노트. 링크가 끊기지 않게 제목과 폴더는 링크대로 두고 본문에만 템플릿을 적용한다.
+   * 템플릿을 그만두거나 실패하면 본문은 비운다.
+   */
+  async function createLinkedNote(title: string, folderId: string | null): Promise<{ note: NoteDetail; failure: string | null }> {
+    const template = folderTemplate(templateSettings, folderId, folders);
+    let content = "";
+    let failure: string | null = null;
+    if (template) {
+      try {
+        content = (await renderTemplate(
+          { ...newNoteInput({ ...template, target_folder_id: folderId }, folders), titleTemplate: null, title },
+          buildHost(folderId, (value) => value),
+        )).content;
+      } catch (e) {
+        if (e instanceof TemplateError) failure = `템플릿: ${e.message}`;
+        else if (!(e instanceof TemplateCancelled)) throw e;
+      }
+    }
+    return { note: await api.createNote(token, { title, content, folder_id: folderId }), failure };
+  }
+
+  /** 노트를 템플릿 양식으로 채워 관리창을 연다. 저장은 사용자가 한다. */
+  function handleNoteToTemplate(noteId: string): Promise<string | null> {
+    return guarded(async () => {
+      const open = activeNoteRef.current?.id === noteId;
+      const note = open ? null : await api.getNote(token, noteId);
+      const folderId = suggestedFolder(note ?? activeNoteRef.current!, folders);
+      const owned = templateSettings.templates.some((template) => template.auto_folder_ids?.includes(folderId ?? ""));
+      setTemplateDialog(noteTemplateSetup(
+        templateSettings.templates,
+        note?.title ?? titleInputRef.current?.value ?? draftTitleRef.current,
+        note?.content ?? draftContentRef.current,
+        owned ? null : folderId,
+      ));
+    });
+  }
 
   // ---------- 현재 노트에 넣기 ----------
 
@@ -323,6 +387,10 @@ export function useTemplates(options: Options) {
 
   const templateCommands: AppCommand[] = [
     { id: "manage-templates", title: "노트 템플릿 관리", description: "", keywords: "template 템플릿 양식", run: () => setTemplateDialog(true) },
+    {
+      id: "note-to-template", title: "이 노트를 템플릿으로 등록", description: "", keywords: "template 템플릿 등록 양식",
+      disabled: !activeNote || !!activeNote.deleted_at, run: () => { if (activeNote) void handleNoteToTemplate(activeNote.id); },
+    },
     ...templateSettings.templates.map((template) => ({
       id: `template-${template.id}`, title: template.daily ? `${template.name} 오늘 노트` : `${template.name} 새 노트`,
       description: folderLinkPath(template.target_folder_id, folders) || "루트",
@@ -348,5 +416,5 @@ export function useTemplates(options: Options) {
 
   const todayShortcut = shortcutLabel(dailyTemplate(templateSettings)?.shortcut ?? null);
 
-  return { handleOpenDailyNote, handleOpenTodayNote, todayShortcut, handleTemplateNote, handleTemplateInsert, previewTemplate, templateCommands, templateSlashCommands };
+  return { handleNewNoteIn, createLinkedNote, handleNoteToTemplate, handleOpenDailyNote, handleOpenTodayNote, todayShortcut, handleTemplateNote, handleTemplateInsert, previewTemplate, templateCommands, templateSlashCommands };
 }

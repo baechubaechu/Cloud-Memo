@@ -6,15 +6,16 @@ import { IconFilePlus, IconPlus, IconSave, IconTrash, IconX } from "./Icons";
 import { folderLinkPath } from "./wikilinkPaths";
 import type { TemplateSetup } from "./dailySetup";
 import { TEMPLATE_SNIPPETS, dailyExample } from "./templateExamples";
+import { EMPTY_TEMPLATE } from "./folderTemplates";
+import { TemplateImport } from "./TemplateImport";
 import type { TemplateResult } from "./templateSandbox";
 import { shortcutLabel, templateShortcut } from "./templateShortcuts";
 
-const emptyDraft: TemplateBody = { name: "", title: "", content: "", shortcut: null, target_folder_id: null, daily: false };
 const fieldClass = "w-full min-w-0 rounded border border-ink-900/20 bg-white px-2.5 py-2 text-sm outline-none focus:border-emerald-600";
 
 export function TemplateManager({ token, setup, settings, folders, onSettings, onClose, onCreate, onInsert, onPreview, canInsert, confirm, confirmationOpen }: {
   token: string;
-  /** 오늘 노트를 처음 설정할 때 채워 둘 양식. */
+  /** 열 때 채워 둘 양식 (오늘 노트 첫 설정, 노트를 템플릿으로 등록). */
   setup: TemplateSetup | null;
   settings: TemplateSettings;
   folders: Folder[];
@@ -29,12 +30,14 @@ export function TemplateManager({ token, setup, settings, folders, onSettings, o
   confirmationOpen: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(setup ? setup.id : settings.templates[0]?.id ?? null);
-  const [draft, setDraft] = useState<TemplateBody>(setup?.draft ?? settings.templates[0] ?? emptyDraft);
-  const [savedDraft, setSavedDraft] = useState<TemplateBody>((setup ? settings.templates.find((item) => item.id === setup.id) : settings.templates[0]) ?? emptyDraft);
+  const [draft, setDraft] = useState<TemplateBody>(setup?.draft ?? settings.templates[0] ?? EMPTY_TEMPLATE);
+  const [savedDraft, setSavedDraft] = useState<TemplateBody>((setup ? settings.templates.find((item) => item.id === setup.id) : settings.templates[0]) ?? EMPTY_TEMPLATE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState(setup ? "오늘 노트로 쓸 템플릿이 아직 없어 짐작한 값으로 채웠습니다. 제목 형식, 본문, 대상 폴더를 확인하고 저장해 주세요." : "");
+  const [notice, setNotice] = useState(setup?.notice ?? "");
   const [preview, setPreview] = useState<TemplateResult | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importedIds, setImportedIds] = useState<string[]>([]);
   const dialogRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(savedDraft);
@@ -61,11 +64,27 @@ export function TemplateManager({ token, setup, settings, folders, onSettings, o
 
   async function choose(template: NoteTemplate | null) {
     if (dirty && !(await confirm("저장하지 않은 템플릿 변경을 버리시겠어요?"))) return;
+    show(template);
+  }
+  function show(template: NoteTemplate | null) {
+    setImporting(false);
     setSelected(template?.id ?? null);
-    setDraft(template ?? { ...emptyDraft });
-    setSavedDraft(template ?? { ...emptyDraft });
+    setDraft(template ?? { ...EMPTY_TEMPLATE });
+    setSavedDraft(template ?? { ...EMPTY_TEMPLATE });
     setError(null); setNotice(""); setPreview(null);
   }
+  function imported(ids: string[]) {
+    setImportedIds(ids);
+    setImporting(false);
+  }
+  // 등록한 목록은 부모가 다시 내려준 뒤에야 보이므로 그때 첫 번째 것을 연다.
+  useEffect(() => {
+    const first = settings.templates.find((template) => template.id === importedIds[0]);
+    if (!first) return;
+    show(first);
+    setNotice(`${importedIds.length}개를 등록했습니다. 자동 적용 폴더는 템플릿마다 이 창에서 바꿀 수 있습니다.`);
+    setImportedIds([]);
+  }, [importedIds, settings]);
   function insertSnippet(text: string) {
     const body = bodyRef.current;
     const from = body?.selectionStart ?? draft.content.length;
@@ -95,10 +114,11 @@ export function TemplateManager({ token, setup, settings, folders, onSettings, o
     setBusy(true); setError(null);
     try {
       onSettings(await api.deleteTemplate(token, selected));
-      setSelected(null); setDraft({ ...emptyDraft }); setSavedDraft({ ...emptyDraft }); setNotice("삭제되었습니다.");
+      setSelected(null); setDraft({ ...EMPTY_TEMPLATE }); setSavedDraft({ ...EMPTY_TEMPLATE }); setNotice("삭제되었습니다.");
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
+  const autoFolders = draft.auto_folder_ids ?? [];
   const locations = [{ id: "root", name: "최상위" }, ...folders.map((folder) => ({ id: folder.id, name: folderLinkPath(folder.id, folders) ?? folder.name }))].sort((a, b) => a.id === "root" ? -1 : b.id === "root" ? 1 : a.name.localeCompare(b.name, "ko"));
 
   return (
@@ -111,11 +131,12 @@ export function TemplateManager({ token, setup, settings, folders, onSettings, o
           <div className="grid min-h-0 flex-1 grid-cols-1 overflow-auto sm:grid-cols-[210px_minmax(0,1fr)]">
             <aside className="border-b border-ink-900/10 p-3 sm:border-b-0 sm:border-r">
               <button disabled={busy} onClick={() => void choose(null)} className="mb-2 flex items-center gap-2 px-2 py-2 text-sm font-medium"><IconPlus />새 템플릿</button>
+              <button disabled={busy} aria-pressed={importing} onClick={() => void (async () => { if (!dirty || await confirm("저장하지 않은 템플릿 변경을 버리시겠어요?")) { show(settings.templates.find((item) => item.id === selected) ?? null); setImporting(true); } })()} className="mb-2 flex items-center gap-2 px-2 py-2 text-sm font-medium"><IconFilePlus />노트에서 가져오기</button>
               <div className="max-h-36 overflow-y-auto sm:max-h-[55dvh]">
                 {settings.templates.map((template) => <button key={template.id} disabled={busy} onClick={() => void choose(template)} className={`block w-full break-words rounded px-2 py-2 text-left text-sm ${selected === template.id ? "bg-emerald-50 text-emerald-900" : "hover:bg-black/5"}`}>{template.name}</button>)}
               </div>
             </aside>
-            <form className="min-w-0 space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+            {importing ? <TemplateImport token={token} settings={settings} folders={folders} onSettings={onSettings} onCancel={() => setImporting(false)} onDone={imported} /> : <form className="min-w-0 space-y-3 p-4" onSubmit={(event) => { event.preventDefault(); void save(); }}>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-medium">이름<input autoComplete="off" required maxLength={128} disabled={busy} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className={`${fieldClass} mt-1`} /></label>
                 <label className="block text-xs font-medium">기본 제목<input maxLength={512} disabled={busy} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="무제 노트" className={`${fieldClass} mt-1`} /></label>
@@ -156,6 +177,25 @@ export function TemplateManager({ token, setup, settings, folders, onSettings, o
                   {locations.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
                 </select></label>
               </div>
+              <div>
+                <label className="block text-xs font-medium">자동 적용 폴더<select aria-label="자동 적용 폴더" disabled={busy} value="" onChange={(event) => { if (event.target.value) setDraft({ ...draft, auto_folder_ids: [...autoFolders, event.target.value] }); }} className={`${fieldClass} mt-1`}>
+                  <option value="">폴더 추가…</option>
+                  {locations.filter((folder) => folder.id !== "root" && !autoFolders.includes(folder.id)).map((folder) => {
+                    const owner = settings.templates.find((item) => item.id !== selected && item.auto_folder_ids?.includes(folder.id));
+                    return <option key={folder.id} value={folder.id}>{folder.name}{owner ? ` (지금은 ${owner.name})` : ""}</option>;
+                  })}
+                </select></label>
+                {autoFolders.length ? <ul aria-label="자동 적용 폴더 목록" className="mt-2 flex flex-wrap gap-1.5">
+                  {autoFolders.map((id) => {
+                    const name = locations.find((folder) => folder.id === id)?.name ?? "삭제된 폴더";
+                    return <li key={id} className="flex min-w-0 items-center gap-1 rounded border border-ink-900/15 bg-[#f8f8f7] py-0.5 pl-2 pr-0.5 text-sm">
+                      <span className="min-w-0 break-words">{name}</span>
+                      <button type="button" disabled={busy} aria-label={`${name} 자동 적용 해제`} title="자동 적용 해제" onClick={() => setDraft({ ...draft, auto_folder_ids: autoFolders.filter((item) => item !== id) })} className="grid h-7 w-7 shrink-0 place-items-center rounded hover:bg-black/5"><IconX size={14} /></button>
+                    </li>;
+                  })}
+                </ul> : null}
+                <p className="mt-1 text-xs leading-5 text-ink-900/65">이 폴더와 하위 폴더에서 새 노트를 만들면 이 템플릿이 적용됩니다. 하위 폴더에 따로 정한 템플릿이 있으면 그 템플릿을 씁니다.</p>
+              </div>
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" disabled={busy} checked={draft.daily} onChange={(event) => setDraft({ ...draft, daily: event.target.checked })} className="mt-1 accent-emerald-700" />
                 <span>오늘 노트로 사용<span className="block text-xs leading-5 text-ink-900/65">“오늘 노트 열기”가 이 템플릿과 폴더로 하루에 한 개씩 만들고, 이미 있으면 그 노트를 엽니다.</span></span>
@@ -172,7 +212,7 @@ export function TemplateManager({ token, setup, settings, folders, onSettings, o
                 }} className="flex items-center gap-2 rounded border border-ink-900/20 px-3 py-2 text-sm disabled:opacity-40"><IconPlus />현재 노트에 삽입</button>
                 <button type="button" disabled={busy || !selected} title="템플릿 삭제" aria-label="템플릿 삭제" onClick={() => void remove()} className="ml-auto grid h-9 w-9 place-items-center rounded text-red-700 hover:bg-red-50 disabled:opacity-30"><IconTrash /></button>
               </div>
-            </form>
+            </form>}
           </div>
         {error || notice ? <div role={error ? "alert" : "status"} className={`border-t px-4 py-2 text-sm ${error ? "text-red-700" : "text-emerald-800"}`}>{error || notice}</div> : null}
       </div>

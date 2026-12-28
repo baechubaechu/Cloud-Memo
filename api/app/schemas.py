@@ -77,6 +77,8 @@ class TemplateBody(BaseModel):
     content: str = Field(default="", max_length=1_000_000)
     shortcut: Optional[str] = Field(default=None, pattern=TEMPLATE_SHORTCUT)
     target_folder_id: Optional[uuid.UUID] = None
+    # 이 폴더들(과 하위 폴더)에 새 노트를 만들면 앱이 이 템플릿을 적용한다. 한 폴더에는 템플릿 하나만.
+    auto_folder_ids: List[uuid.UUID] = Field(default_factory=list, max_length=200)
     # "오늘 노트 열기" 가 쓰는 템플릿. 사용자마다 한 개만 켜진다.
     daily: bool = False
 
