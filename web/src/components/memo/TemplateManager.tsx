@@ -4,19 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Folder, type NoteTemplate, type TemplateBody, type TemplateSettings } from "@/lib/api";
 import { IconFilePlus, IconPlus, IconSave, IconTrash, IconX } from "./Icons";
 import { folderLinkPath } from "./wikilinkPaths";
+import { DAILY_EXAMPLE, TEMPLATE_SNIPPETS } from "./templateExamples";
+import type { TemplateResult } from "./templateSandbox";
 import { shortcutLabel, templateShortcut } from "./templateShortcuts";
 
-const emptyDraft: TemplateBody = { name: "", title: "", content: "", shortcut: null, target_folder_id: null };
+const emptyDraft: TemplateBody = { name: "", title: "", content: "", shortcut: null, target_folder_id: null, daily: false };
 const fieldClass = "w-full min-w-0 rounded border border-ink-900/20 bg-white px-2.5 py-2 text-sm outline-none focus:border-emerald-600";
 
-export function TemplateManager({ token, settings, folders, onSettings, onClose, onCreate, onInsert, canInsert, confirm, confirmationOpen }: {
+export function TemplateManager({ token, settings, folders, onSettings, onClose, onCreate, onInsert, onPreview, canInsert, confirm, confirmationOpen }: {
   token: string;
   settings: TemplateSettings;
   folders: Folder[];
   onSettings: (settings: TemplateSettings) => void;
   onClose: () => void;
-  onCreate: (template: NoteTemplate) => Promise<boolean>;
-  onInsert: (template: NoteTemplate) => boolean;
+  /** 둘 다 실패하면 보여 줄 문장을, 성공하거나 사용자가 그만두면 null 을 돌려준다. */
+  onCreate: (template: NoteTemplate) => Promise<string | null>;
+  onInsert: (template: NoteTemplate) => Promise<string | null>;
+  onPreview: (template: TemplateBody) => Promise<TemplateResult | null>;
   canInsert: boolean;
   confirm: (message: string) => Promise<boolean>;
   confirmationOpen: boolean;
@@ -27,6 +31,7 @@ export function TemplateManager({ token, settings, folders, onSettings, onClose,
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [preview, setPreview] = useState<TemplateResult | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(savedDraft);
@@ -56,7 +61,20 @@ export function TemplateManager({ token, settings, folders, onSettings, onClose,
     setSelected(template?.id ?? null);
     setDraft(template ?? { ...emptyDraft });
     setSavedDraft(template ?? { ...emptyDraft });
-    setError(null); setNotice("");
+    setError(null); setNotice(""); setPreview(null);
+  }
+  function insertSnippet(text: string) {
+    const body = bodyRef.current;
+    const from = body?.selectionStart ?? draft.content.length;
+    const to = body?.selectionEnd ?? from;
+    setDraft({ ...draft, content: draft.content.slice(0, from) + text + draft.content.slice(to) });
+    window.requestAnimationFrame(() => { body?.focus(); body?.setSelectionRange(from + text.length, from + text.length); });
+  }
+  async function run(work: () => Promise<string | null>) {
+    setBusy(true); setError(null); setNotice("");
+    try { setError(await work()); }
+    catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
   }
   async function save() {
     setBusy(true); setError(null); setNotice("");
@@ -99,23 +117,25 @@ export function TemplateManager({ token, settings, folders, onSettings, onClose,
                 <label className="block text-xs font-medium">이름<input autoComplete="off" required maxLength={128} disabled={busy} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className={`${fieldClass} mt-1`} /></label>
                 <label className="block text-xs font-medium">기본 제목<input maxLength={512} disabled={busy} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="무제 노트" className={`${fieldClass} mt-1`} /></label>
               </div>
-              <label className="block text-xs font-medium">Markdown 본문<textarea ref={bodyRef} disabled={busy} value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} className={`${fieldClass} mt-1 min-h-44 resize-y leading-6 sm:min-h-60`} /></label>
-              <label className="flex items-center gap-2 text-xs font-medium">본문 변수
-                <select aria-label="본문 변수 삽입" disabled={busy} value="" className={`${fieldClass} max-w-52`} onChange={(event) => {
-                  const token = event.target.value;
-                  if (!token) return;
-                  const body = bodyRef.current;
-                  const from = body?.selectionStart ?? draft.content.length;
-                  const to = body?.selectionEnd ?? from;
-                  setDraft({ ...draft, content: draft.content.slice(0, from) + token + draft.content.slice(to) });
-                  window.requestAnimationFrame(() => { body?.focus(); body?.setSelectionRange(from + token.length, from + token.length); });
-                }}>
-                  <option value="">변수 선택</option>
-                  <option value="{{date}}">날짜 · YYYY-MM-DD</option>
-                  <option value="{{time}}">시간 · HH:mm</option>
-                  <option value="{{title}}">노트 제목</option>
+              <label className="block text-xs font-medium">Markdown 본문<textarea ref={bodyRef} disabled={busy} value={draft.content} onChange={(event) => setDraft({ ...draft, content: event.target.value })} className={`${fieldClass} mt-1 min-h-44 resize-y font-mono text-[13px] leading-6 sm:min-h-60`} /></label>
+              <div className="flex flex-wrap items-center gap-2">
+                <select aria-label="넣을 항목 고르기" disabled={busy} value="" className={`${fieldClass} max-w-64`} onChange={(event) => { if (event.target.value) insertSnippet(event.target.value); }}>
+                  <option value="">항목 넣기…</option>
+                  {TEMPLATE_SNIPPETS.map((group) => <optgroup key={group.group} label={group.group}>
+                    {group.items.map((item) => <option key={item.label} value={item.text}>{item.label}</option>)}
+                  </optgroup>)}
                 </select>
-              </label>
+                <button type="button" disabled={busy || (!draft.title && !draft.content)} onClick={() => void run(async () => { setPreview(await onPreview(draft)); return null; })} className="rounded border border-ink-900/20 px-3 py-2 text-sm disabled:opacity-40">미리보기</button>
+                {!selected && !dirty ? <button type="button" disabled={busy} onClick={() => setDraft({ ...draft, ...DAILY_EXAMPLE })} className="rounded border border-ink-900/20 px-3 py-2 text-sm">데일리 예시로 채우기</button> : null}
+              </div>
+              <p className="text-xs leading-5 text-ink-900/65">옵시디언 Templater 문법(<code>{"<% tp.… %>"}</code>, <code>{"<%* 코드 %>"}</code>)과 <code>{"{{date:YYYY-MM-DD}}"}</code> 형식을 제목과 본문에 쓸 수 있습니다.</p>
+              {preview ? <section aria-label="미리보기 결과" className="rounded border border-ink-900/15 bg-[#f8f8f7]">
+                <div className="flex items-center justify-between border-b border-ink-900/10 px-3 py-1.5">
+                  <h3 className="min-w-0 break-words text-xs font-semibold">{preview.title}</h3>
+                  <button type="button" aria-label="미리보기 닫기" title="미리보기 닫기" onClick={() => setPreview(null)} className="grid h-7 w-7 shrink-0 place-items-center rounded hover:bg-black/5"><IconX size={14} /></button>
+                </div>
+                <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-[inherit] text-sm leading-6">{preview.content}</pre>
+              </section> : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-medium">생성 단축키
                   <div className="mt-1 flex gap-1">
@@ -133,18 +153,19 @@ export function TemplateManager({ token, settings, folders, onSettings, onClose,
                   {locations.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
                 </select></label>
               </div>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" disabled={busy} checked={draft.daily} onChange={(event) => setDraft({ ...draft, daily: event.target.checked })} className="mt-1 accent-emerald-700" />
+                <span>오늘 노트로 사용<span className="block text-xs leading-5 text-ink-900/65">“오늘 노트 열기”가 이 템플릿과 폴더로 하루에 한 개씩 만들고, 이미 있으면 그 노트를 엽니다.</span></span>
+              </label>
               <div className="flex flex-wrap items-center gap-2 border-t border-ink-900/10 pt-3">
                 <button disabled={busy || !draft.name.trim()} type="submit" className="flex items-center gap-2 rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-40"><IconSave />저장</button>
-                <button type="button" disabled={busy || !selected || dirty || (!!draft.target_folder_id && !folders.some((folder) => folder.id === draft.target_folder_id))} onClick={async () => {
+                <button type="button" disabled={busy || !selected || dirty || (!!draft.target_folder_id && !folders.some((folder) => folder.id === draft.target_folder_id))} onClick={() => {
                   const template = settings.templates.find((t) => t.id === selected);
-                  if (!template) return;
-                  setBusy(true); setError(null);
-                  try { if (!(await onCreate(template))) setError("노트를 만들지 못했습니다. 연결과 대상 폴더를 확인해 주세요."); }
-                  finally { setBusy(false); }
-                }} className="flex items-center gap-2 rounded border border-ink-900/20 px-3 py-2 text-sm disabled:opacity-40"><IconFilePlus />새 노트 만들기</button>
+                  if (template) void run(() => onCreate(template));
+                }} className="flex items-center gap-2 rounded border border-ink-900/20 px-3 py-2 text-sm disabled:opacity-40"><IconFilePlus />{draft.daily ? "오늘 노트 열기" : "새 노트 만들기"}</button>
                 <button type="button" disabled={busy || !selected || dirty || !canInsert || !draft.content} onClick={() => {
                   const template = settings.templates.find((t) => t.id === selected);
-                  if (template && !onInsert(template)) setError("본문을 편집할 수 있는 노트를 선택해 주세요.");
+                  if (template) void run(() => onInsert(template));
                 }} className="flex items-center gap-2 rounded border border-ink-900/20 px-3 py-2 text-sm disabled:opacity-40"><IconPlus />현재 노트에 삽입</button>
                 <button type="button" disabled={busy || !selected} title="템플릿 삭제" aria-label="템플릿 삭제" onClick={() => void remove()} className="ml-auto grid h-9 w-9 place-items-center rounded text-red-700 hover:bg-red-50 disabled:opacity-30"><IconTrash /></button>
               </div>

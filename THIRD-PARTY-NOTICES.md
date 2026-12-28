@@ -23,6 +23,7 @@
 | tailwindcss, autoprefixer, postcss | MIT |
 | @codemirror/lang-markdown, @codemirror/language-data | MIT |
 | @uiw/react-codemirror | MIT |
+| moment | MIT |
 | @ducanh2912/next-pwa | MIT |
 | eslint, eslint-config-next | MIT |
 | typescript | Apache-2.0 |

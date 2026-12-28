@@ -71,6 +71,8 @@ class TemplateBody(BaseModel):
     content: str = Field(default="", max_length=1_000_000)
     shortcut: Optional[str] = Field(default=None, pattern=r"^Mod\+Alt\+(Shift\+)?(Key[A-Z]|Digit[0-9])$")
     target_folder_id: Optional[uuid.UUID] = None
+    # "오늘 노트 열기" 가 쓰는 템플릿. 사용자마다 한 개만 켜진다.
+    daily: bool = False
 
 
 class TemplateOut(TemplateBody):

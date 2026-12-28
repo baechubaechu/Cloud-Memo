@@ -1,4 +1,4 @@
-// 왼쪽 세로 아이콘 막대 (작은 화면에서는 서랍 안에서 이름과 함께): 사이드바 접기, 새 노트, 목록 모드(전체·즐겨찾기·아카이브·휴지통),
+// 왼쪽 세로 아이콘 막대 (작은 화면에서는 서랍 안에서 이름과 함께): 사이드바 접기, 새 노트, 오늘 노트, 목록 모드(전체·즐겨찾기·아카이브·휴지통),
 // 템플릿 관리, AI 연결, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
 
 import type { ReactElement } from "react";
@@ -23,12 +23,12 @@ type Props = {
   /** 검색 중에는 새 노트를 만들지 않는다. */
   newNoteDisabled: boolean;
   onNewNote: () => void;
+  onOpenToday: () => void;
   mode: ListMode;
   onModeChange: (mode: ListMode) => void;
   onOpenTemplates: () => void;
   onOpenAgents: () => void;
   /** 단축키(Ctrl+K)를 쓸 수 없는 터치 기기용. */
-  onOpenToday: () => void;
   onOpenPalette: () => void;
   onLogout: () => void;
 };
@@ -57,7 +57,13 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       >
         <IconPlus size={16} /><span className={LABEL}>새 노트</span>
       </button>
-      <button type="button" aria-label="오늘 노트 열기" onClick={onOpenToday} className={`${BUTTON} hidden touch:grid`}>
+      <button
+        type="button"
+        title="오늘 노트 열기"
+        aria-label="오늘 노트 열기"
+        onClick={onOpenToday}
+        className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}
+      >
         <IconCalendar size={16} /><span className={LABEL}>오늘 노트</span>
       </button>
       {RIBBON_MODES.map((m) => {

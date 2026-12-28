@@ -1,4 +1,4 @@
-// 열린 노트에 대한 동작들: 새 노트·오늘 노트 만들기, 폴더 옮기기, 태그 붙이기·만들기,
+// 열린 노트에 대한 동작들: 새 노트 만들기, 폴더 옮기기, 태그 붙이기·만들기,
 // 즐겨찾기·아카이브, 버전 되돌리기, 백링크·할 일에서 특정 줄로 열기. Workbench 에서 분리.
 
 import type { ChangeEvent, Dispatch, SetStateAction } from "react";
@@ -6,7 +6,6 @@ import type { NoteDetail, NoteVersion, Tag } from "@/lib/api";
 import { api } from "@/lib/api";
 import type { EditorSession } from "./useEditorSession";
 import { REASON_LABEL } from "./utils";
-import { todayNoteTitle } from "./workbenchHelpers";
 
 type Options = {
   token: string;
@@ -69,28 +68,6 @@ export function useNoteActions(options: Options) {
       });
       await activateFreshDraft(draft);
       setSelectedFolderId(undefined);
-    } catch (e) {
-      handleApiError(e);
-    }
-  }
-
-  async function handleOpenTodayNote() {
-    try {
-      setError(null);
-      const dailyTitle = todayNoteTitle();
-      const rows = await api.listNotes(token, { archived: false, trash: false });
-      const existing = rows.find((n) => (n.title || "").trim() === dailyTitle);
-      if (existing) {
-        await loadNote(existing.id);
-        return;
-      }
-      const draft = await api.createNote(token, {
-        title: dailyTitle,
-        content: `# ${dailyTitle}\n\n`,
-        folder_id: null,
-        tag_ids: [],
-      });
-      await activateFreshDraft(draft);
     } catch (e) {
       handleApiError(e);
     }
@@ -195,7 +172,6 @@ export function useNoteActions(options: Options) {
   return {
     handleNewNoteIn,
     handleNewNote,
-    handleOpenTodayNote,
     handleMoveNoteFolder,
     toggleTagForActive,
     createTagForActive,
