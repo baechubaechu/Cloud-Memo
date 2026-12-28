@@ -671,7 +671,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
               placeholder="내용은 Markdown 스타일로 자유롭게 작성하세요. 자동 저장이 켜져 있습니다."
               onCreateEditor={onEditorMount}
               onChange={handleBodyChange}
-              className="[&_.cm-editor]:border-0 [&_.cm-editor]:bg-transparent [&_.cm-editor]:font-inherit [&_.cm-scroller]:text-[15px] [&_.cm-scroller]:leading-6 touch:[&_.cm-scroller]:text-[16px] touch:[&_.cm-scroller]:leading-7 [&_.cm-content]:min-h-[58dvh] [&_.cm-content]:px-0 [&_.cm-content]:py-1"
+              className="[&_.cm-editor]:border-0 [&_.cm-editor]:bg-transparent [&_.cm-editor]:font-inherit [&_.cm-scroller]:text-[16px] [&_.cm-scroller]:leading-[26px] touch:[&_.cm-scroller]:leading-7 [&_.cm-content]:min-h-[58dvh] [&_.cm-content]:px-0 [&_.cm-content]:py-1"
             />
             {slashMenu && filteredSlashCommands.length > 0 ? (
               <div

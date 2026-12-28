@@ -1,8 +1,11 @@
 import { EditorView, WidgetType } from "@codemirror/view";
 import {
   getRenderedOffset,
+  headingLevelClass,
+  listIndent,
   parseAttachmentLine,
   parseChecklistLine,
+  parseListLine,
   renderMarkdownLineHtml,
 } from "./markdown";
 import { hydrateAttachmentsIn, hydrateWikilinksIn, onLinkClick } from "./editorHydrate";
@@ -141,7 +144,18 @@ export class RenderedMarkdownLineWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement("div");
-    el.className = "cursor-text px-0 py-0 text-[15px] leading-6 text-ink-900";
+    // 글자 크기와 줄 간격은 에디터에서 물려받는다. 편집 중인 줄과 항상 같아야 한다.
+    el.className = "cursor-text px-0 py-0 text-ink-900";
+    const headingCls = headingLevelClass(this.rawLine);
+    if (headingCls) {
+      el.classList.add(headingCls);
+      if (this.lineFrom > 0) el.classList.add("memo-heading-gap");
+    }
+    const list = parseListLine(this.rawLine);
+    if (list) {
+      el.classList.add("memo-list-line");
+      el.style.setProperty("--memo-list-indent", listIndent(list));
+    }
     el.style.width = "100%";
     el.style.userSelect = "none";
     const lineNum = view.state.doc.lineAt(this.lineFrom).number;
