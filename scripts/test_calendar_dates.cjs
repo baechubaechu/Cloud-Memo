@@ -48,4 +48,28 @@ assert.equal(toggledTodoLine("- [ ] ", ""), "- [x] ");
 for (const [line, text] of [["- [ ] 다른 일", "장보기"], ["장보기", "장보기"], ["  - 설명", "설명"], ["- ", ""]]) {
   assert.equal(toggledTodoLine(line, text), null);
 }
+// 일정 창의 값: 시작을 옮기면 길이가 유지되고, 바뀐 것만 보낸다.
+const E = load("eventDraft");
+const { readClientFile } = load("googleClientFile");
+const same = (a, b) => assert.equal(JSON.stringify(a), JSON.stringify(b));
+const night = E.newDraft("2026-12-31", new Date(2026, 11, 31, 23, 10));
+same([night.startTime, night.endDay, night.endTime], ["23:00", "2027-01-01", "00:00"]);
+const moved = E.moveStart(night, "2027-02-28", "23:30");
+same([moved.endDay, moved.endTime], ["2027-03-01", "00:30"]);
+const event = { title: "치과", all_day: false, start: "2026-12-28T15:30:00+09:00", end: "2026-12-28T16:00:00+09:00", location: "", description: "" };
+const draft = E.draftOf(event);
+same(E.changedFields(draft, draft, "Asia/Seoul"), {});
+same(E.changedFields(draft, { ...draft, location: "강남" }, "Asia/Seoul"), { location: "강남" });
+same(E.changedFields(draft, { ...draft, allDay: true }, "Asia/Seoul").when, { all_day: true, start: "2026-12-28", end: "2026-12-28", tz: "Asia/Seoul" });
+assert.match(E.draftProblem({ ...draft, endTime: "15:00" }), /빠릅니다/);
+assert.match(E.draftProblem({ ...draft, endTime: "" }), /모두/);
+assert.equal(E.draftProblem({ ...draft, allDay: true, endTime: "15:00" }), null);
+
+// 구글에서 받은 클라이언트 파일.
+const file = (web) => JSON.stringify({ web: { client_id: "a", client_secret: "b", ...web } });
+assert.equal(readClientFile(file({ redirect_uris: ["u"] }), "u").warning, null);
+assert.match(readClientFile(file({}), "u").warning, /리디렉션/);
+assert.throws(() => readClientFile('{"installed":{}}', "u"), /데스크톱/);
+for (const bad of ["x", "null", "{}", '{"web":{}}']) assert.throws(() => readClientFile(bad, "u"), /파일이 아닙니다/);
+
 console.log("Calendar dates and todo lines: OK");

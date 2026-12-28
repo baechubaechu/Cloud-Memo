@@ -1,14 +1,14 @@
 """Live test for /api/calendar: daily notes by date, and Google events through a fake iCal server.
 
-Needs the API started with GOOGLE_ICAL_TEST_BASE=http://127.0.0.1:8765 (scripts/test-live.sh does this).
+Needs the API started with GOOGLE_TEST_BASE=http://127.0.0.1:8765 (scripts/test-live.sh does this).
 """
-import threading
 import uuid
-from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 
-SECRET = "private-0123456789abcdef"
+from fake_google import ICAL_SECRET as SECRET
+from fake_google import google, serve
+
 ADDRESS = f"https://calendar.google.com/calendar/ical/me%40example.com/{SECRET}/basic.ics"
 
 ICS = """BEGIN:VCALENDAR
@@ -72,24 +72,9 @@ END:VCALENDAR
 """.replace("\n", "\r\n")
 
 
-class Fake(BaseHTTPRequestHandler):
-    status = 200
-
-    def do_GET(self):
-        ok = Fake.status == 200 and SECRET in self.path
-        self.send_response(200 if ok else (404 if Fake.status == 200 else Fake.status))
-        self.send_header("Location", "http://127.0.0.1:8000/api/health")
-        self.end_headers()
-        if ok:
-            self.wfile.write(ICS.encode())
-
-    def log_message(self, *args):
-        pass
-
-
 def main() -> None:
-    server = HTTPServer(("127.0.0.1", 8765), Fake)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = serve()
+    google.ical = ICS.encode()
     prefix = "calendar-test-" + uuid.uuid4().hex[:8]
     notes, folders, templates, sources = [], [], [], []
     with httpx.Client(base_url="http://localhost:8000", timeout=30) as client:
@@ -185,10 +170,10 @@ def main() -> None:
 
             # When Google stops answering, the last known events stay on screen with a warning.
             for status in (500, 302):
-                Fake.status = status
+                google.ical_status = status
                 broken = events(refresh="true")
                 assert len(broken["events"]) == 7 and broken["errors"][0]["name"] == "내 일정, 집", broken
-            Fake.status = 200
+            google.ical_status = 200
             assert events(refresh="true")["errors"] == []
 
             renamed = client.patch(f"/api/calendar/sources/{source['id']}", json={"name": "집", "color": "#123456"}).json()

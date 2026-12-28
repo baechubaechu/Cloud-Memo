@@ -7,21 +7,33 @@
     PATCH  /calendar/sources/{id}            이름·색
     DELETE /calendar/sources/{id}            연결 끊기
 
+    GET    /calendar/google                  구글 계정 연결 상태와 캘린더 목록
+    POST   /calendar/google/connect          구글 로그인 주소 받기 (클라이언트 ID·비밀번호 저장)
+    GET    /calendar/google/callback         구글이 로그인 뒤 돌려보내는 곳
+    DELETE /calendar/google                  구글 계정 연결 끊기
+    POST/PATCH/DELETE /calendar/google/events   일정 만들기·고치기·지우기
+
 start, end 는 YYYY-MM-DD 이고 둘 다 포함한다.
 """
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
-from typing import Annotated, List, Optional
+from datetime import date, datetime, timedelta
+from typing import Annotated, List, Optional, Union
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.deps import CurrentUser
+from app.models import User
+from app.routers.oauth import public_base_url
+from app.services import google_account
 from app.services import google_calendar as google
 from app.services.daily_notes import checklist, daily_notes
 from app.services.note_names import lock_note_names
@@ -72,6 +84,13 @@ class CalendarEvent(BaseModel):
     all_day: bool
     location: str
     color: str
+    # 아래는 구글 계정으로 연결한 캘린더의 일정에만 있다.
+    description: str = ""
+    calendar_id: Optional[str] = None
+    etag: str = ""
+    editable: bool = False
+    recurring: bool = False
+    link: str = ""
 
 
 class SourceError(BaseModel):
@@ -106,6 +125,13 @@ def _check_range(start: date, end: date) -> None:
         raise HTTPException(status_code=400, detail="날짜 범위가 올바르지 않습니다.")
 
 
+def _zone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (KeyError, ValueError, OSError):
+        raise HTTPException(status_code=400, detail="알 수 없는 시간대입니다.") from None
+
+
 @router.get("/days", response_model=CalendarDays)
 def days(db: Db, me: CurrentUser, start: date, end: date):
     _check_range(start, end)
@@ -129,18 +155,37 @@ def events(
     refresh: bool = False,
 ):
     _check_range(start, end)
-    try:
-        zone = ZoneInfo(tz)
-    except (KeyError, ValueError, OSError):
-        raise HTTPException(status_code=400, detail="알 수 없는 시간대입니다.") from None
+    zone = _zone(tz)
     sources = google.load_sources(db, me)
+    account = google_account.load(db, me)
+    user_id = me.id
     # 구글을 기다리는 동안 DB 연결을 붙들고 있지 않는다.
     db.close()
-    if not sources:
-        return {"events": [], "errors": []}
-    with ThreadPoolExecutor(max_workers=min(4, len(sources))) as pool:
+    rows, errors, calendars = [], [], []
+    if google_account.is_connected(account):
+        client = google_account.client_for(user_id, account)
+        try:
+            calendars = client.calendars(force=refresh)
+        except google.CalendarError as exc:
+            errors.append({"source_id": "google", "name": "구글 계정", "message": str(exc)})
+    # 계정으로 보이는 캘린더를 비공개 주소로도 연결했으면 한 번만 보인다.
+    known = {c["id"] for c in calendars}
+    sources = [s for s in sources if google.calendar_id(s["url"]) not in known]
+
+    def read_calendar(calendar: dict):
+        try:
+            return client.events(calendar, start, end, zone, force=refresh), None
+        except google.CalendarError as exc:
+            return [], str(exc)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        account_results = pool.map(read_calendar, calendars)
         results = list(pool.map(lambda s: google.read_events(s["url"], start, end, zone, force=refresh), sources))
-    rows, errors = [], []
+    for calendar, (found, error) in zip(calendars, account_results):
+        source_id = f"google:{calendar['id']}"
+        rows += [{**event, "source_id": source_id, "color": calendar["color"]} for event in found]
+        if error:
+            errors.append({"source_id": source_id, "name": calendar["name"], "message": error})
     for source, (found, error) in zip(sources, results):
         rows += [{**event, "source_id": source["id"], "color": source["color"]} for event in found]
         if error:
@@ -200,3 +245,230 @@ def remove_source(source_id: str, db: Db, me: CurrentUser):
     db.commit()
     google.forget(gone["url"])
     return sources
+
+
+# ---------------- 구글 계정 ----------------
+
+
+class GoogleCalendarOut(BaseModel):
+    id: str
+    name: str
+    color: str
+    writable: bool
+    primary: bool
+
+
+class GoogleStatus(BaseModel):
+    connected: bool
+    client_id: str
+    has_secret: bool
+    # 구글에 앱을 등록할 때 "승인된 리디렉션 URI" 에 넣는 주소.
+    redirect_uri: str
+    calendars: List[GoogleCalendarOut]
+    error: Optional[str] = None
+
+
+class GoogleConnect(BaseModel):
+    client_id: str = Field(min_length=1, max_length=300)
+    # 비우면 저장해 둔 비밀번호를 쓴다 (같은 클라이언트 ID 일 때만).
+    client_secret: str = Field(default="", max_length=300)
+    # 로그인이 끝나고 돌아올 화면의 주소 (개발 때는 API 와 다르다).
+    return_to: str = Field(default="", max_length=300)
+
+
+class GoogleLogin(BaseModel):
+    url: str
+
+
+class EventTime(BaseModel):
+    """종일이면 날짜만, 아니면 tz 의 시각. end 의 날짜는 포함한다."""
+
+    all_day: bool
+    start: Union[datetime, date]
+    end: Union[datetime, date]
+    tz: str = Field(default="Asia/Seoul", max_length=64)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _parse(cls, data):
+        # 날짜와 시각은 서로 바꿔 읽힐 수 있어 all_day 를 보고 직접 읽는다.
+        try:
+            kind = date if data["all_day"] else datetime
+            start, end = kind.fromisoformat(data["start"]), kind.fromisoformat(data["end"])
+        except (KeyError, TypeError):
+            raise ValueError("all_day, start and end are required") from None
+        if getattr(start, "tzinfo", None) or getattr(end, "tzinfo", None) or end < start:
+            raise ValueError("start and end must be in order and have no offset")
+        return {**data, "start": start, "end": end}
+
+    def to_google(self) -> dict:
+        # 종일↔시각을 바꿀 때 남아 있던 쪽을 비워야 구글이 받아 준다.
+        if self.all_day:
+            blank = {"dateTime": None, "timeZone": None}
+            return {
+                "start": {"date": self.start.isoformat(), **blank},
+                "end": {"date": (self.end + timedelta(days=1)).isoformat(), **blank},
+            }
+        zone = _zone(self.tz).key
+        return {
+            "start": {"dateTime": self.start.isoformat(timespec="seconds"), "timeZone": zone, "date": None},
+            "end": {"dateTime": self.end.isoformat(timespec="seconds"), "timeZone": zone, "date": None},
+        }
+
+
+class EventCreate(BaseModel):
+    calendar_id: str = Field(min_length=1, max_length=1024)
+    # 화면이 정해서 보낸다. 응답을 못 받아 다시 보내도 일정이 두 개 생기지 않는다.
+    event_id: str = Field(pattern=r"^[a-v0-9]{16,64}$")
+    title: str = Field(min_length=1, max_length=1024)
+    when: EventTime
+    location: str = Field(default="", max_length=1024)
+    description: str = Field(default="", max_length=8192)
+
+
+class EventUpdate(BaseModel):
+    """보낸 것만 바꾼다."""
+
+    calendar_id: str = Field(min_length=1, max_length=1024)
+    event_id: str = Field(min_length=1, max_length=1024)
+    etag: str = Field(min_length=1, max_length=256)
+    title: Optional[str] = Field(default=None, min_length=1, max_length=1024)
+    when: Optional[EventTime] = None
+    location: Optional[str] = Field(default=None, max_length=1024)
+    description: Optional[str] = Field(default=None, max_length=8192)
+
+
+def _event_fields(body: EventCreate | EventUpdate) -> dict:
+    fields = {"summary": body.title, "location": body.location, "description": body.description}
+    fields = {name: value for name, value in fields.items() if value is not None}
+    return {**fields, **(body.when.to_google() if body.when else {})}
+
+
+def _redirect_uri(request: Request) -> str:
+    return f"{public_base_url(request)}/api/calendar/google/callback"
+
+
+@router.get("/google", response_model=GoogleStatus)
+def google_status(db: Db, me: CurrentUser, request: Request):
+    account = google_account.load(db, me)
+    connected = google_account.is_connected(account)
+    user_id = me.id
+    db.close()
+    calendars, error = [], None
+    if connected:
+        try:
+            calendars = google_account.client_for(user_id, account).calendars()
+        except google_account.NeedsReconnect as exc:
+            connected, error = False, str(exc)
+        except google.CalendarError as exc:
+            error = str(exc)
+    return {
+        "connected": connected,
+        "client_id": account.get("client_id", ""),
+        "has_secret": google_account.has_client(account),
+        "redirect_uri": _redirect_uri(request),
+        "calendars": calendars,
+        "error": error,
+    }
+
+
+@router.post("/google/connect", response_model=GoogleLogin)
+def google_connect(body: GoogleConnect, db: Db, me: CurrentUser, request: Request):
+    lock_note_names(db, me.id)
+    account = google_account.load(db, me)
+    client_id, client_secret = body.client_id.strip(), body.client_secret.strip()
+    if not client_id.endswith(".apps.googleusercontent.com"):
+        raise HTTPException(status_code=400, detail="클라이언트 ID 는 .apps.googleusercontent.com 으로 끝나야 합니다.")
+    if client_secret:
+        account = google_account.set_client(client_id, client_secret)
+    elif client_id != account.get("client_id") or not google_account.has_client(account):
+        raise HTTPException(status_code=400, detail="클라이언트 비밀번호를 넣어 주세요.")
+    home = body.return_to.rstrip("/")
+    if home not in {origin.rstrip("/") for origin in settings.cors_origin_list}:
+        home = public_base_url(request)
+    account, nonce, base = google_account.start(account, _redirect_uri(request), home)
+    google_account.save(me, account)
+    db.commit()
+    return {"url": google_account.authorize_url(base, account, f"{me.id}.{nonce}")}
+
+
+@router.get("/google/callback", include_in_schema=False)
+def google_callback(db: Db, request: Request, state: str = "", code: str = "", error: str = ""):
+    """브라우저가 구글에서 곧바로 오는 곳이라 로그인 토큰이 없다. 한 번만 쓰는 state 로 확인한다."""
+
+    def back(home: str, result: str) -> RedirectResponse:
+        return RedirectResponse(f"{home}/memo?calendar={result}", status_code=303)
+
+    raw_id, _, nonce = state.partition(".")
+    try:
+        user = db.get(User, UUID(raw_id))
+    except ValueError:
+        user = None
+    if user is None:
+        return back(public_base_url(request), "expired")
+    lock_note_names(db, user.id)
+    account = google_account.load(db, user)
+    if not google_account.pending_matches(account, nonce):
+        return back(public_base_url(request), "expired")
+    home = account["pending"]["return_to"]
+    # state 는 성공하든 실패하든 여기서 끝난다.
+    google_account.save(user, {k: v for k, v in account.items() if k != "pending"})
+    db.commit()
+    if error or not code:
+        return back(home, "denied" if error == "access_denied" else "failed")
+    try:
+        connected = google_account.finish(account, code)
+    except google.CalendarError as exc:
+        return back(home, str(exc))
+    lock_note_names(db, user.id)
+    google_account.load(db, user)
+    google_account.save(user, connected)
+    db.commit()
+    return back(home, "connected")
+
+
+@router.delete("/google", status_code=204)
+def google_disconnect(db: Db, me: CurrentUser):
+    lock_note_names(db, me.id)
+    account = google_account.load(db, me)
+    google_account.save(me, {})
+    user_id = me.id
+    db.commit()
+    google_account.forget(user_id)
+    google_account.revoke(account)
+
+
+def _client(db: Session, me: User) -> google_account.Google:
+    account = google_account.load(db, me)
+    if not google_account.is_connected(account):
+        raise HTTPException(status_code=409, detail="먼저 구글 계정을 연결해 주세요.")
+    client = google_account.client_for(me.id, account)
+    db.close()
+    return client
+
+
+def _write(work) -> dict:
+    try:
+        work()
+    except google.CalendarError as exc:
+        status = getattr(exc, "status", 0)
+        raise HTTPException(status_code=status if status in (404, 412) else 400, detail=str(exc)) from None
+    return {"ok": True}
+
+
+@router.post("/google/events")
+def create_event(body: EventCreate, db: Db, me: CurrentUser):
+    client = _client(db, me)
+    return _write(lambda: client.create(body.calendar_id, body.event_id, _event_fields(body)))
+
+
+@router.patch("/google/events")
+def update_event(body: EventUpdate, db: Db, me: CurrentUser):
+    client = _client(db, me)
+    return _write(lambda: client.update(body.calendar_id, body.event_id, body.etag, _event_fields(body)))
+
+
+@router.delete("/google/events")
+def delete_event(db: Db, me: CurrentUser, calendar_id: str, event_id: str, etag: str):
+    client = _client(db, me)
+    return _write(lambda: client.delete(calendar_id, event_id, etag))

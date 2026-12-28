@@ -1,18 +1,22 @@
 "use client";
 
-// 「구글 캘린더 연결」 창: 비공개 iCal 주소로 캘린더를 연결하고, 이름을 바꾸고, 끊는다.
-// 주소는 서버에만 저장되고 다시 돌려받지 않는다.
+// 「구글 캘린더 연결」 창. 구글 계정으로 연결하면(./GoogleAccount) 일정을 고칠 수 있고,
+// 비공개 iCal 주소로 연결하면 보기만 한다. 주소는 서버에만 저장되고 다시 돌려받지 않는다.
 
-import { useEffect, useRef, useState } from "react";
-import { api, type CalendarSource } from "@/lib/api";
+import { useState } from "react";
+import { api, type CalendarSource, type GoogleStatus } from "@/lib/api";
+import { FIELD, GoogleAccount } from "./GoogleAccount";
 import { IconX } from "./Icons";
+import { useModalDialog } from "./useModalDialog";
 
-const FIELD = "w-full min-w-0 rounded border border-ink-900/20 bg-white px-2.5 py-2 text-sm outline-none focus:border-emerald-600";
-
-export function CalendarSources({ token, sources, onChange, onClose, confirm, confirmationOpen }: {
+export function CalendarSources({ token, sources, google, googleResult, onChange, onGoogleChange, onClose, confirm, confirmationOpen }: {
   token: string;
   sources: CalendarSource[];
+  google: GoogleStatus | null;
+  /** 구글 로그인에서 막 돌아왔으면 그 결과. */
+  googleResult: string | null;
   onChange: (next: CalendarSource[]) => void;
+  onGoogleChange: () => Promise<void>;
   onClose: () => void;
   confirm: (opts: { title: string; message: string; confirmLabel: string }) => Promise<boolean>;
   confirmationOpen: boolean;
@@ -21,26 +25,7 @@ export function CalendarSources({ token, sources, onChange, onClose, confirm, co
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const stateRef = useRef({ busy, confirmationOpen, onClose });
-  stateRef.current = { busy, confirmationOpen, onClose };
-
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      const state = stateRef.current;
-      if (event.key !== "Escape" || state.busy || state.confirmationOpen) return;
-      event.preventDefault();
-      event.stopPropagation();
-      state.onClose();
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => {
-      document.removeEventListener("keydown", onKey, true);
-      previous?.focus();
-    };
-  }, []);
+  const dialogRef = useModalDialog(onClose, busy || confirmationOpen);
 
   async function run(work: () => Promise<CalendarSource[]>, done: string) {
     setBusy(true);
@@ -99,6 +84,10 @@ export function CalendarSources({ token, sources, onChange, onClose, confirm, co
           </button>
         </header>
         <div className="min-h-0 flex-1 space-y-5 overflow-auto p-4 text-[13px] leading-6">
+          <GoogleAccount token={token} status={google} result={googleResult} onChange={onGoogleChange} confirm={confirm} />
+
+          <details open={sources.length > 0} className="space-y-4 border-t border-ink-900/10 pt-4">
+            <summary className="cursor-pointer text-sm font-semibold touch:py-2">비공개 주소로 보기만 하기</summary>
           {sources.length > 0 ? (
             <ul className="space-y-2">
               {sources.map((source) => (
@@ -168,13 +157,14 @@ export function CalendarSources({ token, sources, onChange, onClose, confirm, co
               />
             </label>
             <p className="text-[12px] leading-5 text-ink-900/60">
-              이 주소를 아는 사람은 일정을 모두 볼 수 있으니 다른 곳에 올리지 마세요. 메모 서버에만 저장하며, 읽기만 합니다. 일정을
-              추가하거나 고치는 것은 구글 캘린더에서 합니다.
+              이 주소를 아는 사람은 일정을 모두 볼 수 있으니 다른 곳에 올리지 마세요. 메모 서버에만 저장하며, 읽기만 합니다.
+              계정으로 이미 연결한 캘린더는 넣지 않아도 됩니다.
             </p>
             <button type="submit" disabled={busy} className="rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-40">
               {busy ? "확인하는 중…" : "캘린더 연결"}
             </button>
           </form>
+          </details>
         </div>
         {error || notice ? (
           <div role={error ? "alert" : "status"} className={`border-t px-4 py-2 text-sm ${error ? "text-red-700" : "text-emerald-800"}`}>
