@@ -39,28 +39,46 @@ def touch_meta(db: Session) -> None:
 
 
 def add_tombstone(db: Session, note: Note) -> None:
-    db.add(NoteTombstone(note_id=note.id, user_id=note.user_id, seq=next_seq(db)))
+    """다른 기기가 이 노트를 목록·사본에서 치우게 한다 (휴지통으로 옮길 때, 완전히 지울 때)."""
+    seq = next_seq(db)
+    row = db.get(NoteTombstone, note.id)
+    if row is None:
+        db.add(NoteTombstone(note_id=note.id, user_id=note.user_id, seq=seq))
+    else:
+        row.seq = seq
 
 
-def merge_text(base: str, theirs: str, mine: str) -> str:
+def remove_tombstone(db: Session, note: Note) -> None:
+    """휴지통에서 되살린 노트 — 삭제 흔적을 지워 다른 기기가 다시 받게 한다."""
+    row = db.get(NoteTombstone, note.id)
+    if row is not None:
+        db.delete(row)
+
+
+def merge_text_checked(base: str, theirs: str, mine: str) -> tuple[str, bool]:
     """3-way 병합: base→mine 변경분을 theirs 위에 적용한다.
 
-    같은 위치를 양쪽에서 고친 경우 diff-match-patch 가 최선의 위치를 찾아
-    적용하므로 중복 텍스트가 생길 수 있다 (호출부가 병합 전 스냅샷을 남긴다).
+    돌려주는 값은 (병합 결과, mine 의 변경이 전부 들어갔는지). 같은 곳을 양쪽에서 크게
+    고쳐 diff-match-patch 가 자리를 찾지 못한 변경은 결과에서 빠진다 — 이때 False 를
+    돌려주고, 호출부가 mine 을 충돌 사본으로 따로 남긴다.
     """
     if mine == base:
-        return theirs
+        return theirs, True
     if theirs == base:
-        return mine
+        return mine, True
     if mine == theirs:
-        return mine
+        return mine, True
     # Preserve additions at the boundaries even when automatic link rewrites changed
     # the surrounding text too much for a fuzzy patch to find its old context.
     if base and mine.startswith(base):
-        return theirs + mine[len(base):]
+        return theirs + mine[len(base):], True
     if base and mine.endswith(base):
-        return mine[:-len(base)] + theirs
+        return mine[:-len(base)] + theirs, True
     dmp = diff_match_patch()
     patches = dmp.patch_make(base, mine)
-    merged, _applied = dmp.patch_apply(patches, theirs)
-    return merged
+    merged, applied = dmp.patch_apply(patches, theirs)
+    return merged, all(applied)
+
+
+def merge_text(base: str, theirs: str, mine: str) -> str:
+    return merge_text_checked(base, theirs, mine)[0]

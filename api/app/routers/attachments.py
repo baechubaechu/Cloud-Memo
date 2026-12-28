@@ -52,7 +52,7 @@ def upload_attachment(
     if not n or n.user_id != me.id:
         raise HTTPException(status_code=404, detail="Not found")
     if n.deleted_at is not None:
-        raise HTTPException(status_code=400, detail="Note is in trash")
+        raise HTTPException(status_code=404, detail="Not found")
 
     content_type = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream"
     kind = _kind_from_mime(content_type)
@@ -127,6 +127,10 @@ def download_attachment(attachment_id: Annotated[str, Path()], db: Db, me: Curre
         raise HTTPException(status_code=404, detail="Not found")
     if row.deleted_at is not None:
         raise HTTPException(status_code=410, detail="Attachment removed")
+    # 휴지통에 있는 노트의 첨부는 되살리기 전까지 내주지 않는다.
+    note = db.get(Note, row.note_id)
+    if note is None or note.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Not found")
     path = resolve_storage_path(row.storage_path)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="Missing file")

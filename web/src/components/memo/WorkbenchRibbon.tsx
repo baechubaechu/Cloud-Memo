@@ -1,14 +1,15 @@
-// 데스크톱 왼쪽 세로 아이콘 막대: 사이드바 접기, 새 노트, 목록 모드(전체·즐겨찾기·아카이브),
+// 데스크톱 왼쪽 세로 아이콘 막대: 사이드바 접기, 새 노트, 목록 모드(전체·즐겨찾기·아카이브·휴지통),
 // 템플릿 관리, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
 
 import type { ReactElement } from "react";
-import { IconArchive, IconFile, IconList, IconLogOut, IconPlus, IconSidebarToggle, IconStar } from "./Icons";
+import { IconArchive, IconFile, IconList, IconLogOut, IconPlus, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
 import type { ListMode } from "./workbenchTypes";
 
 const RIBBON_MODES: Array<{ key: ListMode; label: string; Icon: typeof IconList }> = [
   { key: "active", label: "전체", Icon: IconList },
   { key: "favorite", label: "즐겨찾기", Icon: IconStar },
   { key: "archive", label: "아카이브", Icon: IconArchive },
+  { key: "trash", label: "휴지통", Icon: IconTrash },
 ];
 
 type Props = {

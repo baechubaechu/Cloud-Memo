@@ -3,8 +3,8 @@
 // props 타입을 import 해 쓸 수 있도록 별도 파일로 옮긴다. 비즈니스 로직 / state 는
 // 그대로 MemoWorkbench 안에 남는다.
 
-/** 노트 리스트 모드: 일반 / 즐겨찾기 / 아카이브. */
-export type ListMode = "active" | "favorite" | "archive";
+/** 노트 리스트 모드: 일반 / 즐겨찾기 / 아카이브 / 휴지통. */
+export type ListMode = "active" | "favorite" | "archive" | "trash";
 
 /** 우측 "할 일" 패널이 들고 있는 한 줄짜리 체크리스트 항목. */
 export type TodoPanelItem = {

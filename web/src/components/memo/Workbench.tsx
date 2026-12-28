@@ -66,11 +66,14 @@ export function MemoWorkbench({
   const [error, setError] = useState<string | null>(null);
   const [titleWarning, setTitleWarning] = useState<string | null>(null);
   const [linkNotice, setLinkNotice] = useState<{ count: number } | null>(null);
+  // 다른 기기의 변경과 합치지 못해 서버가 내 본문을 따로 남긴 노트의 제목 (닫을 때까지 띄워 둔다).
+  const [conflictCopyTitle, setConflictCopyTitle] = useState<string | null>(null);
   const patchNote = useCallback(async (...args: Parameters<typeof api.patchNote>) => {
     const updated = await api.patchNote(...args);
     if (updated.updated_link_note_count != null) {
       setLinkNotice({ count: updated.updated_link_note_count });
     }
+    if (updated.conflict_copy_title) setConflictCopyTitle(updated.conflict_copy_title);
     return updated;
   }, []);
   const patchFolder = useCallback(async (...args: Parameters<typeof api.patchFolder>) => {
@@ -262,7 +265,7 @@ export function MemoWorkbench({
       const q = debouncedQuery.trim();
       if (q.length >= 1) {
         const rows = await api.searchNotes(token, q, {
-          trash: false,
+          trash: mode === "trash",
           archived: mode === "archive" ? true : false,
         });
         setNotes(rows);
@@ -275,7 +278,7 @@ export function MemoWorkbench({
       const params: ListNotesQuery = {
         folderId: useTreeMode ? undefined : selectedFolderId,
         tagId: selectedTagId,
-        trash: false,
+        trash: mode === "trash",
         favorite: mode === "favorite" || undefined,
         archived: mode === "archive" ? true : false,
       };
@@ -359,6 +362,12 @@ export function MemoWorkbench({
   useEffect(() => {
     notesRef.current = notes;
   }, [notes]);
+
+  // 충돌 사본이 새로 생겼으면 목록에 보이게 한다.
+  useEffect(() => {
+    if (conflictCopyTitle) void reloadNotes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conflictCopyTitle]);
 
   // ---------- 자동 저장 ----------
   const {
@@ -635,6 +644,48 @@ export function MemoWorkbench({
     setError,
   });
 
+  // ---------- 휴지통 ----------
+  async function handleRestoreNote(id: string) {
+    try {
+      await api.restoreNote(token, id);
+      await reloadNotes();
+    } catch (e) {
+      handleApiError(e);
+    }
+  }
+
+  async function handlePurgeNote(id: string, noteTitle: string) {
+    const ok = await askConfirm({
+      title: "완전 삭제",
+      message: `'${noteTitle || "(무제 노트)"}' 노트를 첨부·버전과 함께 완전히 지울까요? 이 작업은 되돌릴 수 없습니다.`,
+      confirmLabel: "완전 삭제",
+    });
+    if (!ok) return;
+    try {
+      await api.deleteNote(token, id, { permanent: true });
+      await reloadNotes();
+      void refreshUsage();
+    } catch (e) {
+      handleApiError(e);
+    }
+  }
+
+  async function handleEmptyTrash() {
+    const ok = await askConfirm({
+      title: "휴지통 비우기",
+      message: "휴지통의 노트를 모두 첨부·버전과 함께 완전히 지울까요? 이 작업은 되돌릴 수 없습니다.",
+      confirmLabel: "비우기",
+    });
+    if (!ok) return;
+    try {
+      await api.emptyTrash(token);
+      await reloadNotes();
+      void refreshUsage();
+    } catch (e) {
+      handleApiError(e);
+    }
+  }
+
   async function handleExport() {
     try {
       await api.downloadMarkdownExport(token);
@@ -758,6 +809,9 @@ export function MemoWorkbench({
     handleNewNoteIn: (id: string | null) => void handleNewNoteIn(id),
     loadNote: (id: string) => void loadNote(id),
     handleExport: () => void handleExport(),
+    handleRestoreNote: (id: string) => void handleRestoreNote(id),
+    handlePurgeNote: (id: string, noteTitle: string) => void handlePurgeNote(id, noteTitle),
+    handleEmptyTrash: () => void handleEmptyTrash(),
   });
   const sidebarCard = (
     <WorkbenchSidebar
@@ -806,6 +860,9 @@ export function MemoWorkbench({
       setRootDropActive={setRootDropActive}
       canDropIntoFolder={canDropIntoFolder}
       dropOnto={dropOnto}
+      onRestoreNote={sidebarHandlers.handleRestoreNote}
+      onPurgeNote={sidebarHandlers.handlePurgeNote}
+      onEmptyTrash={sidebarHandlers.handleEmptyTrash}
       usage={usage}
       handleExport={sidebarHandlers.handleExport}
     />
@@ -914,10 +971,15 @@ export function MemoWorkbench({
         linkNotice={linkNotice}
         offline={offline}
         keepsDeviceCopy={offlineStore.isActive()}
-        warning={titleWarning || error}
+        warning={
+          conflictCopyTitle
+            ? `다른 기기의 변경과 자동으로 합치지 못한 부분이 있습니다. 내가 쓴 본문은 '${conflictCopyTitle}' 노트에 그대로 남겨 두었으니 비교해서 정리해 주세요.`
+            : titleWarning || error
+        }
         onDismissWarning={() => {
           setError(null);
           setTitleWarning(null);
+          setConflictCopyTitle(null);
         }}
       />
 

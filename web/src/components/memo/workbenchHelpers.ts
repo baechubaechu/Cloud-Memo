@@ -64,6 +64,8 @@ export function buildOfflineNoteList(
   const { mode, selectedTagId, selectedFolderId } = opts;
   const q = opts.query.trim().toLowerCase();
   const useTreeMode = mode === "active" && !selectedTagId;
+  // 휴지통은 서버에만 있다 (기기 사본은 휴지통으로 간 노트를 지운다).
+  if (mode === "trash") return [];
   return cached
     .filter((n) => !n.deleted_at)
     .filter((n) => (mode === "archive" ? n.is_archived : !n.is_archived))

@@ -15,7 +15,7 @@ import {
   IconSearch,
   IconStar,
 } from "./Icons";
-import { compareName, formatBytes } from "./utils";
+import { compareName, formatBytes, formatDateTime } from "./utils";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, dndHasMime } from "./utils";
 import type { Folder, NoteListItem, StorageUsage, Tag } from "@/lib/api";
 import type {
@@ -107,6 +107,11 @@ export type WorkbenchSidebarProps = {
   /** 끌어 온 항목을 그 폴더 안으로 (null 이면 루트로) 옮긴다. */
   dropOnto: (ev: React.DragEvent, targetFolderId: string | null) => void;
 
+  // ---- 휴지통 (mode === "trash" 일 때 목록 대신 그린다) ----
+  onRestoreNote: (id: string) => void;
+  onPurgeNote: (id: string, title: string) => void;
+  onEmptyTrash: () => void;
+
   // ---- 푸터 ----
   usage: StorageUsage | null;
   handleExport: () => void;
@@ -161,6 +166,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     setRootDropActive,
     canDropIntoFolder,
     dropOnto,
+    onRestoreNote,
+    onPurgeNote,
+    onEmptyTrash,
     usage,
     handleExport,
   } = props;
@@ -577,7 +585,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
 
       <header className="flex h-9 items-center justify-between border-b border-ink-900/10 px-3">
         <span className="text-[14px] font-semibold tracking-tight text-ink-900">
-          {mode === "favorite" ? "즐겨찾기" : mode === "archive" ? "아카이브" : "전체 노트"}
+          {mode === "favorite" ? "즐겨찾기" : mode === "archive" ? "아카이브" : mode === "trash" ? "휴지통" : "전체 노트"}
         </span>
         <span className="flex items-center gap-0.5">
           <button
@@ -605,7 +613,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           </button>
           <button
             type="button"
-            disabled={debouncedQuery.length >= 1}
+            disabled={debouncedQuery.length >= 1 || mode === "trash"}
             onClick={() => handleNewNoteIn(null)}
             title="새 노트"
             aria-label="새 노트"
@@ -721,6 +729,39 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               </li>
             ) : null}
           </>
+        ) : mode === "trash" ? (
+          <>
+            <li className="list-none px-2 pb-1 pt-0.5 text-[11px] text-ink-900/45">
+              휴지통의 노트는 30일 뒤 완전히 지워집니다.
+            </li>
+            {notes.length === 0 ? (
+              <li className="list-none px-3 py-8 text-center text-[13px] text-ink-900/45">
+                휴지통이 비어 있습니다.
+              </li>
+            ) : null}
+            {notes.map((n) => (
+              <li key={`t-${n.id}`} className="list-none rounded px-2 py-1.5 hover:bg-black/5">
+                <p className="line-clamp-1 text-[14px] text-ink-900/85">{n.title || "무제 노트"}</p>
+                <div className="mt-0.5 flex items-center gap-2 text-[11px] text-ink-900/45">
+                  <span className="min-w-0 flex-1 truncate">{formatDateTime(n.deleted_at)} 삭제</span>
+                  <button
+                    type="button"
+                    className="font-semibold text-sky-700 hover:underline"
+                    onClick={() => onRestoreNote(n.id)}
+                  >
+                    되살리기
+                  </button>
+                  <button
+                    type="button"
+                    className="text-red-700 hover:underline"
+                    onClick={() => onPurgeNote(n.id, n.title)}
+                  >
+                    완전 삭제
+                  </button>
+                </div>
+              </li>
+            ))}
+          </>
         ) : (
           <>
             {notes.length === 0 ? (
@@ -741,9 +782,20 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
 
       <footer className="flex items-center justify-between border-t border-ink-900/10 px-3 py-1.5 text-[11px] text-ink-900/45">
         <span>{usage ? formatBytes(usage.total_bytes) : "저장소"}</span>
-        <button type="button" className="hover:text-ink-900" onClick={handleExport}>
-          export
-        </button>
+        {mode === "trash" ? (
+          <button
+            type="button"
+            className="hover:text-red-700 disabled:opacity-40"
+            disabled={notes.length === 0}
+            onClick={onEmptyTrash}
+          >
+            휴지통 비우기
+          </button>
+        ) : (
+          <button type="button" className="hover:text-ink-900" onClick={handleExport}>
+            export
+          </button>
+        )}
       </footer>
     </aside>
   );

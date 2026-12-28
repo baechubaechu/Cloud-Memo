@@ -5,7 +5,9 @@ Path scheme:
     POST   /notes                                -- create
     GET    /notes/{id}                           -- detail
     PATCH  /notes/{id}                           -- update (autosave + favorite + archive)
-    DELETE /notes/{id}                           -- permanent delete
+    DELETE /notes/{id}                           -- move to trash (?permanent=true: delete for good)
+    POST   /notes/{id}/restore                   -- bring back from trash
+    DELETE /notes/trash                          -- empty the trash
     GET    /notes/{id}/versions                  -- list snapshots
     POST   /notes/{id}/restore-version/{vid}     -- replace body with version (creates `restore` snapshot first)
     POST   /notes/{id}/tags                      -- bulk-set tag list
@@ -37,8 +39,8 @@ from app.schemas import (
 )
 from app.services.search_query import split_query as _split_query
 from app.services.storage import resolve_storage_path
-from app.services.note_names import choose_note_title, lock_note_names
-from app.services.sync import add_tombstone, merge_text, touch_note
+from app.services.note_names import UNTITLED, choose_note_title, lock_note_names, name_key
+from app.services.sync import add_tombstone, merge_text_checked, remove_tombstone, touch_note
 from app.services.versions import maybe_snapshot_before_update
 from app.services.templates import load_settings
 from app.services.template_variables import render_template
@@ -48,6 +50,9 @@ router = APIRouter(prefix="/notes", tags=["notes"])
 
 # Note.meta 안에 "아직 링크에 반영하지 않은 이름 변경" 의 원래 이름·위치를 둔다.
 PENDING_LINK_KEY = "pending_link_rename"
+
+# 휴지통에 둔 노트는 이 기간이 지나면 완전히 지운다 (휴지통을 열거나 무언가를 지울 때 정리).
+TRASH_RETENTION = timedelta(days=30)
 
 Db = Annotated[Session, Depends(get_db)]
 
@@ -113,16 +118,56 @@ def list_item(n: Note) -> NoteListItem:
     )
 
 
-def _load_with_relations(db: Session, note_id: uuid_pkg.UUID, user_id: uuid_pkg.UUID) -> Optional[Note]:
-    return (
+def _load_with_relations(
+    db: Session, note_id: uuid_pkg.UUID, user_id: uuid_pkg.UUID, *, include_trashed: bool = False
+) -> Optional[Note]:
+    """휴지통에 있는 노트는 없는 것으로 본다 (되살리기·완전 삭제만 include_trashed 로 읽는다)."""
+    stmt = (
+        select(Note)
+        .options(selectinload(Note.tags), selectinload(Note.attachments))
+        .where(Note.id == note_id, Note.user_id == user_id)
+    )
+    if not include_trashed:
+        stmt = stmt.where(Note.deleted_at.is_(None))
+    return db.execute(stmt).unique().scalar_one_or_none()
+
+
+def _hard_delete(db: Session, n: Note) -> None:
+    """노트를 첨부 파일·버전과 함께 완전히 지운다. n.tags / n.attachments 가 로드돼 있어야 한다."""
+    for a in n.attachments:
+        for key in (a.storage_path, a.thumbnail_path):
+            if not key:
+                continue
+            try:
+                resolve_storage_path(key).unlink(missing_ok=True)
+            except (OSError, ValueError):
+                pass
+    # SQLAlchemy가 FK를 NULL로 만들려고 하며 제약조건을 깨뜨리지 않도록
+    # 하위 레코드(버전/첨부)를 먼저 명시적으로 지운다. 태그 연결(note_tags)은
+    # db.delete(n) 이 로드된 n.tags 를 보고 직접 지운다 — 여기서 먼저 지우면
+    # "1행 삭제 예상, 0행" StaleDataError 로 태그 달린 노트 삭제가 500 이 된다.
+    db.execute(delete(NoteVersion).where(NoteVersion.note_id == n.id))
+    db.execute(delete(Attachment).where(Attachment.note_id == n.id))
+    add_tombstone(db, n)
+    db.delete(n)
+
+
+def _purge_expired_trash(db: Session, user_id: uuid_pkg.UUID) -> None:
+    cutoff = datetime.now(timezone.utc) - TRASH_RETENTION
+    expired = (
         db.execute(
             select(Note)
             .options(selectinload(Note.tags), selectinload(Note.attachments))
-            .where(Note.id == note_id, Note.user_id == user_id)
+            .where(Note.user_id == user_id, Note.deleted_at.isnot(None), Note.deleted_at < cutoff)
         )
         .unique()
-        .scalar_one_or_none()
+        .scalars()
+        .all()
     )
+    for n in expired:
+        _hard_delete(db, n)
+    if expired:
+        db.commit()
 
 
 def _sync_tags(note: Note, tag_ids: list[uuid_pkg.UUID], db: Session):
@@ -164,6 +209,8 @@ def list_notes(
     trash: bool = False,
     q: Optional[str] = None,
 ):
+    if trash:
+        _purge_expired_trash(db, me.id)
     stmt = _base_list_stmt(me.id, trash=trash, archived=archived)
     if folder_id:
         stmt = stmt.where(Note.folder_id == _uid(folder_id))
@@ -201,7 +248,10 @@ def list_notes(
             )
             stmt = stmt.where(Note.id.in_(one_tag_match))
 
-    stmt = stmt.order_by(Note.is_favorite.desc(), Note.updated_at.desc())
+    if trash:
+        stmt = stmt.order_by(Note.deleted_at.desc())
+    else:
+        stmt = stmt.order_by(Note.is_favorite.desc(), Note.updated_at.desc())
     rows = list(db.execute(stmt).unique().scalars().all())
     return [list_item(n) for n in rows]
 
@@ -254,9 +304,6 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
     n = _load_with_relations(db, _uid(note_id), me.id)
     if not n:
         raise HTTPException(status_code=404, detail="Not found")
-    if n.deleted_at is not None:
-        raise HTTPException(status_code=400, detail="Note is in trash — restore first")
-
     # exclude_unset=True 로 "필드 미지정"과 "명시적 null" 을 구분한다.
     # 예) {"folder_id": null} 은 루트로 이동하라는 뜻이지 무시 대상이 아님.
     data = body.model_dump(exclude_unset=True)
@@ -265,11 +312,24 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
     # 병합한다. 본문은 3-way 병합, 제목은 이 클라이언트가 실제로 바꿨을 때만 반영.
     stale = body.base_revision is not None and body.base_revision != n.revision
     merged = False
+    # 병합에 들어가지 못한 내 변경이 있으면 내 본문 전체를 이 제목의 노트로 따로 남긴다.
+    conflict_copy: Optional[Note] = None
     if stale:
         if data.get("content") is not None and body.base_content is not None:
-            new_content = merge_text(body.base_content, n.content, data["content"])
-            merged = new_content != data["content"]
+            mine = data["content"]
+            new_content, all_applied = merge_text_checked(body.base_content, n.content, mine)
+            merged = new_content != mine
             data["content"] = new_content
+            if not all_applied:
+                conflict_copy = Note(
+                    user_id=me.id,
+                    folder_id=n.folder_id,
+                    title=_free_title(db, me.id, n.folder_id, f"{n.title.strip() or UNTITLED} (충돌 사본)"),
+                    content=mine,
+                )
+                db.add(conflict_copy)
+                db.flush()
+                touch_note(db, conflict_copy)
         if data.get("title") is not None and body.base_title is not None and data["title"] == body.base_title:
             data["title"] = n.title
 
@@ -386,41 +446,93 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
     assert n2 is not None
     result = _detail(n2)
     result.updated_link_note_count = updated_link_note_count
+    result.conflict_copy_title = conflict_copy.title if conflict_copy is not None else None
     return result
 
 
+def _free_title(db: Session, user_id: uuid_pkg.UUID, folder_id: Optional[uuid_pkg.UUID], wanted: str) -> str:
+    """그 폴더에서 비어 있는 이름. 이미 있으면 `이름 2`, `이름 3` … (lock_note_names 아래에서 부른다)."""
+    occupied = {
+        name_key(t)
+        for t in db.scalars(
+            select(Note.title).where(Note.user_id == user_id, Note.folder_id == folder_id, Note.deleted_at.is_(None))
+        )
+    }
+    candidate = wanted
+    number = 2
+    while name_key(candidate) in occupied:
+        candidate = f"{wanted} {number}"
+        number += 1
+    return candidate
+
+
+@router.delete("/trash", response_model=dict)
+def empty_trash(db: Db, me: CurrentUser):
+    """휴지통을 비운다 — 안에 있던 노트를 첨부·버전과 함께 완전히 지운다."""
+    rows = (
+        db.execute(
+            select(Note)
+            .options(selectinload(Note.tags), selectinload(Note.attachments))
+            .where(Note.user_id == me.id, Note.deleted_at.isnot(None))
+        )
+        .unique()
+        .scalars()
+        .all()
+    )
+    for n in rows:
+        _hard_delete(db, n)
+    db.commit()
+    return {"deleted": len(rows)}
+
+
 @router.delete("/{note_id}", response_model=NoteDetail)
-def delete_note(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
-    n = _load_with_relations(db, _uid(note_id), me.id)
-    if not n:
+def delete_note(note_id: Annotated[str, Path()], db: Db, me: CurrentUser, permanent: bool = False):
+    """노트를 휴지통으로 옮긴다 (30일 뒤 자동으로 완전히 지워진다).
+
+    `permanent=true` 면 바로 완전히 지운다. 휴지통에 있는 노트는 permanent 로만 지울 수 있다.
+    """
+    _purge_expired_trash(db, me.id)
+    n = _load_with_relations(db, _uid(note_id), me.id, include_trashed=True)
+    if not n or (n.deleted_at is not None and not permanent):
         raise HTTPException(status_code=404, detail="Not found")
     # 응답 스냅샷은 먼저 만든다.
     out = _detail(n)
-    # 노트 삭제 전에 첨부 파일(원본/썸네일)을 디스크에서 정리한다.
-    for a in n.attachments:
-        try:
-            path = resolve_storage_path(a.storage_path)
-            if path.exists():
-                path.unlink()
-        except Exception:
-            pass
-        if a.thumbnail_path:
-            try:
-                thumb = resolve_storage_path(a.thumbnail_path)
-                if thumb.exists():
-                    thumb.unlink()
-            except Exception:
-                pass
-    # SQLAlchemy가 FK를 NULL로 만들려고 하며 제약조건을 깨뜨리지 않도록
-    # 하위 레코드(버전/첨부)를 먼저 명시적으로 지운다. 태그 연결(note_tags)은
-    # db.delete(n) 이 로드된 n.tags 를 보고 직접 지운다 — 여기서 먼저 지우면
-    # "1행 삭제 예상, 0행" StaleDataError 로 태그 달린 노트 삭제가 500 이 된다.
-    db.execute(delete(NoteVersion).where(NoteVersion.note_id == n.id))
-    db.execute(delete(Attachment).where(Attachment.note_id == n.id))
-    add_tombstone(db, n)
-    db.delete(n)
+    if permanent:
+        _hard_delete(db, n)
+    else:
+        n.deleted_at = datetime.now(timezone.utc)
+        # 미뤄 둔 링크 갱신은 버린다 — 휴지통에 있는 동안 다른 노트의 링크는 고치지 않는다.
+        n.meta = {k: v for k, v in (n.meta or {}).items() if k != PENDING_LINK_KEY}
+        add_tombstone(db, n)
+        out.deleted_at = n.deleted_at
     db.commit()
     return out
+
+
+@router.post("/{note_id}/restore", response_model=NoteDetail)
+def restore_note(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
+    """휴지통의 노트를 원래 폴더로 되살린다. 그 사이 같은 이름이 생겼으면 `(복원)` 을 붙인다."""
+    lock_note_names(db, me.id)
+    n = _load_with_relations(db, _uid(note_id), me.id, include_trashed=True)
+    if not n or n.deleted_at is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    wanted = n.title.strip() or UNTITLED
+    occupied = {
+        name_key(t)
+        for t in db.scalars(
+            select(Note.title).where(Note.user_id == me.id, Note.folder_id == n.folder_id, Note.deleted_at.is_(None))
+        )
+    }
+    title = wanted if name_key(wanted) not in occupied else _free_title(db, me.id, n.folder_id, f"{wanted} (복원)")
+    title_changed = title != n.title
+    n.title = title
+    n.deleted_at = None
+    remove_tombstone(db, n)
+    touch_note(db, n, text_changed=title_changed)
+    db.commit()
+    n2 = _load_with_relations(db, n.id, me.id)
+    assert n2 is not None
+    return _detail(n2)
 
 
 # ---------------- backlinks ----------------
@@ -501,9 +613,6 @@ def restore_version(
     n = _load_with_relations(db, _uid(note_id), me.id)
     if not n:
         raise HTTPException(status_code=404, detail="Not found")
-    if n.deleted_at is not None:
-        raise HTTPException(status_code=400, detail="Restore the note before restoring versions")
-
     v = db.get(NoteVersion, _uid(version_id))
     if not v or v.note_id != n.id:
         raise HTTPException(status_code=404, detail="Version not found")

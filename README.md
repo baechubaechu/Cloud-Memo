@@ -145,14 +145,14 @@ cd api; .\.venv\Scripts\python -c "from app.database import SessionLocal; from a
 | 옵시디언 풍 라이브 마크다운 | ✅ 현재 줄은 원문, 그 외는 렌더 |
 | 폴더 / 태그 | ✅ 드래그앤드롭 이동 |
 | 즐겨찾기 / 아카이브 | ✅ |
-| 영구 삭제 (확인 모달) | ✅ |
+| 삭제 → 휴지통 | ✅ 30일 동안 되살리기 가능, 이후 자동으로 완전 삭제. 휴지통에서 바로 완전 삭제·비우기 |
 | 버전 히스토리 | ✅ 편집 중 1시간마다 + 병합 직전 자동 스냅샷, 7일 보관, 되돌리기 |
 | 검색 (제목·본문·태그·첨부 파일명) | ✅ ILIKE + pg_trgm 인덱스 |
 | 이미지 첨부 + 썸네일 | ✅ Pillow 480px 자동 |
 | 저장소 사용량 | ✅ `/api/storage/usage` |
 | Markdown 일괄 export (.zip) | ✅ |
 | PWA (홈 화면에 설치) | ✅ HTTPS 도메인일 때 |
-| 여러 기기 동기화 | ✅ 3초 폴링 + 서버 자동 병합 |
+| 여러 기기 동기화 | ✅ 3초 폴링 + 서버 자동 병합. 합치지 못한 내 수정은 「(충돌 사본)」 노트로 보존 |
 | 오프라인 편집 | 🟡 보관을 켠 기기에서 노트 열기·편집, 연결되면 반영 (새 노트·삭제·첨부는 예정) |
 | 기기 보관 | ✅ 기본 꺼짐. 켠 기기에서만 암호화해 저장, 로그아웃 시 삭제 |
 
@@ -163,7 +163,8 @@ POST   /api/auth/login          POST /api/auth/logout    GET /api/auth/me
 GET    /api/folders             POST /api/folders        PATCH /api/folders/{id}    DELETE /api/folders/{id}
 GET    /api/tags                POST /api/tags           DELETE /api/tags/{id}
 GET    /api/notes               POST /api/notes
-GET    /api/notes/{id}          PATCH /api/notes/{id}    DELETE /api/notes/{id}
+GET    /api/notes/{id}          PATCH /api/notes/{id}    DELETE /api/notes/{id}   (휴지통으로. ?permanent=true 면 완전 삭제)
+POST   /api/notes/{id}/restore  DELETE /api/notes/trash  GET /api/notes?trash=true
 GET    /api/notes/{id}/versions
 POST   /api/notes/{id}/restore-version/{version_id}
 POST   /api/notes/{id}/attachments

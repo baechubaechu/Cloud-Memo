@@ -87,6 +87,8 @@ export type NoteDetail = {
   revision: number;
   change_seq: number;
   updated_link_note_count?: number | null;
+  /** 다른 기기의 변경과 합치지 못한 내 변경이 있어, 내 본문을 따로 남긴 노트의 제목. */
+  conflict_copy_title?: string | null;
 };
 
 /** `GET /api/sync/changes` 응답 — `since` 이후 다른 곳에서 바뀐 것. */
@@ -307,8 +309,18 @@ async function patchNote(
   ) as Promise<NoteDetail>;
 }
 
-async function deleteNote(token: string, id: string) {
-  return fetchJson(`/api/notes/${id}`, { method: "DELETE" }, token) as Promise<NoteDetail>;
+/** 노트를 휴지통으로 옮긴다. `permanent` 면 바로 완전히 지운다 (휴지통에 있는 노트는 이쪽만 가능). */
+async function deleteNote(token: string, id: string, opts: { permanent?: boolean } = {}) {
+  const qs = opts.permanent ? "?permanent=true" : "";
+  return fetchJson(`/api/notes/${id}${qs}`, { method: "DELETE" }, token) as Promise<NoteDetail>;
+}
+
+async function restoreNote(token: string, id: string) {
+  return fetchJson(`/api/notes/${id}/restore`, { method: "POST" }, token) as Promise<NoteDetail>;
+}
+
+async function emptyTrash(token: string) {
+  return fetchJson("/api/notes/trash", { method: "DELETE" }, token) as Promise<{ deleted: number }>;
 }
 
 async function listBacklinks(token: string, id: string) {
@@ -416,6 +428,8 @@ export const api = {
   getNote,
   patchNote,
   deleteNote,
+  restoreNote,
+  emptyTrash,
   listBacklinks,
   listVersions,
   restoreVersion,

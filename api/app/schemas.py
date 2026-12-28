@@ -148,6 +148,8 @@ class NoteDetail(BaseModel):
     revision: int = 1
     change_seq: int = 0
     updated_link_note_count: Optional[int] = None
+    # 다른 기기의 변경과 합치지 못한 내 변경이 있어 내 본문을 따로 남긴 노트의 제목.
+    conflict_copy_title: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

@@ -257,11 +257,11 @@ export function useSidebarTree(options: Options) {
     }
   }
 
-  /** 확인을 받고 노트 하나를 지운다. 열려 있던 노트면 닫는다 (에디터의 삭제 버튼도 쓴다). */
+  /** 확인을 받고 노트 하나를 휴지통으로 옮긴다. 열려 있던 노트면 닫는다 (에디터의 삭제 버튼도 쓴다). */
   async function deleteNoteWithConfirm(noteId: string, title: string) {
     const label = title || "(무제 노트)";
-    const msg = `'${label}' 노트를 삭제하시겠어요? 이 작업은 되돌릴 수 없습니다.`;
-    if (!(await askConfirm({ title: "노트 삭제", message: msg }))) return;
+    const msg = `'${label}' 노트를 휴지통으로 옮길까요? 30일 동안 휴지통에서 되살릴 수 있습니다.`;
+    if (!(await askConfirm({ title: "노트 삭제", message: msg, confirmLabel: "휴지통으로" }))) return;
     try {
       await api.deleteNote(token, noteId);
       await reloadNotes();
@@ -362,9 +362,9 @@ export function useSidebarTree(options: Options) {
     if (targetNotes.length === 0) return;
     const msg =
       targetNotes.length === 1
-        ? `'${targetNotes[0].title || "(무제 노트)"}' 노트를 삭제하시겠어요? 이 작업은 되돌릴 수 없습니다.`
-        : `선택한 노트 ${targetNotes.length}개를 삭제하시겠어요? 이 작업은 되돌릴 수 없습니다.`;
-    if (!(await askConfirm({ title: "노트 삭제", message: msg }))) return;
+        ? `'${targetNotes[0].title || "(무제 노트)"}' 노트를 휴지통으로 옮길까요? 30일 동안 휴지통에서 되살릴 수 있습니다.`
+        : `선택한 노트 ${targetNotes.length}개를 휴지통으로 옮길까요? 30일 동안 휴지통에서 되살릴 수 있습니다.`;
+    if (!(await askConfirm({ title: "노트 삭제", message: msg, confirmLabel: "휴지통으로" }))) return;
     try {
       await Promise.all(targetNotes.map((n) => api.deleteNote(token, n.id)));
       await reloadNotes();
