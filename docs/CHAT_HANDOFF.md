@@ -5,7 +5,12 @@
 
 ## 레포 위치 (현재)
 
-- **경로:** `C:\Users\user\CloudMemo` (이전: `.cursor\projects\empty-window\cloud-memo` 에서 이동)
+- **경로:** `C:\Users\user\Desktop\CloudMemo` (2026-12-28 바탕화면으로 이동. 이전: `C:\Users\user\CloudMemo`)
+- **폴더를 옮긴 뒤 한 번:** `api/.venv` 는 옛 경로가 박혀 있으니 `python -m venv --clear api/.venv` 후
+  `api/.venv/Scripts/python.exe -m pip install -r api/requirements.txt httpx`. DB 컨테이너도 옛 폴더의
+  `data/postgres` 를 보고 있으니 `docker compose up -d --force-recreate memo-postgres`.
+- **동기화 폴더 금지:** `data/`(노트 DB·첨부)와 `.env` 는 Git 에 없다. OneDrive 등의 동기화·바탕화면
+  백업을 켜면 노트가 외부 저장소로 올라가므로 켜지 않는다.
 - **브랜치:** `main`
 - **리뷰 기준 커밋:** `3813b28` (2026-10-04, 백링크 서버 조회·깨진 링크·줄 이동).
 - **컨텍스트 재정리:** 2026-10-08 — 지난 확인 기준 `15c0457` 이후 Claude 공동 작성
@@ -141,7 +146,7 @@
 ## 운영 메모
 
 - 프런트/백 로컬 + DB만 Docker 같은 구성을 썼음; Docker Desktop 꺼져 있으면 `docker` 명령 실패할 수 있음.
-- **같은 채팅 탭 유지:** 워크스페이스만 `C:\Users\user\CloudMemo`로 열면 대화는 남을 수 있으나, 제품 동작은 버전마다 다를 수 있음. 확실히 하려면 이 파일 + 필요 시 `@파일` 참조.
+- **같은 채팅 탭 유지:** 워크스페이스만 `C:\Users\user\Desktop\CloudMemo`로 열면 대화는 남을 수 있으나, 제품 동작은 버전마다 다를 수 있음. 확실히 하려면 이 파일 + 필요 시 `@파일` 참조.
 
 ## 이 파일을 업데이트할 때
 
