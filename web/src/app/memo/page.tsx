@@ -5,6 +5,7 @@ import { useEffect } from "react";
 
 import { useAuth } from "@/app/providers";
 import { MemoWorkbench } from "@/components/memo/Workbench";
+import { loginPath } from "@/lib/appLinks";
 import { offlineStore } from "@/lib/offlineStore";
 
 export default function MemoPage() {
@@ -22,7 +23,7 @@ export default function MemoPage() {
   useEffect(() => {
     if (!ready) return;
     if (!token || locked) {
-      router.replace("/login");
+      router.replace(loginPath("memo", window.location.search));
     }
   }, [locked, ready, router, token]);
 

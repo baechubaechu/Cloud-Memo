@@ -1,0 +1,33 @@
+name: Desktop widget
+
+on:
+  push:
+    paths:
+      - "desktop-widget/**"
+      - ".github/workflows/desktop-widget.yml"
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet build desktop-widget/CloudMemoWidget.csproj -c Release -o out/CloudMemoWidget
+      - name: Run it on a real desktop
+        shell: powershell
+        run: desktop-widget/test/smoke.ps1 -Exe out/CloudMemoWidget/CloudMemoWidget.exe -Out out/smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: |
+            out/smoke/*.png
+            out/smoke/requests.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CloudMemoWidget
+          path: out/CloudMemoWidget

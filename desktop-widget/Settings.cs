@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using Microsoft.Win32;
+
+namespace CloudMemoWidget;
+
+/// <summary>주소와 창 위치. 노트 내용이나 비밀번호는 여기에 남기지 않는다.</summary>
+internal sealed class Settings
+{
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string RunName = "CloudMemoWidget";
+
+    private readonly string _file;
+    private readonly Dictionary<string, string> _values = new();
+
+    public Settings(string folder)
+    {
+        Folder = folder;
+        Directory.CreateDirectory(folder);
+        _file = Path.Combine(folder, "settings.txt");
+        if (!File.Exists(_file)) return;
+        foreach (var line in File.ReadAllLines(_file))
+        {
+            var at = line.IndexOf('=');
+            if (at > 0) _values[line.Substring(0, at)] = line.Substring(at + 1);
+        }
+    }
+
+    public string Folder { get; }
+
+    public bool FirstRun => !_values.ContainsKey("address");
+
+    /// <summary>메모 앱 주소의 앞부분 (https://호스트). 정하지 않았으면 null.</summary>
+    public Uri? Address
+    {
+        get => _values.TryGetValue("address", out var raw) ? ParseAddress(raw) : null;
+        set => Set("address", value!.GetLeftPart(UriPartial.Authority));
+    }
+
+    public bool AlwaysOnTop
+    {
+        get => _values.TryGetValue("alwaysOnTop", out var raw) && raw == "1";
+        set => Set("alwaysOnTop", value ? "1" : "0");
+    }
+
+    public Rectangle? Bounds
+    {
+        get
+        {
+            if (!_values.TryGetValue("bounds", out var raw)) return null;
+            var parts = raw.Split(',').Select(part => int.TryParse(part, out var n) ? n : (int?)null).ToArray();
+            return parts.Length == 4 && parts.All(part => part.HasValue)
+                ? new Rectangle(parts[0]!.Value, parts[1]!.Value, parts[2]!.Value, parts[3]!.Value)
+                : null;
+        }
+        set
+        {
+            if (value is { } b) Set("bounds", $"{b.X},{b.Y},{b.Width},{b.Height}");
+        }
+    }
+
+    public static bool StartWithWindows
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+            return key?.GetValue(RunName) is not null;
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+            if (value) key.SetValue(RunName, $"\"{System.Windows.Forms.Application.ExecutablePath}\"");
+            else key.DeleteValue(RunName, throwOnMissingValue: false);
+        }
+    }
+
+    /// <summary>비밀번호가 오가는 주소라 https 만 받는다. 이 PC 안(localhost)은 http 도 된다.</summary>
+    public static Uri? ParseAddress(string raw)
+    {
+        raw = raw.Trim();
+        if (raw.Length > 0 && !raw.Contains("://")) raw = "https://" + raw;
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return null;
+        return uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback) ? uri : null;
+    }
+
+    private void Set(string key, string value)
+    {
+        _values[key] = value;
+        // 쓰는 도중에 꺼져도 설정이 반쪽이 되지 않게 옆에 쓰고 바꿔 끼운다.
+        var temp = _file + ".tmp";
+        File.WriteAllLines(temp, _values.Select(pair => $"{pair.Key}={pair.Value}"));
+        if (File.Exists(_file)) File.Replace(temp, _file, null);
+        else File.Move(temp, _file);
+    }
+}

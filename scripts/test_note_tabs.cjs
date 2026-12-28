@@ -26,6 +26,17 @@ s = T.visitNote(s, "d");
 assert.equal(historyOf(s), "a,d");
 assert.equal(T.canStep(s, 1), false);
 
+// 앱 바깥에서 고른 노트: 보고 있는 탭이 있으면 그 탭, 빈 탭이면 그 자리, 아니면 새 탭. 쓰던 탭은 남는다.
+{
+  const two = T.revealNote(T.visitNote(T.emptyTabs(), "a"), "b");
+  assert.equal(notes(two), "a,b");
+  assert.equal(T.currentNote(two), "b");
+  assert.equal(T.revealNote(two, "a").tabs, two.tabs);
+  assert.equal(T.currentNote(T.revealNote(two, "a")), "a");
+  assert.equal(notes(T.revealNote(T.emptyTabs(), "a")), "a");
+  assert.equal(T.currentNote(T.revealNote(two, null)), null);
+}
+
 // 새 탭은 지금 탭 바로 옆에 생기고, 탭마다 기록이 따로 있다.
 const first = s.activeId;
 s = T.openTab(s, "x");

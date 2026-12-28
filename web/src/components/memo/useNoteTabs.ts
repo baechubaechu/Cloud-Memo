@@ -4,7 +4,8 @@
 // 노트를 여는 중에는 탭을 먼저 옮겨 두고(move), 다 읽으면 확정(settle), 못 읽으면 되돌린다(rollback).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { currentNote, emptyTabs, forgetNotes, parseTabs, type NoteTabsState, type TabsUpdate } from "./noteTabs";
+import { parseMemoLink } from "@/lib/appLinks";
+import { currentNote, emptyTabs, forgetNotes, parseTabs, revealNote, type NoteTabsState, type TabsUpdate } from "./noteTabs";
 
 // 노트 제목·본문은 기기에 남기지 않는다. 탭 배치와 노트 id 만 적는다.
 const STORAGE_KEY = "cloud_memo_tabs";
@@ -18,6 +19,13 @@ function readStoredTabs(): NoteTabsState | null {
   }
 }
 
+/** 처음 보일 탭. 주소가 노트를 가리키면(@/lib/appLinks) 쓰던 탭은 그대로 두고 그 노트를 함께 연다. */
+function initialTabs(): NoteTabsState {
+  const stored = readStoredTabs() ?? emptyTabs();
+  const link = parseMemoLink(window.location.search);
+  return link.noteId || link.today ? revealNote(stored, link.noteId) : stored;
+}
+
 export function clearStoredTabs(): void {
   try {
     window.sessionStorage.removeItem(STORAGE_KEY);
@@ -28,7 +36,7 @@ export function clearStoredTabs(): void {
 }
 
 export function useNoteTabs() {
-  const [tabs, setTabs] = useState<NoteTabsState>(() => readStoredTabs() ?? emptyTabs());
+  const [tabs, setTabs] = useState<NoteTabsState>(initialTabs);
   const tabsRef = useRef(tabs);
   const settledRef = useRef(tabs);
   /** 서버에 있다고 확인했던 노트들. 여기 있다가 목록에서 사라지면 지워진 것이다. */
