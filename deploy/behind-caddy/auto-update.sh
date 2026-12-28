@@ -73,6 +73,30 @@ healthy() {
   return 1
 }
 
+# Recreating a container throws its log away. Keep the last hours of the API and web logs, so a
+# problem seen around a deploy can still be looked into. Query values are dropped except a few
+# harmless ones (a search query or an OAuth code must not end up in a file); note text and
+# tokens are never in these logs to begin with.
+save_logs() {
+  local dir="$DATA_DIR/logs" stamp
+  stamp=$(date '+%Y%m%d-%H%M%S')
+  mkdir -p "$dir" && chmod 700 "$dir"
+  for name in memo-api memo-web; do
+    docker logs --timestamps --since 12h "$name" 2>&1 | python3 -c '
+import re, sys
+keep = {"since", "archived", "trash", "permanent", "limit", "offset"}
+def clean(match):
+    key = match.group(2)
+    return match.group(0) if key in keep else f"{match.group(1)}{key}=-"
+for line in sys.stdin:
+    sys.stdout.write(re.sub(r"([?&])([A-Za-z_]+)=[^&\s\"]*", clean, line))
+' > "$dir/$name-$stamp.log" || true
+    chmod 600 "$dir/$name-$stamp.log"
+    ls -1t "$dir/$name-"*.log 2>/dev/null | tail -n +11 | while read -r old; do rm -f "$old"; done
+  done
+}
+save_logs || log "could not save the container logs (continuing)"
+
 rm -rf "$PREV_DIR"
 cp -a "$APP_DIR" "$PREV_DIR"
 for image in behind-caddy-memo-api behind-caddy-memo-web; do docker tag "$image:latest" "$image:previous"; done

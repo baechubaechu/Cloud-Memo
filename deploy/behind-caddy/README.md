@@ -60,4 +60,5 @@ git push origin origin/main:release
 - 서버는 GitHub 에서 읽기만 한다 (공개 저장소라 열쇠가 필요 없다).
 - DB 마이그레이션이 바뀐 커밋은 올리기 전에 백업을 한 번 더 남긴다.
 - 올린 뒤 앱이 응답하지 않으면 직전 코드와 이미지로 되돌리고, 그 커밋은 브랜치가 움직일 때까지 다시 시도하지 않는다.
+- 배포로 컨테이너가 바뀌기 전에 API·화면 로그의 최근 12시간을 `DATA_DIR/logs` 에 남긴다 (종류별 최신 10개, 쿼리 값은 지움).
 - 기록: `DATA_DIR/auto-update.log`. 끄기: `systemctl disable --now cloud-memo-update.timer`.
