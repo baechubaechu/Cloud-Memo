@@ -174,7 +174,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     handleExport,
   } = props;
 
-  const renderNoteRow = (n: NoteListItem, depth: number): ReactElement => {
+  const renderNoteRow = (n: NoteListItem): ReactElement => {
     const isActive = n.id === activeNoteId;
     const isSelected = selectedNoteIds.has(n.id);
     const isRenaming = renaming?.kind === "note" && renaming.id === n.id;
@@ -270,9 +270,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 ? "bg-black/[0.05] text-ink-900"
                 : "hover:bg-black/5"
           } ${isDragging ? "opacity-40" : ""}`}
-          style={{ paddingLeft: 6 + depth * 14 }}
+          style={{ paddingLeft: 6 }}
         >
-          <span className="grid h-5 w-5 place-items-center text-ink-900/40">
+          <span className="grid h-5 w-5 shrink-0 place-items-center text-ink-900/40">
             <IconFile size={14} />
           </span>
           {isRenaming && renaming ? (
@@ -302,7 +302,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             <span className="line-clamp-1 flex-1 text-[14px]">{n.title || "무제 노트"}</span>
           )}
           {!isRenaming && n.is_favorite ? (
-            <span className="text-ink-900/55">
+            <span className="shrink-0 text-ink-900/55">
               <IconStar size={11} filled />
             </span>
           ) : null}
@@ -326,7 +326,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     );
   };
 
-  const renderTreeItems = (parentId: string | null, depth: number): ReactElement[] => {
+  const renderTreeItems = (parentId: string | null): ReactElement[] => {
     const items: ReactElement[] = [];
     const folders = childrenOf(parentId);
     for (const f of folders) {
@@ -418,7 +418,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             className={`group flex items-center gap-1 rounded py-1 pr-1 hover:bg-black/5 touch:min-h-11 touch:pr-0 ${
               isDragging ? "opacity-40" : ""
             }`}
-            style={{ paddingLeft: 4 + depth * 14 }}
+            style={{ paddingLeft: 4 }}
           >
             <span
               className="grid h-6 w-6 shrink-0 place-items-center rounded text-ink-900/45"
@@ -431,7 +431,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               )}
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left">
-              <span className="text-ink-900/55">
+              <span className="shrink-0 text-ink-900/55">
                 {expanded ? <IconFolderOpen size={15} /> : <IconFolder size={15} />}
               </span>
               {isRenaming && renaming ? (
@@ -510,21 +510,23 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             }}
           >
             <div className="min-h-0 overflow-hidden">
+              {/* 하위 목록이 서로 안에 들어 있어 이 여백만으로 한 단계씩 들어간다. 깊이를 곱하면
+                  들여쓰기가 겹쳐 쌓여 깊은 폴더의 이름이 화면 밖으로 밀린다. */}
               <ul
                 className="border-l border-ink-900/15"
-                style={{ marginLeft: 14 + depth * 14 }}
+                style={{ marginLeft: 14 }}
               >
-                {renderTreeItems(f.id, depth + 1)}
+                {renderTreeItems(f.id)}
                 {creatingFolder && creatingFolder.parentId === f.id ? (
                   <li className="list-none">
                     <div
                       className="flex items-center gap-1 rounded py-1 pr-1"
-                      style={{ paddingLeft: 4 + (depth + 1) * 14 }}
+                      style={{ paddingLeft: 4 }}
                     >
                       <span className="grid h-5 w-5 shrink-0 place-items-center text-ink-900/45">
                         <IconChevronRight size={12} strokeWidth={2.6} />
                       </span>
-                      <span className="text-ink-900/55">
+                      <span className="shrink-0 text-ink-900/55">
                         <IconFolder size={14} />
                       </span>
                       <input
@@ -552,7 +554,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                     </div>
                   </li>
                 ) : null}
-                {notesInFolder(f.id).map((n) => renderNoteRow(n, depth + 1))}
+                {notesInFolder(f.id).map((n) => renderNoteRow(n))}
               </ul>
             </div>
           </div>
@@ -712,7 +714,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 </div>
               </li>
             ) : null}
-            {renderTreeItems(null, 0)}
+            {renderTreeItems(null)}
             {creatingFolder && creatingFolder.parentId === null ? (
               <li className="list-none">
                 <div
@@ -722,7 +724,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                   <span className="grid h-5 w-5 shrink-0 place-items-center text-ink-900/45">
                     <IconChevronRight size={12} />
                   </span>
-                  <span className="text-ink-900/55">
+                  <span className="shrink-0 text-ink-900/55">
                     <IconFolder size={14} />
                   </span>
                   <input
@@ -750,7 +752,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 </div>
               </li>
             ) : null}
-            {rootNotesNode.map((n) => renderNoteRow(n, 0))}
+            {rootNotesNode.map((n) => renderNoteRow(n))}
             {folderOptions.length === 0 && rootNotesNode.length === 0 && !creatingFolder ? (
               <li className="list-none px-3 py-8 text-center text-[13px] text-ink-900/45">
                 폴더와 노트가 없습니다.
@@ -803,7 +805,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 (a, b) =>
                   compareName(a.title || "", b.title || "") || a.id.localeCompare(b.id),
               )
-              .map((n) => renderNoteRow(n, 0))}
+              .map((n) => renderNoteRow(n))}
           </>
         )}
       </ul>
