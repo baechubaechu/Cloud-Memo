@@ -41,7 +41,7 @@ function Shot($name) {
   [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
   $image.Save((Join-Path $Out "$name.png")); $image.Dispose()
 }
-function Widget { [W]::FindWindow($null, "Cloud Memo 위젯") }
+function Widget { [W]::FindWindow([NullString]::Value, "Cloud Memo 위젯") }
 function Rect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r); $r }
 function OnTopAtCenter($h) { $r = Rect $h; [W]::TopAt(($r.L + $r.R) / 2, ($r.T + $r.B) / 2) -eq $h }
 function Start-Widget { Start-Process $Exe -ArgumentList "--data", "`"$data`"" -PassThru }
@@ -62,8 +62,8 @@ try {
 
   # 다른 창으로 덮는다.
   $cover = Start-Process powershell -PassThru -ArgumentList '-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = \"WidgetCover\"; $f.WindowState = \"Maximized\"; [void]$f.ShowDialog()'
-  Check "another window opens" (WaitUntil { [W]::FindWindow($null, "WidgetCover") -ne 0 })
-  $c = [W]::FindWindow($null, "WidgetCover"); Start-Sleep 2
+  Check "another window opens" (WaitUntil { [W]::FindWindow([NullString]::Value, "WidgetCover") -ne [IntPtr]::Zero })
+  $c = [W]::FindWindow([NullString]::Value, "WidgetCover"); Start-Sleep 2
   Check "stays below other windows" ((OnTopAtCenter $c) -and -not (OnTopAtCenter $h))
 
   # 반쯤 덮은 창 옆에서 위젯을 눌러도 올라오지 않는다.

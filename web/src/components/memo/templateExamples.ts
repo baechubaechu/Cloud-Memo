@@ -2,10 +2,11 @@
 
 import type { TemplateBody } from "@/lib/api";
 
-const CARRY_OVER = `<%*
+/** 같은 폴더의 지난 날짜 노트만 본다. format 은 그 노트들의 제목 형식. */
+const carryOver = (format: string) => `<%*
 // 최근 7일 안에서 가장 가까운 날의 노트를 찾아, 못 끝낸 할 일을 가져옵니다.
 for (let i = 1; i <= 7; i++) {
-  const day = tp.date.now("YYYY-MM-DD", -i)
+  const day = tp.file.folder(true) + "/" + tp.date.now("${format}", -i)
   if (await tp.file.exists(day)) {
     const lines = (await tp.file.include(day)).split("\\n")
     tR += lines.filter((line) => /^\\s*[-*] \\[ \\] \\S/.test(line)).map((line) => line + "\\n").join("")
@@ -34,7 +35,7 @@ export const TEMPLATE_SNIPPETS: Array<{ group: string; items: Array<{ label: str
       { label: "커서를 둘 자리", text: "<% tp.file.cursor() %>" },
       { label: "고른 글", text: "<% tp.file.selection() %>" },
       { label: "다른 템플릿 불러오기", text: '<% tp.file.include("템플릿 이름") %>' },
-      { label: "지난 노트의 못 끝낸 할 일", text: CARRY_OVER },
+      { label: "지난 노트의 못 끝낸 할 일", text: carryOver("YYYY-MM-DD") },
     ],
   },
   {
@@ -54,15 +55,15 @@ export const TEMPLATE_SNIPPETS: Array<{ group: string; items: Array<{ label: str
   },
 ];
 
-export const DAILY_EXAMPLE: Pick<TemplateBody, "name" | "title" | "content" | "daily"> = {
+export const dailyExample = (format = "YYYY-MM-DD"): Pick<TemplateBody, "name" | "title" | "content" | "daily"> => ({
   name: "데일리",
-  title: "{{date}}",
+  title: format === "YYYY-MM-DD" ? "{{date}}" : `{{date:${format}}}`,
   content: `# {{date:YYYY년 M월 D일 dddd}}
 
 ## 할 일
-${CARRY_OVER}- [ ] <% tp.file.cursor() %>
+${carryOver(format)}- [ ] <% tp.file.cursor() %>
 
 ## 기록
 `,
   daily: true,
-};
+});

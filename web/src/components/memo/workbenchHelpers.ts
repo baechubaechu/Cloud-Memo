@@ -28,6 +28,9 @@ export function todayNoteTitle(): string {
   return `${y}-${m}-${day}`;
 }
 
+/** 글이 없는 체크박스 줄을 목록에 보일 때 쓰는 문구. */
+export const EMPTY_TODO_TEXT = "(빈 할 일)";
+
 /**
  * 노트 한 개의 본문에서 체크리스트 줄들을 뽑아 우측 "할 일" 패널이 보여줄
  * 항목 배열로 변환한다. 빈 텍스트는 placeholder 로 대체.
@@ -46,7 +49,7 @@ export function extractTodoItems(
         noteTitle: note.title || "제목 없음",
         lineIndex: index,
         checked: item.checked,
-        text: item.text.trim() || "(빈 할 일)",
+        text: item.text.trim() || EMPTY_TODO_TEXT,
       },
     ];
   });

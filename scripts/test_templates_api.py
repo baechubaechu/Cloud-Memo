@@ -93,6 +93,9 @@ def main():
             assert len({n["title"] for n in concurrent}) == 3
             reserved = client.put(f"/api/templates/{first}", json={**body, "shortcut": "Mod+KeyZ"})
             assert reserved.status_code == 422
+            for allowed, value in [(False, "Enter"), (False, "Alt+Mod+Enter"), (False, "Shift+KeyA"), (True, "Mod+Alt+Shift+Enter")]:
+                status = client.put(f"/api/templates/{first}", json={**body, "shortcut": value}).status_code
+                assert status == (200 if allowed else 422), (value, status)
             used = {t["shortcut"] for t in request("GET", "/api/templates")["templates"]}
             shortcut = next(f"Mod+Alt+Shift+Key{key}" for key in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if f"Mod+Alt+Shift+Key{key}" not in used)
             request("PUT", f"/api/templates/{first}", {**body, "shortcut": shortcut})

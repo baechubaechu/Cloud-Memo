@@ -1,0 +1,112 @@
+"""날짜별 데일리 노트를 제목으로 찾는다. 캘린더 화면과 바탕화면 위젯이 같이 쓴다.
+
+웹의 "오늘 노트 열기" (web dailyNote.ts 의 findDailyNote) 와 같은 폴더에서 찾는다: '오늘 노트'
+템플릿의 폴더와 그 하위 폴더만 본다 (AI 가 다른 폴더에 쓴 같은 날짜 기록을 데일리 노트로 착각하지
+않게). 폴더가 없는 템플릿이면 최상위만 보되, 본문에서 노트를 옮기는 템플릿이면 전부 본다. 그런
+템플릿이 없으면 무엇이 데일리 노트인지 알 수 없다. 제목은 양식 대신 맨 앞의 날짜로 알아본다 —
+양식을 바꾸기 전에 쓴 노트도 달력에 보이게.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, load_only
+
+from app.models import Folder, Note, User
+from app.services.templates import load_settings
+
+# 2026-12-28, 2026.12.28, 2026년 12월 28일 / 20261228. 날짜 뒤에는 요일 같은 글이 붙어도 된다.
+_DATE = re.compile(r"\s*(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})(?!\d)\s*일?(.*)$", re.S)
+_COMPACT = re.compile(r"\s*(\d{4})(\d{2})(\d{2})(?!\d)(.*)$", re.S)
+_WEEKDAY = re.compile(r"[\s,(\[]*(?:[월화수목금토일](?:요일)?|(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)?[\s)\].]*", re.I)
+
+_CHECKLIST = re.compile(r"^\s*[-*]\s+\[([ xX])\](?:\s+(.*))?$")
+_BULLET = re.compile(r"^[-*]\s+(.*)$")
+_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+_TODO_HEADING = re.compile(r"[\W_]*(?:to[-\s]?dos?|(?:오늘\s*)?할\s*일)[\W_]*", re.I)
+
+
+def title_date(title: str) -> tuple[date, bool] | None:
+    """제목 맨 앞의 날짜와, 날짜(와 요일)만 있는 제목인지. 날짜로 시작하지 않으면 None."""
+    match = _DATE.match(title) or _COMPACT.match(title)
+    if not match:
+        return None
+    try:
+        day = date(int(match[1]), int(match[2]), int(match[3]))
+    except ValueError:
+        return None
+    return day, _WEEKDAY.fullmatch(match[4]) is not None
+
+
+def checklist(content: str) -> list[dict]:
+    """본문의 할 일 줄. 줄 번호는 본문을 "\\n" 으로 나눈 0부터의 번호.
+
+    체크박스 줄은 어디에 있든 할 일이고, "Todos"·"할 일" 제목 아래에서는 들여쓰지 않은 일반
+    글머리표도 아직 안 한 할 일로 센다 (다음 같은 단계 이상의 제목까지). 글이 없는 줄은 뺀다.
+    체크를 바꾸는 쪽은 웹의 todoLines.ts.
+    """
+    items = []
+    section = 0  # 지금 들어와 있는 할 일 제목의 단계. 밖이면 0.
+    for index, line in enumerate(content.split("\n")):
+        heading = _HEADING.match(line)
+        if heading:
+            level = len(heading[1])
+            if _TODO_HEADING.fullmatch(heading[2]):
+                section = level
+            elif level <= section:
+                section = 0
+            continue
+        box = _CHECKLIST.match(line)
+        bullet = _BULLET.match(line) if section and not box else None
+        text = ((box[2] if box else bullet[1] if bullet else "") or "").strip()
+        if text:
+            items.append({"line_index": index, "text": text, "checked": bool(box) and box[1] != " ", "checkbox": bool(box)})
+    return items
+
+
+def daily_notes(db: Session, user: User, start: date, end: date) -> list[tuple[date, Note]] | None:
+    """start~end(포함) 사이에 데일리 노트가 있는 날과 그 노트. 날짜순, 하루에 하나. 템플릿이 없으면 None."""
+    template = next((t for t in load_settings(db, user).templates if t.daily), None)
+    if template is None:
+        return None
+    root = template.target_folder_id
+    anywhere = root is None and "tp.file.move" in template.content
+    parents = {
+        row.id: row.parent_id
+        for row in db.execute(select(Folder.id, Folder.parent_id).where(Folder.user_id == user.id, Folder.deleted_at.is_(None)))
+    }
+
+    def depth(folder_id: uuid.UUID | None) -> int | None:
+        """데일리 폴더에서 몇 단계 아래인지. 그 폴더 밖이면 None."""
+        if root is None and folder_id is not None and not anywhere:
+            return None
+        steps, seen = 0, set()
+        while folder_id != root:
+            if folder_id is None or folder_id in seen:
+                return None
+            seen.add(folder_id)
+            folder_id, steps = parents.get(folder_id), steps + 1
+        return steps
+
+    years = [str(year) for year in range(start.year, end.year + 1)]
+    rows = db.execute(
+        select(Note)
+        .options(load_only(Note.id, Note.title, Note.folder_id, Note.updated_at))
+        .where(Note.user_id == user.id, Note.deleted_at.is_(None))
+        .where(Note.title.op("~")(r"^\s*(" + "|".join(years) + ")"))
+    ).scalars()
+    best: dict[date, tuple[tuple, Note]] = {}
+    for note in rows:
+        found = title_date(note.title)
+        steps = depth(note.folder_id)
+        if not found or steps is None or not start <= found[0] <= end:
+            continue
+        day, only_date = found
+        # 날짜만 있는 제목, 폴더 바로 아래 노트가 먼저다. 마지막은 순서를 고정하려는 것.
+        rank = (not only_date, steps, note.title, str(note.id))
+        if day not in best or rank < best[day][0]:
+            best[day] = (rank, note)
+    return [(day, best[day][1]) for day in sorted(best)]

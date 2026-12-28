@@ -1,14 +1,10 @@
-// 위젯에서 데일리 노트의 할 일을 켜고 끄고 더하는 계산 (React·DOM 없음). 본문 문자열을 받아 새 본문을 돌려준다.
-//
-// 할 일로 보는 줄은 서버의 /api/calendar/days 와 같다: 체크박스 줄은 어디에 있든, 그리고 "Todos"·"할 일"
-// 제목 아래에서는 들여쓰지 않은 일반 글머리표도. 일반 글머리표는 한 번 체크하면 체크박스가 된다.
+// 위젯에서 데일리 노트에 할 일을 더하는 계산 (React·DOM 없음). 체크를 바꾸는 것은 ../memo/todoLines.ts.
+// 어떤 줄이 할 일인지는 서버의 api/app/services/daily_notes.py 와 같은 규칙이다.
 
 import { parseChecklistLine } from "../memo/markdown";
 
-const TODO_HEADING = /^(to-?dos?|(오늘\s*)?할\s*일)$/i;
+const TODO_HEADING = /^(to[-\s]?dos?|(오늘\s*)?할\s*일)$/i;
 const EMPTY_ITEM = /^(\s*[-*](?:\s+\[ \])?)\s*$/;
-
-type Item = { lineIndex: number; text: string };
 
 function headingOf(line: string): { level: number; text: string } | null {
   const match = line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
@@ -26,36 +22,6 @@ function todoSection(lines: string[]): [number, number] | null {
 
 function plainBullet(line: string): string | null {
   return parseChecklistLine(line) ? null : (line.match(/^[-*]\s+(\S.*)$/)?.[1] ?? null);
-}
-
-/** 본문에서 할 일 줄을 찾는다 (빈 칸은 뺀다). */
-function todoItems(lines: string[]): Item[] {
-  const section = todoSection(lines);
-  return lines.flatMap((line, lineIndex) => {
-    const inSection = !!section && lineIndex >= section[0] && lineIndex < section[1];
-    const text = (parseChecklistLine(line)?.text ?? (inSection ? plainBullet(line) : null))?.trim();
-    return text ? [{ lineIndex, text }] : [];
-  });
-}
-
-/**
- * 할 일 하나를 checked 상태로 바꾼다. 화면에 그린 뒤 노트가 바뀌어 줄이 밀렸으면 글이 같은 가장
- * 가까운 줄을 찾고, 그런 줄이 없으면 null (엉뚱한 줄을 건드리지 않는다).
- */
-export function setTodoChecked(content: string, item: Item, checked: boolean): string | null {
-  const lines = content.split("\n");
-  const distance = (candidate: Item) => Math.abs(candidate.lineIndex - item.lineIndex);
-  const [found] = todoItems(lines)
-    .filter((candidate) => candidate.text === item.text.trim())
-    .sort((a, b) => distance(a) - distance(b));
-  if (!found) return null;
-  const line = lines[found.lineIndex];
-  const mark = checked ? "x" : " ";
-  const box = parseChecklistLine(line);
-  lines[found.lineIndex] = box
-    ? line.slice(0, box.stateOffset) + mark + line.slice(box.stateOffset + 1)
-    : line.replace(/^([-*]\s+)/, `$1[${mark}] `);
-  return lines.join("\n");
 }
 
 /**

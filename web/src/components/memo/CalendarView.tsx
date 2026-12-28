@@ -1,0 +1,329 @@
+"use client";
+
+// 월간 캘린더 화면. 본문 자리를 덮고 뜬다. 날짜 칸에는 구글 일정과 그날 데일리 노트의 할 일을,
+// 옆(작은 화면에서는 아래)에는 고른 날의 전부를 보인다. 데이터는 ./useCalendar.
+
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import type { CalendarDay, CalendarEvent } from "@/lib/api";
+import { CalendarSources } from "./CalendarSources";
+import { WEEKDAYS, addDays, addMonths, dayLabel, dayToDate, eventTime, groupByDay, monthLabel, type DayKey } from "./calendarDates";
+import { IconArrowLeft, IconArrowRight, IconFile, IconPlus, IconRefresh, IconX } from "./Icons";
+import type { CalendarControl } from "./useCalendar";
+
+const CELL_LINES = 3;
+const ICON_BUTTON = "grid h-8 w-8 shrink-0 place-items-center rounded-md hover:bg-black/5 hover:text-ink-900 disabled:opacity-40 touch:h-11 touch:w-11 compact:!w-10";
+const TEXT_BUTTON = "h-8 shrink-0 rounded-md border border-ink-900/15 px-2.5 text-[13px] hover:bg-black/5 touch:h-11";
+
+type Props = {
+  token: string;
+  calendar: CalendarControl;
+  onClose: () => void;
+  onOpenNote: (id: string) => void;
+  /** 데일리 노트가 없는 날에 새로 만든다. */
+  onCreateNote: (day: DayKey) => void;
+  onToggleTodo: (note: CalendarDay["note"], todo: CalendarDay["todos"][number]) => void;
+  confirm: (opts: { title: string; message: string; confirmLabel: string }) => Promise<boolean>;
+  /** 위에 다른 창이 떠 있으면 Esc 를 받지 않는다. */
+  suspended: boolean;
+};
+
+function dayTone(day: DayKey): string {
+  const weekday = dayToDate(day).getDay();
+  return weekday === 0 ? "text-red-600" : weekday === 6 ? "text-blue-600" : "";
+}
+
+export function CalendarView(props: Props): ReactElement {
+  const { token, calendar, onClose, onOpenNote, onCreateNote, onToggleTodo, confirm, suspended } = props;
+  const { selected, setSelected, today, grid, days, configured, events, sources, refreshing, refresh } = calendar;
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const byDate = new Map((days ?? []).map((row) => [row.date, row]));
+  const eventsByDay = groupByDay(events.events, grid);
+  const month = selected.slice(0, 7);
+
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (suspended || sourcesOpen) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      // 사이드바의 이름 바꾸기·검색칸에서 누른 Esc 는 그쪽 것이다.
+      if (event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]")) return;
+      closeRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [suspended, sourcesOpen]);
+
+  const focusDay = (day: DayKey) => gridRef.current?.querySelector<HTMLElement>(`[data-day="${day}"]`)?.focus();
+  // 열자마자 방향키로 움직일 수 있게.
+  useEffect(() => focusDay(selected), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 방향키로 날짜를 옮긴다. 달이 바뀌면 새 달을 그린 뒤 포커스를 맞춘다. */
+  function onGridKey(event: KeyboardEvent) {
+    const steps: Record<string, () => DayKey> = {
+      ArrowLeft: () => addDays(selected, -1),
+      ArrowRight: () => addDays(selected, 1),
+      ArrowUp: () => addDays(selected, -7),
+      ArrowDown: () => addDays(selected, 7),
+      PageUp: () => addMonths(selected, -1),
+      PageDown: () => addMonths(selected, 1),
+    };
+    if (event.ctrlKey || event.altKey || event.metaKey || !steps[event.key]) return;
+    event.preventDefault();
+    const next = steps[event.key]();
+    setSelected(next);
+    window.requestAnimationFrame(() => focusDay(next));
+  }
+
+  const row = byDate.get(selected);
+  const dayEvents = eventsByDay.get(selected) ?? [];
+  const [year, monthNumber, date] = selected.split("-").map(Number);
+
+  return (
+    <section aria-label="캘린더" className="flex h-full min-h-0 flex-col bg-white text-ink-900">
+      <header className="flex shrink-0 flex-wrap items-center gap-1 border-b border-ink-900/10 px-3 py-2 text-ink-900/70 compact:gap-0 compact:px-1 compact:py-1">
+        <button type="button" title="이전 달" aria-label="이전 달" className={ICON_BUTTON} onClick={() => setSelected(addMonths(selected, -1))}>
+          <IconArrowLeft />
+        </button>
+        <h2 aria-live="polite" className="min-w-[104px] text-center text-base compact:min-w-[88px] compact:text-[15px] font-semibold text-ink-900">
+          {monthLabel(selected)}
+        </h2>
+        <button type="button" title="다음 달" aria-label="다음 달" className={ICON_BUTTON} onClick={() => setSelected(addMonths(selected, 1))}>
+          <IconArrowRight />
+        </button>
+        <button type="button" className={TEXT_BUTTON} onClick={() => setSelected(today)}>
+          오늘
+        </button>
+        <span className="ml-auto" />
+        <button type="button" aria-label="구글 캘린더 연결" className={TEXT_BUTTON} onClick={() => setSourcesOpen(true)}>
+          구글<span className="compact:hidden"> 캘린더</span>
+        </button>
+        <button type="button" title="새로 고침" aria-label="새로 고침" disabled={refreshing} className={ICON_BUTTON} onClick={refresh}>
+          <IconRefresh />
+        </button>
+        <button type="button" title="캘린더 닫기 (Esc)" aria-label="캘린더 닫기" className={ICON_BUTTON} onClick={onClose}>
+          <IconX />
+        </button>
+      </header>
+
+      {events.errors.length > 0 ? (
+        <p role="status" className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[13px] text-amber-900">
+          {events.errors.map((error) => `${error.name}: ${error.message}`).join(" ")}
+        </p>
+      ) : null}
+
+      <div className="flex min-h-0 flex-1 compact:flex-col compact:overflow-y-auto">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col compact:flex-none">
+          <div aria-hidden="true" className="grid shrink-0 grid-cols-7 border-b border-ink-900/10 text-center text-[12px] leading-7 text-ink-900/55">
+            {WEEKDAYS.map((name, i) => (
+              <span key={name} className={i === 0 ? "text-red-600" : i === 6 ? "text-blue-600" : ""}>{name}</span>
+            ))}
+          </div>
+          <div
+            ref={gridRef}
+            role="group"
+            aria-label={`${monthLabel(selected)} 날짜`}
+            onKeyDown={onGridKey}
+            className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 overflow-y-auto compact:flex-none compact:auto-rows-[52px]"
+          >
+            {grid.map((day) => (
+              <DayCell
+                key={day}
+                day={day}
+                row={byDate.get(day)}
+                events={eventsByDay.get(day) ?? []}
+                inMonth={day.startsWith(month)}
+                isToday={day === today}
+                isSelected={day === selected}
+                onSelect={() => setSelected(day)}
+                onOpenNote={onOpenNote}
+              />
+            ))}
+          </div>
+        </div>
+
+        <aside
+          aria-label={dayLabel(selected)}
+          className="flex w-[300px] shrink-0 flex-col gap-4 overflow-y-auto border-l border-ink-900/10 p-4 compact:w-auto compact:overflow-visible compact:border-l-0 compact:border-t"
+        >
+          <div>
+            <h3 className="text-[15px] font-semibold">{dayLabel(selected)}</h3>
+            {row ? (
+              <button type="button" onClick={() => onOpenNote(row.note.id)} className="mt-2 flex w-full items-center gap-2 rounded-md border border-ink-900/15 px-2.5 py-2 text-left text-[13px] hover:bg-black/5 touch:min-h-11">
+                <IconFile size={15} />
+                <span className="min-w-0 flex-1 truncate">{row.note.title}</span>
+                <span className="shrink-0 text-ink-900/55">노트 열기</span>
+              </button>
+            ) : days && !configured ? (
+              <div className="mt-2 text-[13px] leading-5 text-ink-900/70">
+                <p>데일리 노트가 있는 폴더를 정하면 날짜마다 노트와 할 일이 보입니다.</p>
+                <button type="button" onClick={() => onCreateNote(selected)} className={`${TEXT_BUTTON} mt-2`}>
+                  오늘 노트 설정하기
+                </button>
+              </div>
+            ) : days ? (
+              <button type="button" onClick={() => onCreateNote(selected)} className="mt-2 flex w-full items-center gap-2 rounded-md border border-dashed border-ink-900/25 px-2.5 py-2 text-left text-[13px] text-ink-900/70 hover:bg-black/5 touch:min-h-11">
+                <IconPlus size={15} />이 날 노트 만들기
+              </button>
+            ) : null}
+          </div>
+
+          <section>
+            <h4 className="mb-1.5 flex items-center text-[12px] font-medium text-ink-900/55">
+              일정
+              {sources?.length ? (
+                <a
+                  href={`https://calendar.google.com/calendar/r/day/${year}/${monthNumber}/${date}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ml-auto rounded px-1 font-normal underline-offset-2 hover:underline touch:py-3"
+                >
+                  구글 캘린더에서 열기
+                </a>
+              ) : null}
+            </h4>
+            {dayEvents.length > 0 ? (
+              <ul className="space-y-2">
+                {dayEvents.map((event) => (
+                  <li key={`${event.source_id}:${event.id}`} className="flex gap-2 text-[13px] leading-5">
+                    <span aria-hidden="true" className="mt-1 h-3 w-[3px] shrink-0 rounded-full" style={{ background: event.color }} />
+                    <span className="min-w-0 break-words">
+                      {event.title}
+                      <span className="block text-[12px] text-ink-900/55">
+                        {eventTime(event, selected)}{event.location ? ` · ${event.location}` : ""}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : sources?.length === 0 ? (
+              <button type="button" onClick={() => setSourcesOpen(true)} className="text-left text-[13px] text-emerald-800 underline underline-offset-2 touch:min-h-11">
+                구글 캘린더 연결하기
+              </button>
+            ) : (
+              <p className="text-[13px] text-ink-900/45">일정이 없습니다.</p>
+            )}
+          </section>
+
+          {days && configured ? <section>
+            <h4 className="mb-1.5 text-[12px] font-medium text-ink-900/55">할 일</h4>
+            {row && row.todos.length > 0 ? (
+              <ul className="space-y-1">
+                {row.todos.map((todo) => (
+                  <li key={todo.line_index}>
+                    <label className="flex cursor-pointer items-start gap-2 rounded py-0.5 text-[13px] leading-5 hover:bg-black/5 touch:min-h-11 touch:items-center">
+                      <input
+                        type="checkbox"
+                        checked={todo.checked}
+                        onChange={() => onToggleTodo(row.note, todo)}
+                        className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-emerald-600 touch:mt-0 touch:h-5 touch:w-5"
+                      />
+                      <span className={`min-w-0 break-words ${todo.checked ? "text-ink-900/45 line-through" : ""}`}>{todo.text}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[13px] text-ink-900/45">{row ? "이 날 노트에 할 일이 없습니다." : "이 날 노트가 없습니다."}</p>
+            )}
+          </section> : null}
+        </aside>
+      </div>
+
+      {sourcesOpen ? (
+        <CalendarSources
+          token={token}
+          sources={sources ?? []}
+          onChange={calendar.applySources}
+          onClose={() => setSourcesOpen(false)}
+          confirm={confirm}
+          confirmationOpen={suspended}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function DayCell({ day, row, events, inMonth, isToday, isSelected, onSelect, onOpenNote }: {
+  day: DayKey;
+  row: CalendarDay | undefined;
+  events: CalendarEvent[];
+  inMonth: boolean;
+  isToday: boolean;
+  isSelected: boolean;
+  onSelect: () => void;
+  onOpenNote: (id: string) => void;
+}): ReactElement {
+  const open = row?.todos.filter((todo) => !todo.checked) ?? [];
+  const lines = [
+    ...events.map((event) => ({ key: `${event.source_id}:${event.id}`, event, text: event.title })),
+    ...open.map((todo) => ({ key: `todo:${todo.line_index}`, event: null, text: todo.text })),
+  ];
+  // 한 줄만 넘치면 "+1" 대신 그 줄을 보인다.
+  const shown = lines.length <= CELL_LINES + 1 ? lines : lines.slice(0, CELL_LINES);
+  const summary = [
+    dayLabel(day),
+    isToday ? "오늘" : "",
+    row ? "노트 있음" : "",
+    events.length ? `일정 ${events.length}개` : "",
+    open.length ? `남은 할 일 ${open.length}개` : "",
+  ].filter(Boolean).join(", ");
+  const number = (
+    <span className={`grid h-6 min-w-6 place-items-center rounded-full px-1 text-[12px] tabular-nums ${isToday ? "bg-emerald-700 font-semibold text-white" : dayTone(day)}`}>
+      {Number(day.slice(8))}
+    </span>
+  );
+  return (
+    <div className={`relative min-h-[84px] min-w-0 overflow-hidden border-b border-r border-ink-900/10 compact:min-h-0 ${isSelected ? "bg-emerald-50" : inMonth ? "" : "bg-[#fafaf9]"}`}>
+      <button
+        type="button"
+        data-day={day}
+        aria-label={summary}
+        aria-pressed={isSelected}
+        tabIndex={isSelected ? 0 : -1}
+        onClick={onSelect}
+        onDoubleClick={() => row && onOpenNote(row.note.id)}
+        className={`absolute inset-0 focus-visible:-outline-offset-2 ${isSelected ? "" : "hover:bg-black/[0.03]"}`}
+      />
+      <div className={`pointer-events-none relative flex h-full flex-col gap-0.5 p-1 compact:items-center ${inMonth ? "" : "opacity-45"}`}>
+        <div className="flex items-center gap-1">
+          {row ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              title={`${row.note.title} 열기`}
+              aria-label={`${row.note.title} 열기`}
+              onClick={() => onOpenNote(row.note.id)}
+              className="pointer-events-auto flex items-center gap-1 rounded-full pr-1.5 hover:bg-black/10 compact:pointer-events-none compact:pr-0"
+            >
+              {number}<IconFile size={12} className="text-ink-900/45 compact:hidden" />
+            </button>
+          ) : number}
+        </div>
+        <div className="space-y-0.5 compact:hidden">
+          {shown.map((line) =>
+            line.event ? (
+              <p key={line.key} className="truncate rounded-sm border-l-[3px] bg-ink-900/[0.05] pl-1 text-[11px] leading-[17px]" style={{ borderColor: line.event.color }}>
+                {line.event.all_day || line.event.first_day !== day ? "" : <span className="mr-1 tabular-nums text-ink-900/55">{line.event.start.slice(11, 16)}</span>}
+                {line.text}
+              </p>
+            ) : (
+              <p key={line.key} className="flex items-center gap-1 pl-0.5 text-[11px] leading-[17px] text-ink-900/70">
+                <span className="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-ink-900/35" /><span className="truncate">{line.text}</span>
+              </p>
+            ),
+          )}
+          {lines.length > shown.length ? <p className="pl-0.5 text-[11px] leading-[17px] text-ink-900/55">+{lines.length - shown.length}개 더</p> : null}
+        </div>
+        {/* 폰에서는 칸이 좁아 점으로만 보이고, 내용은 아래 목록에서 본다. */}
+        <div className="hidden h-1.5 items-center gap-0.5 compact:flex">
+          {row ? <span className="h-1.5 w-1.5 rounded-[1px] bg-ink-900/40" /> : null}
+          {events.slice(0, 3).map((event) => (
+            <span key={`${event.source_id}:${event.id}`} className="h-1.5 w-1.5 rounded-full" style={{ background: event.color }} />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
