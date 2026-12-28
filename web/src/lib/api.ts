@@ -111,7 +111,7 @@ export type NoteVersion = {
   version_index: number;
   title: string;
   content: string;
-  reason: "manual" | "before_delete" | "before_ai_edit" | "restore" | "periodic_autosave" | "before_merge" | "before_link_update" | "ai_undo";
+  reason: "manual" | "before_delete" | "before_ai_edit" | "restore" | "periodic_autosave" | "before_merge" | "before_link_update" | "before_import" | "ai_undo";
   created_at: string;
 };
 

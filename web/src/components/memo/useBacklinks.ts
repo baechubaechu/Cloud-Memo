@@ -9,7 +9,7 @@ import { offlineStore } from "@/lib/offlineStore";
 import { parseWikilinks } from "./markdown";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
 import type { BacklinkItem } from "./workbenchTypes";
-import { buildLinkCandidates, resolveLink, type LinkCandidate } from "./wikilinkPaths";
+import { buildLinkCandidates, isSameNoteLink, resolveLink, type LinkCandidate } from "./wikilinkPaths";
 import type { EditorSession } from "./useEditorSession";
 
 type Options = {
@@ -41,7 +41,7 @@ export function useBacklinks(options: Options) {
       for (const link of parseWikilinks(line)) {
         const t = link.title.trim();
         const key = t.toLowerCase();
-        if (!t || resolveLink(t, candidates, activeNoteRef.current?.folder_id ?? null).length === 1 || seen.has(key)) continue;
+        if (!t || isSameNoteLink(t) || resolveLink(t, candidates, activeNoteRef.current?.folder_id ?? null).length === 1 || seen.has(key)) continue;
         seen.add(key);
         broken.push(t);
       }

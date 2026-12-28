@@ -13,7 +13,8 @@
     {"id":"unique","title":"유일한 노트","folder_id":"work"},
     {"id":"special","title":"회의/메모%","folder_id":"reserved"},
     {"id":"collision-a","title":"겹친 경로","folder_id":"work"},
-    {"id":"collision-b","title":"겹친 경로","folder_id":"duplicate"}
+    {"id":"collision-b","title":"겹친 경로","folder_id":"duplicate"},
+    {"id":"sharp","title":"C# 정리","folder_id":null}
   ],
   "cases": [
     {"target":"/업무/프로젝트/회의록","source":null,"ids":["work-note"]},
@@ -25,6 +26,14 @@
     {"target":"유일한 노트","source":"personal","ids":["unique"]},
     {"target":"/없는폴더/회의록","source":null,"ids":[]},
     {"target":"/A%2FB%25/회의%2F메모%25","source":null,"ids":["special"]},
-    {"target":"/업무/겹친 경로","source":null,"ids":["collision-a","collision-b"]}
+    {"target":"/업무/겹친 경로","source":null,"ids":["collision-a","collision-b"]},
+    {"target":"/업무/유일한 노트|별칭","source":null,"ids":["unique"]},
+    {"target":"유일한 노트#소제목|별칭","source":null,"ids":["unique"]},
+    {"target":"유일한 노트#큰 제목#작은 제목","source":null,"ids":["unique"]},
+    {"target":"유일한 노트\\|표 안 별칭","source":null,"ids":["unique"]},
+    {"target":"C# 정리","source":null,"ids":["sharp"]},
+    {"target":"/C# 정리#소제목|별칭","source":null,"ids":["sharp"]},
+    {"target":"#소제목","source":null,"ids":[]},
+    {"target":"없는 노트#소제목|별칭","source":null,"ids":[]}
   ]
 }

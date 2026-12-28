@@ -98,6 +98,7 @@ docker compose up -d --build
 | `scripts/deploy-vps.sh` | VPS 배포 (`deploy/vps/setup.sh` 위임) | `bash ./scripts/deploy-vps.sh` |
 | `scripts/change-password.sh` | 잠금 비밀번호 변경 (docker/local/auto) | `bash ./scripts/change-password.sh --new-password "newpass"` |
 | `scripts/change-password.ps1` | 잠금 비밀번호 변경 (Windows) | `powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1 -NewPassword "newpass"` |
+| `scripts/import-obsidian.ps1` | 옵시디언 볼트 가져오기 ([설명](./docs/OBSIDIAN_IMPORT.md)) | `powershell -ExecutionPolicy Bypass -File .\scripts\import-obsidian.ps1 -Vault "C:\경로\볼트" -DryRun` |
 | `scripts/dev-firewall.ps1` | Windows 개발용 방화벽 인바운드(3000/8000) 등록 | `powershell -ExecutionPolicy Bypass -File .\scripts\dev-firewall.ps1` |
 
 ## 인증 — 단일 비밀번호 잠금

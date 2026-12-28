@@ -8,7 +8,7 @@ const source = fs.readFileSync(path.join(__dirname, "../web/src/components/memo/
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const context = { exports: {} };
 vm.runInNewContext(js, context);
-const { buildLinkCandidates, resolveLink, newLinkTarget, linkCreationLocation, wikilinkDisplayLabel } = context.exports;
+const { buildLinkCandidates, resolveLink, newLinkTarget, linkCreationLocation, linkTargetWithoutSuffix, wikilinkDisplayLabel } = context.exports;
 const candidates = buildLinkCandidates(fixture.notes, fixture.folders);
 for (const check of fixture.cases) {
   assert.deepEqual(Array.from(resolveLink(check.target, candidates, check.source), (n) => n.id), check.ids, check.target);
@@ -26,6 +26,11 @@ assert.equal(wikilinkDisplayLabel("/업무/프로젝트/회의록"), "회의록"
 assert.equal(wikilinkDisplayLabel("/업무/회의%2F메모%25"), "회의/메모%");
 assert.equal(wikilinkDisplayLabel("제목%20그대로"), "제목%20그대로");
 assert.equal(wikilinkDisplayLabel("/잘못된%경로"), "잘못된%경로");
+assert.equal(wikilinkDisplayLabel("/업무/회의록#결정|지난 회의"), "지난 회의");
+assert.equal(wikilinkDisplayLabel("회의록\\|표 안"), "표 안");
+assert.equal(wikilinkDisplayLabel("/업무/회의록#결정"), "회의록#결정");
+assert.equal(linkTargetWithoutSuffix("새 노트#소제목|별칭"), "새 노트");
+assert.equal(linkTargetWithoutSuffix("C# 정리"), "C# 정리");
 const markdownSource = fs.readFileSync(path.join(__dirname, "../web/src/components/memo/markdown.ts"), "utf8");
 const markdownJs = ts.transpileModule(markdownSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const markdownContext = { exports: {}, require: () => context.exports };
@@ -37,6 +42,7 @@ assert.ok(rendered.includes('title="/업무/회의록"'));
 assert.ok(rendered.endsWith('>회의록</a>'));
 assert.ok(renderInlineMarkdown("[[/폴더/%3Cimg%3E]]").endsWith('>&lt;img&gt;</a>'));
 assert.ok(renderInlineMarkdown("[[/폴더/A&B]]").endsWith('>A&amp;B</a>'));
+assert.ok(renderInlineMarkdown("앞 ![[/업무/회의록|표]]").startsWith("앞 <a "));
 // 링크 제목 안의 굵게·코드 문자는 서식으로 바뀌지 않고, 링크 밖 서식은 그대로 적용된다.
 const marked = renderInlineMarkdown("**굵게** [[a **b** `c`]] `코드`");
 assert.ok(marked.includes('data-link="a **b** `c`"'), marked);
