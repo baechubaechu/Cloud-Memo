@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 # 명시적인 기본값 — 운영 환경에서 그대로 쓰면 위험하므로 시작 시 검증한다.
-INSECURE_JWT_SECRET = "dev-secret-change-me"
+INSECURE_JWT_SECRET = "dev-secret-change-me-not-for-production"
 INSECURE_INITIAL_PASSWORD = "1234"
 
 

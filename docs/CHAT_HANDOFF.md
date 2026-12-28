@@ -7,7 +7,7 @@
 
 - **경로:** `C:\Users\user\Desktop\CloudMemo` (2026-12-28 바탕화면으로 이동. 이전: `C:\Users\user\CloudMemo`)
 - **폴더를 옮긴 뒤 한 번:** `api/.venv` 는 옛 경로가 박혀 있으니 `python -m venv --clear api/.venv` 후
-  `api/.venv/Scripts/python.exe -m pip install -r api/requirements.txt httpx`. DB 컨테이너도 옛 폴더의
+  `api/.venv/Scripts/python.exe -m pip install -r api/requirements-dev.txt`. DB 컨테이너도 옛 폴더의
   `data/postgres` 를 보고 있으니 `docker compose up -d --force-recreate memo-postgres`.
 - **동기화 폴더 금지:** `data/`(노트 DB·첨부)와 `.env` 는 Git 에 없다. OneDrive 등의 동기화·바탕화면
   백업을 켜면 노트가 외부 저장소로 올라가므로 켜지 않는다.

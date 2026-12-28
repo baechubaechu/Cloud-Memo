@@ -87,6 +87,11 @@
   「제목 (충돌 사본)」 노트로 남기고 화면에 알린다. 개발 스크립트는 기본으로 이 PC 에서만 접속
   (`MEMO_DEV_LAN=1` 일 때만 LAN 공개), `dev-all.ps1` 에 BOM 추가(Windows PowerShell 5.1 에서 구문 오류).
   `scripts/test_trash_and_conflict.py` 추가.
+- 2026-12-28: **배포 포트·의존성** — VPS compose 에서 DB·API·웹 포트 공개 제거(Caddy 80·443 만), 루트 compose 는
+  `127.0.0.1` 에만 공개, `setup.sh` 가 `POSTGRES_PASSWORD` 도 검사. Caddy 헤더가 녹음을 막던 것 수정
+  (`microphone=(self)`, `media-src`). Next 15.1.8 → 15.5.31, FastAPI 0.169·Starlette 1.11·Pillow 13 등으로 올림.
+  `passlib`·`python-jose` 를 `bcrypt`·`PyJWT` 직접 사용으로 교체(기존 비밀번호 해시·토큰 형식 그대로).
+  `api/requirements-dev.txt`(httpx) 추가. 남은 감사 항목: Pillow 1건(수정판 없음), 프런트 빌드 도구 9건.
 - 2026-10-15: 최근 커밋 리뷰 반영 — 제목 타이핑 중에는 링크 자동 수정을 미루고 확정 때 한 번만
   (`update_links`, 서버가 원래 이름 기억), 제목 중복 409 때 본문은 저장, 링크 제목 안 서식 문자로
   HTML 이 깨지던 문제 수정. 링크 검색은 `[[` 가 있는 노트만 읽음.

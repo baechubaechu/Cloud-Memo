@@ -62,7 +62,7 @@
   깨지고 엉뚱한 노트로 이동 — 위키링크를 자리표시자로 빼 두고 서식 변환 후 넣는다.
 - [ ] 이름 변경 시 링크를 `[[/경로/제목]]` 절대 경로 형식으로 바꾼다. 같은 폴더 안이면 짧은
   형식을 유지할지 결정 필요.
-- [ ] 라이브 테스트(`scripts/test_*.py`)가 `httpx` 를 쓰지만 requirements 에 없음. 비밀번호·
+- [~] *(2026-12-28: `api/requirements-dev.txt` 추가. 주소·비밀번호 고정은 남음)* 라이브 테스트(`scripts/test_*.py`)가 `httpx` 를 쓰지만 requirements 에 없음. 비밀번호·
   주소도 테스트 안에 고정. 개발용 requirements 와 환경 변수로 정리.
 - [ ] 브라우저 확인 목록이 `ROADMAP_NEXT.md` 와 `BROWSER_CHECKLIST.md` 두 곳 — 하나로 합치기.
 - [ ] `Workbench.tsx` 2964줄 — 아래 "구조" 절 계획대로 단계별 분리 진행 중.
@@ -112,7 +112,7 @@
   `POST /notes/{id}/restore` 제거, 첨부 삭제도 행+파일 영구 삭제.
 
 배포 (로컬 dev 에서는 드러나지 않음, 미확인)
-- [ ] `caddy/Caddyfile` 의 `Permissions-Policy: microphone=()` 가 음성 녹음을 차단.
+- [x] *(2026-12-28 수정, 배포 환경에서는 미확인)* `caddy/Caddyfile` 의 `Permissions-Policy: microphone=()` 가 음성 녹음을 차단.
   CSP 에 `media-src` 가 없어 blob 오디오 재생도 `default-src 'self'` 에 걸릴 수 있음.
 - [ ] 프로덕션 안전 검사 구멍 — `.env.example` 의 예시 `JWT_SECRET` 이 35자라
   `assert_production_safe` 를 통과. 예시 값을 금지 목록에 추가.

@@ -23,7 +23,7 @@ SUDO=""
 if [[ "$(id -u)" -ne 0 ]]; then SUDO="sudo"; fi
 
 export DATABASE_URL="postgresql://memo:memo@localhost:5432/memo"
-export JWT_SECRET="dev-local-secret-change-me"
+export JWT_SECRET="dev-local-secret-change-me-not-for-production"
 export UPLOAD_DIR="$REPO_ROOT/data/uploads"
 export EXPORT_DIR="$REPO_ROOT/data/exports"
 export BACKUP_DIR="$REPO_ROOT/data/backups"

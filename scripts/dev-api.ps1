@@ -26,7 +26,7 @@ if ($lan) {
 
 # 로컬 dev 환경변수
 $env:DATABASE_URL                  = "postgresql://memo:memo@localhost:5432/memo"
-$env:JWT_SECRET                    = "dev-local-secret-change-me"
+$env:JWT_SECRET                    = "dev-local-secret-change-me-not-for-production"
 $env:UPLOAD_DIR                    = (Join-Path $repoRoot "data\uploads")
 $env:EXPORT_DIR                    = (Join-Path $repoRoot "data\exports")
 $env:BACKUP_DIR                    = (Join-Path $repoRoot "data\backups")
