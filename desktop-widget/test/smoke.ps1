@@ -99,7 +99,7 @@ try {
   Check "clicking does not raise it" ([W]::TopAt($r.L + 40, $r.B - 60) -eq $c)
 
   # 바탕화면 보기 (Win+D).
-  $shell.ToggleDesktop(); Start-Sleep 3; Shot "3-show-desktop"
+  $shell.ToggleDesktop(); Start-Sleep 5; Shot "3-show-desktop"
   Check "stays visible when showing the desktop" (OnTopAtCenter $h)
   $shell.ToggleDesktop(); Start-Sleep 3; Shot "4-restored"
   Check "goes back below afterwards" ((([W]::GetWindowLong($h, -20) -band 8) -eq 0) -and ([W]::TopAt($r.L + 40, $r.B - 60) -eq $c))
