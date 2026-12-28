@@ -45,6 +45,13 @@ function replaceActive(state: NoteTabsState, next: NoteTab): NoteTabsState {
   return { ...state, tabs: state.tabs.map((tab) => (tab.id === next.id ? next : tab)) };
 }
 
+/** 앱 바깥에서 고른 노트를 보인다: 이미 보고 있는 탭이 있으면 그 탭, 없으면 새 탭 (noteId 가 null 이면 빈 탭). */
+export function revealNote(state: NoteTabsState, noteId: string | null): NoteTabsState {
+  const shown = state.tabs.find((tab) => tabNote(tab) === noteId);
+  if (shown) return { ...state, activeId: shown.id };
+  return noteId && currentNote(state) === null ? visitNote(state, noteId) : openTab(state, noteId);
+}
+
 /** 지금 탭에서 노트를 연다. 앞으로 갈 기록은 브라우저처럼 버린다. */
 export function visitNote(state: NoteTabsState, noteId: string): NoteTabsState {
   const tab = activeTab(state);

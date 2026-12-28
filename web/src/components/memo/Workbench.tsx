@@ -22,6 +22,7 @@ import type {
   TemplateSettings,
 } from "@/lib/api";
 import { ApiError, api } from "@/lib/api";
+import { parseMemoLink } from "@/lib/appLinks";
 import { offlineStore } from "@/lib/offlineStore";
 import { type OverlayDrawingLayerHandle, type OverlayDrawingTool } from "./OverlayDrawingLayer";
 import type {
@@ -109,6 +110,8 @@ export function MemoWorkbench({
   const [notes, setNotes] = useState<NoteListItem[]>([]);
   const [linkNotes, setLinkNotes] = useState<LinkNote[]>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
+  // 폴더와 템플릿 설정을 읽었는지. 그 전에는 어느 노트가 오늘 노트인지 알 수 없다.
+  const [metaReady, setMetaReady] = useState(false);
   const [templateDialog, setTemplateDialog] = useState<boolean | null>(null);
   // 실행 중인 템플릿이 띄운 입력창.
   const [templatePrompt, setTemplatePrompt] = useState<TemplatePromptState | null>(null);
@@ -234,6 +237,7 @@ export function MemoWorkbench({
       setFolders(liveFolders);
       setTags(liveTags);
       setTemplateSettings(templates);
+      setMetaReady(true);
       void offlineStore.setKv("templates", templates);
       void offlineStore.setKv("folders", liveFolders);
       void offlineStore.setKv("tags", liveTags);
@@ -247,6 +251,7 @@ export function MemoWorkbench({
       setFolders((await offlineStore.getKv<Folder[]>("folders")) ?? []);
       setTags((await offlineStore.getKv<Tag[]>("tags")) ?? []);
       setTemplateSettings((await offlineStore.getKv<TemplateSettings>("templates")) ?? { templates: [] });
+      setMetaReady(true);
     }
   }, [handleApiError, setOffline, token]);
 
@@ -779,6 +784,21 @@ export function MemoWorkbench({
     setError,
     handleApiError,
   });
+
+  // 바깥에서 온 주소(/memo?note=, ?today=1). 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
+  // 노트는 설정을 읽은 뒤에 연다. 새로고침할 때 또 열지 않게 주소는 지운다.
+  const openTodayFromLinkRef = useRef(false);
+  useEffect(() => {
+    if (!window.location.search) return;
+    openTodayFromLinkRef.current = parseMemoLink(window.location.search).today;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, []);
+  useEffect(() => {
+    if (!metaReady || !openTodayFromLinkRef.current) return;
+    openTodayFromLinkRef.current = false;
+    void handleOpenTodayNote();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [metaReady]);
 
   const appCommands = buildAppCommands({
     activeNoteId,

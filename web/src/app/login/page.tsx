@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
+import { afterLoginPath } from "@/lib/appLinks";
 import { useAuth } from "@/app/providers";
 import { offlineStore } from "@/lib/offlineStore";
 
@@ -80,7 +81,7 @@ export default function LoginPage() {
       }
     }
     if (newToken) setToken(newToken);
-    router.replace("/memo");
+    router.replace(afterLoginPath(window.location.search));
   };
 
   // 마운트 직후: dev 전용 ServiceWorker/캐시 정리 + 자격증명 프리필.
@@ -113,7 +114,7 @@ export default function LoginPage() {
     if (!mounted) return;
     if (!DEV_AUTOLOGIN) return;
     if (token && !needsUnlock) {
-      router.replace("/memo");
+      router.replace(afterLoginPath(window.location.search));
       return;
     }
     if (autoTriedRef.current) return;
@@ -138,7 +139,7 @@ export default function LoginPage() {
     if (!ready) return;
     if (!mounted) return;
     if (!DEV_AUTOLOGIN && token && !needsUnlock) {
-      router.replace("/memo");
+      router.replace(afterLoginPath(window.location.search));
     }
   }, [mounted, needsUnlock, ready, router, token]);
 

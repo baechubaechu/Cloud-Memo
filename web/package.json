@@ -7,7 +7,7 @@
     "build": "next build",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node ../scripts/test_device_storage.cjs && node ../scripts/test_note_tabs.cjs && node ../scripts/test_template_shortcuts.cjs && node ../scripts/test_template_variables.cjs && node ../scripts/test_wikilink_paths.cjs"
+    "test": "node ../scripts/test_device_storage.cjs && node ../scripts/test_note_tabs.cjs && node ../scripts/test_template_shortcuts.cjs && node ../scripts/test_template_variables.cjs && node ../scripts/test_wikilink_paths.cjs && node ../scripts/test_widget.cjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.1",

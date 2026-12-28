@@ -106,6 +106,22 @@ export type SyncChanges = {
   deleted: string[];
 };
 
+export type CalendarDay = {
+  date: string;
+  note: { id: string; title: string };
+  todos: { line_index: number; text: string; checked: boolean }[];
+};
+
+export type CalendarEvent = {
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  all_day: boolean;
+  location: string | null;
+  color: string | null;
+};
+
 export type NoteVersion = {
   id: string;
   version_index: number;
@@ -397,6 +413,22 @@ async function syncChanges(token: string, since?: number) {
   return fetchJson(`/api/sync/changes${qs}`, {}, token) as Promise<SyncChanges>;
 }
 
+/** 데일리 노트가 있는 날과 그 노트의 할 일. start·end 는 `YYYY-MM-DD` 이고 end 도 포함한다. */
+async function calendarDays(token: string, start: string, end: string) {
+  const { days } = (await fetchJson(`/api/calendar/days?${new URLSearchParams({ start, end })}`, {}, token)) as {
+    days: CalendarDay[];
+  };
+  return days;
+}
+
+/** 구글 캘린더 일정 (읽기만). 읽지 못한 캘린더는 errors 에 이유가 온다. */
+async function calendarEvents(token: string, start: string, end: string, tz: string) {
+  return fetchJson(`/api/calendar/events?${new URLSearchParams({ start, end, tz })}`, {}, token) as Promise<{
+    events: CalendarEvent[];
+    errors: unknown[];
+  }>;
+}
+
 async function storageUsage(token: string) {
   return fetchJson("/api/storage/usage", {}, token) as Promise<StorageUsage>;
 }
@@ -472,6 +504,8 @@ export const api = {
   attachmentThumbnailUrl,
   storageUsage,
   syncChanges,
+  calendarDays,
+  calendarEvents,
   listAgentConnections,
   createAgentConnection,
   revokeAgentConnection,
