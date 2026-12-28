@@ -15,6 +15,7 @@ import {
   IconMoreHorizontal,
   IconSearch,
   IconStar,
+  IconX,
 } from "./Icons";
 import { compareName, formatBytes, formatDateTime } from "./utils";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, dndHasMime } from "./utils";
@@ -426,13 +427,14 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               );
             }}
             onMouseLeave={clearHoverMeta}
-            className={`group flex items-center gap-1 rounded py-1 pr-1 hover:bg-black/5 touch:min-h-11 touch:pr-0 ${
+            /* 위아래 테두리 1px 씩을 더해 폴더 한 줄이 24px 이 된다. 터치 화면은 누르기 쉽게 44px 그대로. */
+            className={`group flex h-[22px] items-center gap-1 rounded pr-1 hover:bg-black/5 touch:h-auto touch:min-h-11 touch:py-1 touch:pr-0 ${
               isDragging ? "opacity-40" : ""
             }`}
             style={{ paddingLeft: 4 }}
           >
             <span
-              className="grid h-6 w-6 shrink-0 place-items-center rounded text-ink-900/45"
+              className="grid h-5 w-6 shrink-0 place-items-center rounded text-ink-900/45"
               aria-hidden="true"
             >
               {expanded ? (
@@ -531,7 +533,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 {creatingFolder && creatingFolder.parentId === f.id ? (
                   <li className="list-none">
                     <div
-                      className="flex items-center gap-1 rounded py-1 pr-1"
+                      className="flex h-6 items-center gap-1 rounded pr-1 touch:h-auto touch:py-1"
                       style={{ paddingLeft: 4 }}
                     >
                       <span className="grid h-5 w-5 shrink-0 place-items-center text-ink-900/45">
@@ -602,8 +604,22 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             placeholder="검색 (#태그 + 텍스트)"
             value={query}
             onChange={(ev) => onQueryChange(ev.target.value)}
-            className="h-9 w-full rounded border touch:h-11 border-ink-900/12 bg-white/70 pl-8 pr-2 text-[14px] outline-none focus:border-sky-500"
+            className="h-9 w-full rounded border touch:h-11 border-ink-900/12 bg-white/70 pl-8 pr-9 text-[14px] outline-none touch:pr-12 focus:border-sky-500"
           />
+          {query ? (
+            <button
+              type="button"
+              title="검색어 지우기"
+              aria-label="검색어 지우기"
+              onClick={() => {
+                onQueryChange("");
+                searchInputRef.current?.focus();
+              }}
+              className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-ink-900/45 hover:bg-black/5 hover:text-ink-900 touch:right-0 touch:h-11 touch:w-11"
+            >
+              <IconX size={14} />
+            </button>
+          ) : null}
           {activeSearchTagToken !== null && tagAutocomplete.length > 0 ? (
             <div className="absolute left-0 right-0 z-20 mt-1 rounded-md border border-ink-900/15 bg-white p-1 shadow-lg">
               {tagAutocomplete.map((tag) => (
@@ -729,7 +745,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             {creatingFolder && creatingFolder.parentId === null ? (
               <li className="list-none">
                 <div
-                  className="flex items-center gap-1 rounded py-1 pr-1"
+                  className="flex h-6 items-center gap-1 rounded pr-1 touch:h-auto touch:py-1"
                   style={{ paddingLeft: 4 }}
                 >
                   <span className="grid h-5 w-5 shrink-0 place-items-center text-ink-900/45">
