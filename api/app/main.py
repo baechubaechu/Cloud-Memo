@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -5,11 +8,23 @@ from app.config import assert_production_safe, settings
 from app.database import MAX_REQUESTS_AT_ONCE
 from app.request_limit import RequestLimit
 from app.routers import agent, attachments, auth, calendar, exports, folders, imports, mcp, notes, oauth, search, shortcuts, storage, sync, tags, templates
+from app.services import daily_auto
 
 # APP_ENV=production 일 때 약한 기본값(JWT_SECRET 등)을 fail-fast 로 잡아낸다.
 assert_production_safe()
 
-app = FastAPI(title="Cloud Memo API", version="0.2.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    task = asyncio.create_task(daily_auto.watch()) if settings.daily_check_seconds > 0 else None
+    yield
+    if task:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(title="Cloud Memo API", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

@@ -5,7 +5,7 @@ import { folderIds, nameKey } from "./dailyNote";
 import type { TemplateSetup } from "./dailySetup";
 
 export const EMPTY_TEMPLATE: TemplateBody = {
-  name: "", title: "", content: "", shortcut: null, target_folder_id: null, auto_folder_ids: [], daily: false, daily_auto: true, daily_carry: false, content_note_id: null,
+  name: "", title: "", content: "", shortcut: null, target_folder_id: null, auto_folder_ids: [], daily: false, daily_auto: true, daily_time: "03:00", daily_carry: false, content_note_id: null,
 };
 const NAME_LIMIT = 128;
 const TEMPLATE_FOLDER = /^(템플릿|templates?)$/i;

@@ -1,6 +1,7 @@
 // 오늘 노트를 누르지 않아도 준비해 둔다: 처음 한 번의 템플릿 설정과, 날마다의 노트 만들기.
-// 템플릿은 브라우저에서만 실행할 수 있어 서버가 혼자 만들지 못한다. 켜져 있는 앱이나 바탕화면 위젯이
-// 대신 만들고, 하루에 하나만 생기게 하는 일은 서버(POST /api/notes/daily)가 맡는다. 화면은 건드리지 않는다.
+// 날마다의 노트는 보통 서버가 만든다 (api/app/services/daily_auto.py). 템플릿의 코드는 브라우저에서만 실행할
+// 수 있어, 그런 템플릿은 켜져 있는 앱이나 바탕화면 위젯이 만든다. 겹쳐도 하루에 하나만 생기게 하는 일은
+// 서버(POST /api/notes/daily)가 맡는다. 화면은 건드리지 않는다.
 
 import { ApiError, api, type Folder, type NoteListItem, type NoteTemplate, type TemplateSettings } from "@/lib/api";
 import { toDayKey } from "./calendarDates";
@@ -91,20 +92,23 @@ function unattendedHost(token: string, template: NoteTemplate, settings: Templat
 
 /**
  * 오늘 노트가 없으면 만들어 둔다. 더 할 일이 없으면 끝난다 — 이미 있음, 꺼 둠, 템플릿이 사람이나
- * 고침을 기다림. 서버에 닿지 못한 오류만 던진다 (나중에 다시 시도할 것).
+ * 고침을 기다림. 아직 만들 시각이 아니면 그 시각을 돌려준다. 서버에 닿지 못한 오류만 던진다.
  */
-export async function createTodayNote(token: string): Promise<void> {
+export async function createTodayNote(token: string): Promise<Date | null> {
   const settings = await api.listTemplates(token);
   const template = dailyTemplate(settings);
   const date = new Date();
   const today = toDayKey(date);
-  if (!template?.daily_auto || (settings.daily_created_on ?? "") >= today) return;
+  if (!template?.daily_auto || (settings.daily_created_on ?? "") >= today) return null;
+  const [hour, minute] = template.daily_time.split(":").map(Number);
+  const due = new Date(date.getFullYear(), date.getMonth(), date.getDate(), hour, minute);
+  if (date < due) return due;
   const [folders, notes] = await Promise.all([listLiveFolders(token), listAllNotes(token)]);
   // 폴더가 지워졌으면 엉뚱한 곳에 만들지 않고, 오늘 노트를 열 때 알린다.
-  if (template.target_folder_id && !folders.some((folder) => folder.id === template.target_folder_id)) return;
+  if (template.target_folder_id && !folders.some((folder) => folder.id === template.target_folder_id)) return null;
   try {
     const title = await dailyNoteTitle(template, folders, date);
-    if (findDailyNote(template, title, folders, notes)) return;
+    if (findDailyNote(template, title, folders, notes)) return null;
     const result = await renderTemplate(
       { ...newNoteInput(await withBody(token, template), folders, date), titleTemplate: null, title },
       unattendedHost(token, template, settings, folders, notes),
@@ -118,7 +122,8 @@ export async function createTodayNote(token: string): Promise<void> {
       folder_id: moved ? (await ensureFolder(token, result.folder!, folders)).id : template.target_folder_id,
     });
   } catch (error) {
-    if (error instanceof NeedsPerson || error instanceof TemplateError) return;
+    if (error instanceof NeedsPerson || error instanceof TemplateError) return null;
     throw error;
   }
+  return null;
 }

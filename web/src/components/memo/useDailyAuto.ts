@@ -22,8 +22,9 @@ export function useDailyAuto({ token, ready, signal }: { token: string; ready: b
       if (busyRef.current || today === checkedDay || Date.now() < retryAt) return;
       busyRef.current = true;
       try {
-        await createTodayNote(token);
-        checkedDay = today;
+        const due = await createTodayNote(token);
+        if (due) retryAt = due.getTime();
+        else checkedDay = today;
       } catch (error) {
         // 서버가 거절한 것은 신호가 바뀌거나 다음 날에, 연결 문제는 잠시 뒤에 다시 한다.
         if (error instanceof ApiError && error.status < 500) checkedDay = today;

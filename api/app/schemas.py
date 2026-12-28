@@ -84,6 +84,16 @@ class DailyNoteCreate(BaseModel):
     carried: Optional[CarriedTodos] = None
 
 
+class DailyCarryRequest(BaseModel):
+    date: date
+    content: str
+
+
+class DailyCarryResult(BaseModel):
+    content: str
+    carried: Optional[CarriedTodos] = None
+
+
 class DailyNoteResult(BaseModel):
     created: bool
     # 새로 만들었거나 이미 있던 노트. 자동으로 만들지 않기로 한 날이면 null.
@@ -106,8 +116,9 @@ class TemplateBody(BaseModel):
     auto_folder_ids: List[uuid.UUID] = Field(default_factory=list, max_length=200)
     # "오늘 노트 열기" 가 쓰는 템플릿. 사용자마다 한 개만 켜진다.
     daily: bool = False
-    # 오늘 노트를 여는 사람이 없어도, 켜져 있는 앱이나 위젯이 그날의 노트를 만들어 둔다.
+    # 오늘 노트를 여는 사람이 없어도 daily_time 에 만들어 둔다. 서버가 만들고, 코드가 든 템플릿은 앱이나 위젯이 만든다.
     daily_auto: bool = True
+    daily_time: str = Field(default="03:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     # 지난 데일리 노트에서 못 끝낸 할 일을 오늘 노트에 이어 넣는다.
     daily_carry: bool = False
     # 있으면 content 대신 이 노트의 그때 내용을 본문으로 쓴다.

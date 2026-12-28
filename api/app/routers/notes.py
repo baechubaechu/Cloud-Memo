@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import uuid as uuid_pkg
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -30,7 +30,8 @@ from app.models import Attachment, Folder, Note, NoteVersion, Tag
 from app.schemas import (
     AttachmentOut,
     BacklinkOut,
-    DailyCarry,
+    DailyCarryRequest,
+    DailyCarryResult,
     DailyNoteCreate,
     DailyNoteResult,
     NoteCreate,
@@ -47,8 +48,9 @@ from app.services.note_ops import create_note_record
 from app.services.note_names import UNTITLED, choose_note_title, free_title, lock_note_names, name_key
 from app.services.sync import add_tombstone, merge_text_checked, remove_tombstone, touch_note
 from app.services.versions import maybe_snapshot_before_update
-from app.services.daily_notes import existing_daily_note, finish_carried
-from app.services.templates import load_settings, save_settings
+from app.services.daily_notes import finish_carried
+from app.services.daily_auto import carry_unfinished, make_daily_note
+from app.services.templates import load_settings
 from app.services.template_variables import render_template
 from app.services.wikilinks import FolderRef, LinkIndex, NoteRef, encode_part, folder_path, rewrite_links
 
@@ -305,19 +307,17 @@ def create_daily_note(body: DailyNoteCreate, db: Db, me: CurrentUser):
     is_today = abs((body.date - datetime.now(timezone.utc).date()).days) <= 1
     if body.auto and not is_today:
         raise HTTPException(status_code=400, detail="자동으로는 오늘 노트만 만들 수 있습니다.")
-    found = existing_daily_note(db, me, body.date, body.title, body.folder_id)
-    if found:
-        return DailyNoteResult(created=False, note_id=found.id)
-    last: Optional[date] = settings.daily_created_on
-    if body.auto and (not template.daily_auto or (last is not None and last >= body.date)):
-        return DailyNoteResult(created=False)
-    title = choose_note_title(db, me.id, body.folder_id, body.title)
-    note = create_note_record(db, me.id, title=title, content=body.content, folder_id=body.folder_id)
-    if is_today and (last is None or last <= body.date):
-        carried = DailyCarry(**body.carried.model_dump(), to_note_id=note.id) if body.carried else None
-        save_settings(me, settings.model_copy(update={"daily_created_on": body.date, "daily_carried": carried}))
-    db.commit()
-    return DailyNoteResult(created=True, note_id=note.id)
+    return make_daily_note(
+        db, me, settings, template, day=body.date, title=body.title, content=body.content, folder_id=body.folder_id,
+        carried=body.carried, auto=body.auto, is_today=is_today,
+    )
+
+
+@router.post("/daily/carry", response_model=DailyCarryResult)
+def carry_daily_todos(body: DailyCarryRequest, db: Db, me: CurrentUser):
+    """지난 데일리 노트의 못 끝낸 할 일을 더한 본문. 아무것도 저장하지 않는다."""
+    content, carried = carry_unfinished(db, me, body.date, body.content)
+    return DailyCarryResult(content=content, carried=carried)
 
 
 @router.get("/{note_id}", response_model=NoteDetail)

@@ -1,5 +1,6 @@
 // 위젯에서 데일리 노트에 할 일을 더하는 계산 (React·DOM 없음). 체크를 바꾸는 것은 ../memo/todoLines.ts.
-// 어떤 줄이 할 일인지는 서버의 api/app/services/daily_notes.py 와 같은 규칙이다.
+// 어떤 줄이 할 일인지는 서버의 api/app/services/daily_notes.py 와 같은 규칙이고,
+// 넣는 자리도 그 파일의 add_todo 와 같아야 한다 (scripts/fixtures/add_todo.json).
 
 import { parseChecklistLine } from "../memo/markdown";
 
@@ -22,14 +23,6 @@ function todoSection(lines: string[]): [number, number] | null {
 
 function plainBullet(line: string): string | null {
   return parseChecklistLine(line) ? null : (line.match(/^[-*]\s+(\S.*)$/)?.[1] ?? null);
-}
-
-/** 본문에 이미 있는 할 일의 글. */
-export function todoTexts(content: string): string[] {
-  const lines = content.split("\n");
-  const [start, end] = todoSection(lines) ?? [0, 0];
-  return lines.flatMap((line, index) =>
-    parseChecklistLine(line)?.text.trim() || (index >= start && index < end && plainBullet(line)?.trim()) || []);
 }
 
 /**

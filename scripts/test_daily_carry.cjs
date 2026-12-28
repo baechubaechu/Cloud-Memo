@@ -1,4 +1,4 @@
-// 못 끝낸 할 일을 오늘 노트에 이어 넣는 계산 (dailyCarry.ts).
+// 할 일을 넣는 자리(widgetTodos.ts)가 서버(daily_notes.py add_todo)와 같은지, 이어 넣은 뒤의 커서(dailyCarry.ts).
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -14,23 +14,18 @@ function load(file) {
   new Function("exports", "module", "require", code)(module.exports, module, localRequire);
   return module.exports;
 }
-const { addCarried } = load("components/memo/dailyCarry");
+const { addTodo } = load("components/widget/widgetTodos");
+const { moveCursor } = load("components/memo/dailyCarry");
 
-// 글머리표로 적은 Todos: 빈 칸을 채우고, 양식에 있는 할 일은 한 번만.
-const form = "# Intro\nToday's Works\n\n# Todos\n- check [[03 Plans]]\n- 블로그 여행기\n-\n\n# Memo & Diary\nAnything, Any Idea";
-let result = addCarried({ content: form, cursor: null }, ["블로그  여행기", "치과 예약", "Check [[03 Plans]]", "장보기", "치과 예약"]);
-assert.equal(result.content, form.replace("여행기\n-\n", "여행기\n- 치과 예약\n- 장보기\n"));
-assert.deepEqual(result.added, ["치과 예약", "장보기"]);
+// 같은 파일을 test_daily_server.py 가 서버 쪽에서 확인한다.
+for (const { content, text, expected } of JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/add_todo.json"), "utf8"))) {
+  assert.equal(addTodo(content, text), expected);
+}
 
-// 가져올 것이 없으면 그대로.
-assert.deepEqual(addCarried({ content: form, cursor: 3 }, ["블로그 여행기"]), { content: form, cursor: 3, added: [] });
-
-// 다른 제목 아래의 글머리표는 할 일이 아니므로 겹친 것으로 보지 않는다.
-assert.deepEqual(addCarried({ content: "# Todos\n- a\n\n# 메모\n- b", cursor: null }, ["b"]).added, ["b"]);
-
-// 커서는 있던 글을 따라간다.
-const written = "# Todos\n- a\n\n# 메모\n여기";
-result = addCarried({ content: written, cursor: written.length }, ["b"]);
-assert.equal(result.content.slice(0, result.cursor), "# Todos\n- a\n- b\n\n# 메모\n여기");
-assert.equal(addCarried({ content: written, cursor: 4 }, ["b"]).cursor, 4);
-console.log("PASS: carried todos");
+const before = "# Todos\n- a\n\n# 메모\n여기";
+const after = "# Todos\n- a\n- b\n\n# 메모\n여기";
+assert.equal(moveCursor(before, after, before.length), after.length);
+assert.equal(moveCursor(before, after, 4), 4);
+assert.equal(moveCursor(before, after, null), null);
+assert.equal(moveCursor(before, before, 9), 9);
+console.log("PASS: same todo placement as the server, cursor");

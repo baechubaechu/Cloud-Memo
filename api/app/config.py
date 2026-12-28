@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     # 밖에서 보이는 주소 (예: https://memo.example.com). 비우면 요청의 Host 와 X-Forwarded-Proto 로 정한다.
     public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
 
+    # 오늘 노트를 만드는 시각의 시간대와, 서버가 만들 때가 됐는지 확인하는 간격(초). 0 이면 서버는 만들지 않는다.
+    daily_timezone: str = Field(default="Asia/Seoul", alias="DAILY_TIMEZONE")
+    daily_check_seconds: int = Field(default=30, alias="DAILY_CHECK_SECONDS")
+
     # 시험 전용: 구글 대신 쓸 가짜 서버 주소. 운영에서는 비워 둔다.
     google_test_base: str = Field(default="", alias="GOOGLE_TEST_BASE")
 

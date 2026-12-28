@@ -34,8 +34,10 @@ export type NoteTemplate = {
   auto_folder_ids: string[];
   /** "오늘 노트 열기" 가 쓰는 템플릿. 한 개만 켜진다. */
   daily: boolean;
-  /** 켜져 있는 앱이나 위젯이 날마다 오늘 노트를 만들어 둔다. */
+  /** 날마다 daily_time 에 오늘 노트를 만들어 둔다. 서버가 만들고, 코드가 든 템플릿은 켜져 있는 앱이나 위젯이 만든다. */
   daily_auto: boolean;
+  /** HH:MM */
+  daily_time: string;
   /** 지난 데일리 노트에서 못 끝낸 할 일을 오늘 노트에 이어 넣는다. */
   daily_carry: boolean;
   /** 있으면 content 대신 이 노트의 지금 내용을 본문으로 쓴다 (templateSource.ts). */
@@ -392,6 +394,15 @@ async function searchNotes(token: string, q: string, opts: { trash?: boolean; ar
   return fetchJson(`/api/search?${sp}`, {}, token) as Promise<NoteListItem[]>;
 }
 
+/** 지난 데일리 노트의 못 끝낸 할 일을 더한 본문. 저장하지 않는다. */
+async function carryDailyTodos(token: string, payload: { date: string; content: string }) {
+  return fetchJson(
+    "/api/notes/daily/carry",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) },
+    token,
+  ) as Promise<{ content: string; carried: CarriedTodos | null }>;
+}
+
 /** 그날의 노트를 하나만 만든다. 이미 있으면 created 가 false 이고 그 노트의 id 가 온다. */
 async function createDailyNote(
   token: string,
@@ -654,6 +665,7 @@ export const api = {
   searchNotes,
   createNote,
   createDailyNote,
+  carryDailyTodos,
   getNote,
   patchNote,
   deleteNote,

@@ -216,7 +216,10 @@ export function TemplateManager({ token, setup, settings, folders, notes, onSett
               </label>
               {draft.daily ? <label className="ml-6 flex items-start gap-2 text-sm">
                 <input type="checkbox" disabled={busy} checked={draft.daily_auto} onChange={(event) => setDraft({ ...draft, daily_auto: event.target.checked })} className="mt-1 accent-emerald-700" />
-                <span>매일 자동으로 만들기<span className="block text-xs leading-5 text-ink-900/65">날이 바뀔 때 앱이나 바탕화면 위젯이 켜져 있으면 바로, 아니면 그날 처음 켤 때 만듭니다. 입력창이나 클립보드를 쓰는 템플릿은 “오늘 노트 열기”를 누를 때 만듭니다.</span></span>
+                <span>매일 자동으로 만들기<span className="block text-xs leading-5 text-ink-900/65">앱이 꺼져 있어도 정한 시각에 만듭니다. 그 전에는 “오늘 노트 열기”를 누르면 바로 만듭니다. 코드(<code>{"<% %>"}</code>)가 든 템플릿은 그 시각 뒤에 앱이나 바탕화면 위젯이 켜져 있을 때 만들고, 입력창이나 클립보드를 쓰면 “오늘 노트 열기”를 누를 때만 만듭니다.</span></span>
+              </label> : null}
+              {draft.daily && draft.daily_auto ? <label className="ml-12 flex items-center gap-2 text-sm">만드는 시각
+                <input type="time" required disabled={busy} value={draft.daily_time} onChange={(event) => setDraft({ ...draft, daily_time: event.target.value })} className="rounded border border-ink-900/20 bg-white px-2 py-1.5 text-sm outline-none focus:border-emerald-600" />
               </label> : null}
               {draft.daily ? <label className="ml-6 flex items-start gap-2 text-sm">
                 <input type="checkbox" disabled={busy} checked={draft.daily_carry} onChange={(event) => setDraft({ ...draft, daily_carry: event.target.checked })} className="mt-1 accent-emerald-700" />

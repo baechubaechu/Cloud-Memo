@@ -136,6 +136,79 @@ def _todo_key(text: str) -> str:
     return " ".join(text.split()).lower()
 
 
+_EMPTY_ITEM = re.compile(r"^(\s*[-*](?:\s+\[ \])?)\s*$")
+_ANY_BOX = re.compile(r"^\s*[-*]\s+\[[ xX]\](?:\s|$)")
+
+
+def _todo_section(lines: list[str]) -> tuple[int, int] | None:
+    """첫 "Todos"·"할 일" 제목 아래의 줄 범위 [제목 다음 줄, 끝)."""
+    start = level = 0
+    for index, line in enumerate(lines):
+        heading = _HEADING.match(line)
+        if not heading:
+            continue
+        if level and len(heading[1]) <= level:
+            return start, index
+        if not level and _TODO_HEADING.fullmatch(heading[2]):
+            start, level = index + 1, len(heading[1])
+    return (start, len(lines)) if level else None
+
+
+def add_todo(content: str, raw_text: str) -> str:
+    """할 일을 하나 더한다. 넣는 자리는 위젯의 web widgetTodos.ts addTodo 와 같다 (scripts/fixtures/add_todo.json)."""
+    text = " ".join(raw_text.split())
+    if not text:
+        return content
+    lines = content.split("\n")
+    section = _todo_section(lines)
+    if section is None:
+        start = next((i for i, line in enumerate(lines) if _ANY_BOX.match(line)), None)
+        if start is None:
+            body = content.rstrip()
+            return f"{body}{chr(10) * 2 if body else ''}- [ ] {text}\n"
+        end = next((i for i in range(start, len(lines)) if not _ANY_BOX.match(lines[i])), len(lines))
+    else:
+        start, end = section
+
+    def is_item(line: str) -> bool:
+        box = _CHECKLIST.match(line)
+        bullet = None if box else _BULLET.match(line)
+        return bool(((box[2] if box else bullet[1] if bullet else "") or "").strip())
+
+    items = []
+    for index in range(start, end):
+        empty = _EMPTY_ITEM.match(lines[index])
+        if empty:
+            lines[index] = f"{empty[1]} {text}"
+            return "\n".join(lines)
+        if is_item(lines[index]):
+            items.append(index)
+    if not items:
+        lines.insert(start, f"- [ ] {text}")
+        return "\n".join(lines)
+    # 쓰던 모양을 따른다: 일반 글머리표로 적어 온 목록에는 일반 글머리표로.
+    first = lines[items[0]]
+    marker = re.match(r"\s*[-*]", first)[0]
+    last = items[-1]
+    while last + 1 < end and re.match(r"\s+\S", lines[last + 1]):
+        last += 1
+    lines.insert(last + 1, f"{marker} [ ] {text}" if _CHECKLIST.match(first) else f"{marker} {text}")
+    return "\n".join(lines)
+
+
+def add_carried(content: str, texts: list[str]) -> tuple[str, list[str]]:
+    """본문에 없는 할 일만 더한다. 새 본문과 실제로 더한 것."""
+    seen = {_todo_key(item["text"]) for item in checklist(content)}
+    added = []
+    for text in texts:
+        if _todo_key(text) in seen:
+            continue
+        seen.add(_todo_key(text))
+        added.append(text)
+        content = add_todo(content, text)
+    return content, added
+
+
 def finish_carried(db: Session, user: User, source: Note) -> None:
     """지난 노트에서 끝낸 할 일을, 그 할 일을 이어받은 오늘 노트에서도 체크한다.
 
