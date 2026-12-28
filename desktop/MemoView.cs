@@ -43,6 +43,9 @@ internal sealed class MemoView : Panel
     /// <summary>화면이 새 창으로 열려고 한 메모 앱 주소 (경로와 뒷부분).</summary>
     public event Action<string>? LinkOpened;
 
+    /// <summary>위젯을 오른쪽 단추로 눌렀다.</summary>
+    public event Action? MenuRequested;
+
     public async Task Start(Task<CoreWebView2Environment> environment)
     {
         try
@@ -68,7 +71,11 @@ internal sealed class MemoView : Panel
         if (_isWidget)
         {
             core.Settings.IsNonClientRegionSupportEnabled = true; // 화면의 날짜 줄을 끌어 창을 옮긴다
-            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.ContextMenuRequested += (_, args) =>
+            {
+                args.Handled = true;
+                BeginInvoke(new Action(() => MenuRequested?.Invoke()));
+            };
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
         }

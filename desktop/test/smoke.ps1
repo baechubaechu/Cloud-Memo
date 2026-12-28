@@ -25,6 +25,20 @@ public static class W {
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint key, out byte alpha, out uint flags);
+  public static int Alpha(IntPtr h) { uint k, f; byte a; return GetLayeredWindowAttributes(h, out k, out a, out f) ? a : 255; }
+  delegate bool Each(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Each e, IntPtr p);
+  /// 화면에 보이는 끄는 막대. 메뉴가 닫혀 있으면 0.
+  public static IntPtr Slider() {
+    var found = IntPtr.Zero;
+    EnumWindows((top, _) => { if (IsWindowVisible(top)) EnumChildWindows(top, (h, __) => {
+      var c = new StringBuilder(128); GetClassName(h, c, 128); var n = c.ToString();
+      if (n.IndexOf("trackbar", StringComparison.OrdinalIgnoreCase) >= 0 && IsWindowVisible(h)) found = h; return true; }, IntPtr.Zero);
+      return true; }, IntPtr.Zero);
+    return found;
+  }
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
   /// 시험이 띄운 콘솔이 화면을 가리지 않게 숨긴다.
@@ -131,6 +145,24 @@ try {
   Check "goes back below afterwards" ((([W]::GetWindowLong($h, -20) -band 8) -eq 0) -and ([W]::TopAt($r.L + 40, $r.B - 60) -eq $c))
   Stop-Process $cover -Force; $cover = $null; Start-Sleep 1
 
+  # 위젯을 오른쪽 단추로 눌러 투명도를 바꾼다. 막대의 오른쪽 빈 곳을 누르면 한 칸(10%)씩 간다.
+  function Pixel { $image = New-Object Drawing.Bitmap 1, 1; [Drawing.Graphics]::FromImage($image).CopyFromScreen(($r.R - 40), ($r.B - 40), 0, 0, $image.Size); $image.GetPixel(0, 0).ToArgb() }
+  function OpenMenu { [void][W]::SetCursorPos($r.R - 60, $r.B - 60); Start-Sleep -Milliseconds 200; [W]::mouse_event(8,0,0,0,0); Start-Sleep -Milliseconds 100; [W]::mouse_event(16,0,0,0,0); WaitUntil { [W]::Slider() -ne [IntPtr]::Zero } 10 }
+  $r = Rect $h; [void][W]::SetCursorPos(5, 5); Start-Sleep 1; $solid = Pixel
+  Check "is opaque at first" ([W]::Alpha($h) -eq 255)
+  Check "right click opens the menu" (OpenMenu)
+  $s = Rect ([W]::Slider())
+  foreach ($i in 1..4) { Click ($s.R - 14) (($s.T + $s.B) / 2); Start-Sleep -Milliseconds 700 }
+  Start-Sleep 1; Shot "4b-transparency"
+  $alpha = [W]::Alpha($h); Write-Host "      alpha $alpha"
+  Check "slider makes the widget transparent" ($alpha -lt 200)
+  Click ($r.L + 20) ($r.B - 20)
+  Check "clicking the widget closes the menu" (WaitUntil { [W]::Slider() -eq [IntPtr]::Zero } 5)
+  [void][W]::SetCursorPos(5, 5); Start-Sleep 1; Shot "4c-transparent"
+  Check "desktop shows through" ((Pixel) -ne $solid)
+  Check "transparency is remembered" ((Get-Content (Join-Path $data "settings.txt")) -match "^transparency=[1-9]")
+  Check "still stays on the desktop" (OnTopAtCenter $h)
+
   # 화면의 제목 줄을 끌어 옮긴다.
   $r = Rect $h; $x = $r.L + 150; $y = $r.T + 30
   [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [W]::mouse_event(2,0,0,0,0)
@@ -168,6 +200,7 @@ try {
   Check "starts again" (WaitUntil { Seen "/ready-widget" } 60)
   $again = Rect (Widget)
   Check "widget remembers its place" ($again.L -eq $moved.L -and $again.T -eq $moved.T)
+  Check "transparency survives a restart" ([W]::Alpha((Widget)) -eq $alpha)
   Check "starts quietly with Windows" (-not [W]::IsWindowVisible((Memo)))
   $second = Start-Process $program -PassThru; Check "memo window opens later" (WaitUntil { Seen "/ready-memo" } 30); [void]$second.WaitForExit(10000)
   $r = Rect (Memo)

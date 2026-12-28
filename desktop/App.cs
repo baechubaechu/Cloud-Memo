@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -76,6 +77,7 @@ internal sealed class App : ApplicationContext
     {
         _widget = new WidgetForm(_settings, _environment);
         _widget.LinkOpened += ShowMain;
+        _widget.MenuRequested += ShowMenuAtCursor;
         _widget.Show();
     }
 
@@ -117,6 +119,9 @@ internal sealed class App : ApplicationContext
             _widget?.SetAlwaysOnTop(onTop.Checked);
         };
         var place = new ToolStripMenuItem("위젯을 처음 자리로 옮기기", null, (_, _) => _widget?.ResetPlace());
+        var transparency = new TransparencyItem();
+        // 끄는 동안 바로 보여 주고, 메뉴를 닫을 때 기억한다.
+        transparency.Changed += value => _widget?.SetTransparency(value);
         var startup = new ToolStripMenuItem("Windows 시작할 때 켜기") { CheckOnClick = true };
         startup.Click += (_, _) => Settings.StartWithWindows = startup.Checked;
         var open = new ToolStripMenuItem("Cloud Memo 열기", null, (_, _) => ShowMain("/memo"));
@@ -129,6 +134,7 @@ internal sealed class App : ApplicationContext
         menu.Items.Add(widget);
         menu.Items.Add(onTop);
         menu.Items.Add(place);
+        menu.Items.Add(transparency);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(startup);
         menu.Items.Add("새로고침", null, async (_, _) =>
@@ -145,9 +151,12 @@ internal sealed class App : ApplicationContext
         {
             widget.Checked = _settings.ShowWidget;
             onTop.Checked = _settings.AlwaysOnTop;
-            onTop.Enabled = place.Enabled = _settings.ShowWidget;
+            onTop.Enabled = place.Enabled = transparency.Enabled = _settings.ShowWidget;
+            transparency.Value = _settings.Transparency;
             startup.Checked = Settings.StartWithWindows;
         };
+
+        menu.Closed += (_, _) => _settings.Transparency = transparency.Value;
 
         _tray.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         _tray.Text = "Cloud Memo";
@@ -158,6 +167,13 @@ internal sealed class App : ApplicationContext
         };
         _tray.Visible = true;
     }
+
+    /// <summary>
+    /// 위젯에서 부른 메뉴도 알림 영역 아이콘의 것과 같은 길로 띄운다. ContextMenuStrip.Show 로 띄우면
+    /// 다른 프로세스가 그리는 WebView2 를 눌렀을 때 닫히지 않는다.
+    /// </summary>
+    private void ShowMenuAtCursor() => typeof(NotifyIcon)
+        .GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(_tray, null);
 
     private void ChangeAddress()
     {

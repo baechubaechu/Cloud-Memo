@@ -33,11 +33,15 @@ internal sealed class WidgetForm : Form
         Font = SystemFonts.MessageBoxFont;
         _view = new MemoView(settings, "/widget", isWidget: true);
         _view.LinkOpened += link => LinkOpened?.Invoke(link);
+        _view.MenuRequested += () => MenuRequested?.Invoke();
         Controls.Add(_view);
+        SetTransparency(settings.Transparency);
         ResizeEnd += (_, _) => _settings.SetBounds("widget", Bounds);
     }
 
     public event Action<string>? LinkOpened;
+
+    public event Action? MenuRequested;
 
     private int Scaled(int value) => value * DeviceDpi / 96;
 
@@ -69,6 +73,9 @@ internal sealed class WidgetForm : Form
     {
         if (_layer is not null) _layer.AlwaysOnTop = value;
     }
+
+    /// <summary>글자까지 창 전체가 함께 비친다.</summary>
+    public void SetTransparency(int percent) => Opacity = 1 - percent / 100.0;
 
     public void ResetPlace()
     {

@@ -49,6 +49,16 @@ internal sealed class Settings
         set => Set("alwaysOnTop", value ? "1" : "0");
     }
 
+    /// <summary>위젯이 비치는 정도(%). 0 이면 비치지 않는다. 아주 사라져 못 찾는 일이 없게 위를 막는다.</summary>
+    public int Transparency
+    {
+        get => _values.TryGetValue("transparency", out var raw) && int.TryParse(raw, out var value)
+            ? Math.Max(0, Math.Min(MaxTransparency, value)) : 0;
+        set => Set("transparency", value.ToString());
+    }
+
+    public const int MaxTransparency = 80;
+
     public bool ShowWidget
     {
         get => !_values.TryGetValue("widget", out var raw) || raw == "1";
