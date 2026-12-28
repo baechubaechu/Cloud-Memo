@@ -521,6 +521,14 @@ async function createAgentConnection(token: string, body: { name: string; folder
   ) as Promise<AgentConnection & { token: string }>;
 }
 
+async function updateAgentConnection(token: string, id: string, body: { name?: string; folder_ids?: string[] }) {
+  return fetchJson(
+    `/api/agent-tokens/${id}`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    token,
+  ) as Promise<AgentConnection>;
+}
+
 async function revokeAgentConnection(token: string, id: string) {
   return fetchJson(`/api/agent-tokens/${id}`, { method: "DELETE" }, token) as Promise<AgentConnection>;
 }
@@ -657,6 +665,7 @@ export const api = {
   syncChanges,
   listAgentConnections,
   createAgentConnection,
+  updateAgentConnection,
   revokeAgentConnection,
   listAgentWrites,
   undoAgentWrite,

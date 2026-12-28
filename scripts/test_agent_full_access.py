@@ -148,6 +148,18 @@ def main() -> None:
             edit_write = next(w for w in writes if w["kind"] == "edit")
             assert user.post(f"/api/agent-writes/{edit_write['id']}/undo").status_code == 400
 
+            # ---- the user widens the connection's folders: applies at once, same token ----
+            assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).status_code == 404
+            widened = user.patch(f"/api/agent-tokens/{connections[0]}", json={"folder_ids": [root, other]})
+            assert widened.status_code == 200 and widened.json()["folder_ids"] == [root, other], widened.text
+            assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).json()["content"] == "do not touch"
+            assert user.patch(f"/api/agent-tokens/{connections[0]}", json={"folder_ids": []}).status_code == 422
+            assert user.patch(f"/api/agent-tokens/{connections[0]}", json={"folder_ids": [str(uuid.uuid4())]}).status_code == 404
+            assert ai.patch(f"/api/agent-tokens/{connections[0]}", json={"folder_ids": [other]}).status_code == 401
+            narrowed = user.patch(f"/api/agent-tokens/{connections[0]}", json={"folder_ids": [root]})
+            assert narrowed.status_code == 200, narrowed.text
+            assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).status_code == 404
+
             # ---- the same through MCP ----
             def tool(name: str, arguments: dict) -> dict:
                 r = ai.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}})

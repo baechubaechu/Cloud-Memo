@@ -1,7 +1,7 @@
 "use client";
 
 // 「AI 연결」 창: AI 마다 연결(토큰)을 만들고 끊는다, AI 가 쓴 기록을 보고 묶음 단위로 취소한다.
-// AI 는 여기서 허용한 폴더 안에서 노트 찾기·새 노트 만들기·끝에 이어 쓰기만 할 수 있다.
+// AI 는 여기서 허용한 폴더(하위 폴더 포함) 안에서는 사용자와 같은 일을 한다. 밖은 보이지 않는다.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type AgentConnection, type AgentWrite, type Folder } from "@/lib/api";
@@ -53,6 +53,8 @@ export function AgentManager({
   const [folderIds, setFolderIds] = useState<Set<string>>(new Set());
   // 방금 만든 연결의 토큰. 서버에는 해시만 남으므로 이 창을 닫으면 다시 볼 수 없다.
   const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null);
+  // 허용 폴더를 바꾸는 중인 연결과, 고르는 중인 폴더들.
+  const [editing, setEditing] = useState<{ id: string; folderIds: Set<string> } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmationRef = useRef(confirmationOpen);
   confirmationRef.current = confirmationOpen;
@@ -109,6 +111,23 @@ export function AgentManager({
       setFresh({ name: created.name, token: created.token });
       setName("");
       setFolderIds(new Set());
+      await reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveFolders() {
+    if (!editing) return;
+    setBusy(true);
+    setError(null);
+    setNotice("");
+    try {
+      await api.updateAgentConnection(token, editing.id, { folder_ids: Array.from(editing.folderIds) });
+      setEditing(null);
+      setNotice("허용 폴더를 바꿨습니다. AI 앱에서 다시 연결할 필요는 없습니다.");
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -213,9 +232,9 @@ export function AgentManager({
           {tab === "connections" ? (
             <div className="space-y-5">
               <p className="text-[13px] leading-6 text-ink-900/65">
-                AI 는 허용한 폴더 안에서 노트를 찾고, 새 노트를 만들고, 노트 끝에 이어 쓸 수만 있습니다. 기존 글을
-                고치거나 지우거나 옮길 수 없습니다. AI 마다 연결을 따로 만들면 누가 썼는지 구분되고 하나만 끊을 수
-                있습니다.
+                AI 는 허용한 폴더와 그 하위 폴더 안에서는 직접 쓰는 것과 같은 일을 할 수 있습니다: 읽기, 새 노트, 이어
+                쓰기, 고치기, 이름 변경, 옮기기, 휴지통으로 보내기, 폴더 관리. 그 밖의 폴더는 보이지 않고, 완전 삭제는
+                못 합니다. AI 마다 연결을 따로 만들면 누가 썼는지 구분되고 하나만 끊을 수 있습니다.
               </p>
 
               {fresh ? (
@@ -269,16 +288,76 @@ export function AgentManager({
                           </p>
                         </div>
                         {connection.revoked_at ? null : (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => void revoke(connection)}
-                            className="shrink-0 rounded border border-red-200 px-2 py-1 text-[12px] text-red-700 hover:bg-red-50 disabled:opacity-40"
-                          >
-                            끊기
-                          </button>
+                          <div className="flex shrink-0 gap-1">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                setEditing(
+                                  editing?.id === connection.id
+                                    ? null
+                                    : { id: connection.id, folderIds: new Set(connection.folder_ids) },
+                                )
+                              }
+                              className="rounded border border-ink-900/20 px-2 py-1 text-[12px] hover:bg-black/5 disabled:opacity-40"
+                            >
+                              폴더 바꾸기
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void revoke(connection)}
+                              className="rounded border border-red-200 px-2 py-1 text-[12px] text-red-700 hover:bg-red-50 disabled:opacity-40"
+                            >
+                              끊기
+                            </button>
+                          </div>
                         )}
                       </div>
+                      {editing?.id === connection.id ? (
+                        <div className="mt-3 space-y-2 border-t border-ink-900/10 pt-3">
+                          <p className="text-xs font-medium">쓸 수 있는 폴더 (하위 폴더 포함)</p>
+                          <div className="max-h-48 space-y-1 overflow-auto rounded border border-ink-900/15 p-2">
+                            {folderRows.map((folder) => (
+                              <label key={folder.id} className="flex items-center gap-2 text-[13px]">
+                                <input
+                                  type="checkbox"
+                                  disabled={busy}
+                                  checked={editing.folderIds.has(folder.id)}
+                                  onChange={(event) => {
+                                    const next = new Set(editing.folderIds);
+                                    if (event.target.checked) next.add(folder.id);
+                                    else next.delete(folder.id);
+                                    setEditing({ id: editing.id, folderIds: next });
+                                  }}
+                                />
+                                <span className="min-w-0 break-words">{folder.path}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <p className="text-[12px] text-ink-900/55">
+                            저장하면 바로 적용됩니다. AI 는 고른 폴더 안의 기존 노트도 읽고 고칠 수 있게 됩니다.
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              disabled={busy || editing.folderIds.size === 0}
+                              onClick={() => void saveFolders()}
+                              className="rounded bg-ink-900 px-3 py-1.5 text-[12px] font-semibold text-white disabled:opacity-40"
+                            >
+                              저장
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setEditing(null)}
+                              className="rounded border border-ink-900/20 px-3 py-1.5 text-[12px] hover:bg-black/5"
+                            >
+                              그만두기
+                            </button>
+                          </div>
+                        </div>
+                      ) : null}
                     </article>
                   ))
                 )}

@@ -14,7 +14,7 @@ AI 쪽 — `Authorization: Bearer <AI 토큰>`:
   바꾸는 요청은 모두 Idempotency-Key 가 필수다. 허용 폴더 밖과 완전 삭제는 주소 자체가 없다.
 
 사용자 쪽 — 앱 로그인 토큰:
-    GET/POST /api/agent-tokens, DELETE /api/agent-tokens/{id}
+    GET/POST /api/agent-tokens, PATCH/DELETE /api/agent-tokens/{id}
     GET /api/agent-writes, POST /api/agent-writes/{id}/undo
     GET /api/agent-log
 """
@@ -299,6 +299,36 @@ def create_token(body: AgentTokenCreate, db: Db, me: CurrentUser):
     db.commit()
     db.refresh(token)
     return {**_token_out(token), "token": secret}
+
+
+class AgentTokenUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=128)
+    folder_ids: Optional[list[uuid.UUID]] = Field(default=None, min_length=1, max_length=50)
+
+
+@router.patch("/agent-tokens/{token_id}")
+def update_token(token_id: str, body: AgentTokenUpdate, db: Db, me: CurrentUser):
+    """연결의 이름이나 허용 폴더를 바꾼다. 토큰과 OAuth 연결은 그대로라 AI 앱에서 다시 연결할 필요가 없고,
+    다음 요청부터 새 폴더 범위가 적용된다."""
+    token = db.get(AgentToken, _uid(token_id))
+    if token is None or token.user_id != me.id:
+        raise HTTPException(status_code=404, detail="Not found")
+    if token.revoked_at is not None:
+        raise HTTPException(status_code=409, detail="끊은 연결은 바꿀 수 없습니다. 새 연결을 만들어 주세요.")
+    if body.name is not None:
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="연결 이름을 입력해 주세요.")
+        token.name = name
+    if body.folder_ids is not None:
+        for folder_id in body.folder_ids:
+            folder = db.get(Folder, folder_id)
+            if folder is None or folder.user_id != me.id or folder.deleted_at is not None:
+                raise HTTPException(status_code=404, detail="허용할 폴더를 찾을 수 없습니다.")
+        token.allowed_folder_ids = [str(f) for f in dict.fromkeys(body.folder_ids)]
+    db.commit()
+    db.refresh(token)
+    return _token_out(token)
 
 
 @router.delete("/agent-tokens/{token_id}")
