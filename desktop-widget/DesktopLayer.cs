@@ -11,7 +11,10 @@ namespace CloudMemoWidget;
 /// </summary>
 internal sealed class DesktopLayer : IDisposable
 {
-    private const uint KeepPlace = Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE;
+    // NOOWNERZORDER: 작업 표시줄에 안 나오는 폼에는 숨은 주인 창이 있다. 그 창의 순서까지 바꾸려 하면
+    // 바탕화면이 올라와 있는 동안 '항상 위'가 통째로 무시된다 (Windows 11 24H2 에서 확인).
+    private const uint KeepPlace =
+        Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER;
 
     private readonly Form _widget;
     private readonly MarkerWindow _marker = new();
@@ -20,7 +23,7 @@ internal sealed class DesktopLayer : IDisposable
     private readonly Native.WinEventProc _onForeground;
     private readonly IntPtr _hook;
     private bool _alwaysOnTop;
-    private bool _raised; private int _n;
+    private bool _raised;
 
     public DesktopLayer(Form widget, bool alwaysOnTop)
     {
@@ -56,22 +59,6 @@ internal sealed class DesktopLayer : IDisposable
         var raised = IsDesktopRaised();
         // 바탕화면을 올리는 도중에 Windows 가 '항상 위'를 다시 풀기도 해서, 풀렸으면 또 올린다.
         var topmost = (Native.GetWindowLong(_widget.Handle, Native.GWL_EXSTYLE) & Native.WS_EX_TOPMOST) != 0;
-        System.IO.File.AppendAllText(System.IO.Path.GetTempPath() + "widget-trace.log", $"{DateTime.Now:HH:mm:ss.fff} raised={raised} was={_raised} topmost={topmost}\n"); // TRACE
-        if (raised) {
-            _raised = true; _n++;
-            void T(string n, IntPtr h, IntPtr after, uint f) {
-                var ok = Native.SetWindowPos(h, after, 0, 0, 0, 0, f); var err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
-                var up = false; Native.EnumWindows((w, _) => { if (w == _widget.Handle) { up = true; return false; } var c = new StringBuilder(32); Native.GetClassName(w, c, 32); return c.ToString() != "Progman"; }, IntPtr.Zero);
-                System.IO.File.AppendAllText(System.IO.Path.GetTempPath() + "widget-trace.log", $"raised exp {_n} {n} ok={ok} err={err} ex={Native.GetWindowLong(_widget.Handle, -20):x} up={up} owner={Native.GetWindow(_widget.Handle, 4)}\n");
-            }
-            if (_n == 1) T("A-topmost", _widget.Handle, Native.HWND_TOPMOST, KeepPlace);
-            if (_n == 2) T("B-top", _widget.Handle, IntPtr.Zero, KeepPlace);
-            if (_n == 3) { T("C-marker", _marker.Handle, Native.HWND_TOPMOST, KeepPlace); T("C-noown", _widget.Handle, Native.HWND_TOPMOST, KeepPlace | 0x200); }
-            if (_n == 4) T("D-activate", _widget.Handle, Native.HWND_TOPMOST, 3);
-            if (_n == 5) T("E-nosendchanging", _widget.Handle, Native.HWND_TOPMOST, KeepPlace | 0x400);
-            if (_n == 6) { T("F-not", _widget.Handle, Native.HWND_NOTOPMOST, KeepPlace); T("F-top", _widget.Handle, Native.HWND_TOPMOST, KeepPlace); }
-            return;
-        }
         if (raised == _raised && topmost == (raised || _alwaysOnTop)) return;
         _raised = raised;
         Apply();
