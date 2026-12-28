@@ -45,7 +45,7 @@ powershell.exe -ExecutionPolicy Bypass -File .\scripts\pull-server-backup.ps1 -S
 ## 자동 배포 — `release` 브랜치를 따라가기
 
 `main` 에는 편하게 합치고, 서버에 올리고 싶을 때만 `release` 브랜치를 그 커밋으로 옮긴다.
-서버가 5분마다 `release` 를 확인해서, 새 커밋이고 CI 가 통과했으면 받아서 다시 빌드한다.
+서버가 1분마다 `release` 를 확인해서, 새 커밋이고 CI 가 통과했으면 받아서 다시 빌드한다.
 
 ```bash
 # 서버에서 한 번 (.env 에 AUTO_UPDATE_REPO, AUTO_UPDATE_BRANCH 를 넣은 뒤)
