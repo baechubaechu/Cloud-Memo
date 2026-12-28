@@ -2,6 +2,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import assert_production_safe, settings
+from app.database import MAX_REQUESTS_AT_ONCE
+from app.request_limit import RequestLimit
 from app.routers import agent, attachments, auth, calendar, exports, folders, imports, mcp, notes, oauth, search, storage, sync, tags, templates
 
 # APP_ENV=production 일 때 약한 기본값(JWT_SECRET 등)을 fail-fast 로 잡아낸다.
@@ -28,6 +30,10 @@ async def no_store_api_responses(request, call_next):
     if request.url.path.startswith(("/api/", "/mcp", "/oauth/")):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+# 마지막에 더해 가장 바깥에서 줄을 세운다.
+app.add_middleware(RequestLimit, limit=MAX_REQUESTS_AT_ONCE)
 
 
 @app.get("/api/health")
