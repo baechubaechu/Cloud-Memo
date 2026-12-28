@@ -14,6 +14,19 @@ const fieldClass =
 
 type Tab = "connections" | "writes";
 
+const WRITE_KIND_LABELS: Record<string, string> = {
+  create: "새 노트",
+  append: "이어 쓰기",
+  edit: "본문 고침",
+  rename: "이름 변경",
+  move: "노트 옮김",
+  trash: "휴지통으로 보냄",
+  folder_create: "폴더 만듦",
+  folder_rename: "폴더 이름 변경",
+  folder_move: "폴더 옮김",
+  folder_delete: "폴더 지움",
+};
+
 export function AgentManager({
   token,
   folders,
@@ -333,7 +346,8 @@ export function AgentManager({
           ) : (
             <div className="space-y-2">
               <p className="text-[13px] leading-6 text-ink-900/65">
-                AI 가 한 번에 쓴 묶음입니다. 취소하면 이어 쓴 부분만 지우고, AI 가 만든 노트는 휴지통으로 옮깁니다.
+                AI 가 한 일의 기록입니다. 새 노트와 이어 쓰기는 여기서 취소할 수 있습니다. AI 가 고친 글은 그
+                노트의 버전 기록에서, 지운 노트는 휴지통에서 되돌립니다.
               </p>
               {writes.length === 0 ? (
                 <p className="text-[13px] text-ink-900/45">아직 AI 가 쓴 글이 없습니다.</p>
@@ -343,7 +357,7 @@ export function AgentManager({
                     <div className="flex items-start gap-2">
                       <div className="min-w-0 flex-1">
                         <p className="font-semibold">
-                          {write.kind === "create" ? "새 노트" : "이어 쓰기"} · {write.note_title || "무제 노트"}
+                          {WRITE_KIND_LABELS[write.kind] ?? write.kind} · {write.note_title || "무제 노트"}
                         </p>
                         <p className="mt-0.5 text-[12px] text-ink-900/45">
                           {write.token_name || "끊긴 연결"} · {formatDateTime(write.created_at)} · {write.chars}자
@@ -352,7 +366,7 @@ export function AgentManager({
                       </div>
                       {write.undone_at ? (
                         <span className="shrink-0 rounded bg-ink-900/10 px-1.5 py-0.5 text-[11px]">취소함</span>
-                      ) : (
+                      ) : write.kind !== "create" && write.kind !== "append" ? null : (
                         <button
                           type="button"
                           disabled={busy}
