@@ -92,7 +92,8 @@ try {
   # 설치: 받은 파일은 이것 하나뿐이다.
   $download = Join-Path $Out "download"; New-Item -ItemType Directory -Force $download | Out-Null
   $setup = Join-Path $download "CloudMemo-setup.exe"; Copy-Item $Exe $setup
-  Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" CloudMemoWidget "old.exe"
+  $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"; if (-not (Test-Path $run)) { New-Item $run | Out-Null }
+  Set-ItemProperty $run CloudMemoWidget "old.exe"
   Check "setup finishes" ((Start-Process $setup -PassThru).WaitForExit(30000))
   Check "installs and starts" (WaitUntil { App })
   Check "adds shortcuts" ((Test-Path $menu) -and (Test-Path $icon))
