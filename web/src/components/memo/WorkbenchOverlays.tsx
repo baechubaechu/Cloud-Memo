@@ -259,7 +259,7 @@ export function StatusBanners({ linkNotice, offline, keepsDeviceCopy, warning, o
   return (
     <>
       {linkNotice ? (
-        <div role="status" aria-live="polite" className="pointer-events-none fixed left-1/2 top-4 z-50 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-md border border-emerald-200 bg-white px-4 py-3 text-sm text-emerald-800 shadow-lg">
+        <div role="status" aria-live="polite" className="pointer-events-none fixed left-1/2 top-12 z-50 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-md border border-emerald-200 bg-white px-4 py-3 text-sm text-emerald-800 shadow-lg">
           {linkNotice.count > 0
             ? `${linkNotice.count}개 노트의 링크가 변경되었습니다.`
             : "이름·경로가 변경되었습니다. 갱신할 링크는 없습니다."}

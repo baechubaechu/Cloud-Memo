@@ -88,8 +88,9 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
                 title="탭 닫기"
                 aria-label={`${label} 탭 닫기`}
                 onClick={() => onClose(tab.id)}
-                className={`mr-1 grid h-5 w-5 shrink-0 place-items-center rounded hover:bg-black/10 focus-visible:opacity-100 group-hover:opacity-100 touch:h-11 touch:w-11 touch:opacity-100 ${
-                  active ? "" : "opacity-0"
+                // 좁은 탭에서 이름이 더 보이도록, 뒤에 있는 탭은 마우스를 올렸을 때만 자리를 차지한다.
+                className={`mr-1 h-5 w-5 shrink-0 place-items-center rounded hover:bg-black/10 touch:grid touch:h-11 touch:w-11 ${
+                  active ? "grid" : "hidden group-hover:grid"
                 }`}
               >
                 <IconX size={12} />
