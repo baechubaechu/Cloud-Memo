@@ -263,16 +263,72 @@ export function headingLevelClass(line: string): string | null {
   return "cm-heading-l4";
 }
 
-// 원문 line의 raw offset을 렌더된 텍스트의 offset으로 변환 (마크다운 prefix 보정).
-export function getRenderedOffset(rawLine: string, rawOffset: number): number {
-  const heading = rawLine.match(/^(#{1,6})\s+/);
-  if (heading) return Math.max(0, rawOffset - heading[0].length);
-  const checklist = parseChecklistLine(rawLine);
-  if (checklist) return Math.max(0, rawOffset - checklist.textOffset);
-  const list = parseListLine(rawLine);
-  if (list) {
-    return rawOffset < list.prefixLen ? 0 : rawOffset - list.prefixLen + list.marker.length;
+/** 화면에 보이는 글자 하나와, 그 글자가 원문 줄에서 있던 위치. */
+type VisibleChar = { ch: string; raw: number };
+
+function inlineVisibleChars(text: string, base: number): VisibleChar[] {
+  let out: VisibleChar[] = [];
+  const push = (from: number, to: number) => {
+    for (let i = from; i < to; i += 1) out.push({ ch: text[i], raw: base + i });
+  };
+  // renderInlineMarkdown 과 같은 순서로 푼다. 링크 이름은 뒤 단계의 기호로 읽히지 않게 가린다.
+  let last = 0;
+  for (const m of text.matchAll(/!?\[\[([^\[\]\n]+)\]\]/g)) {
+    push(last, m.index);
+    const label = wikilinkDisplayLabel(m[1]);
+    const innerFrom = m.index + m[0].indexOf("[[") + 2;
+    const at = m[1].lastIndexOf(label);
+    for (let i = 0; i < label.length; i += 1) {
+      out.push({ ch: "\uE000", raw: base + innerFrom + (at < 0 ? 0 : at + i) });
+    }
+    last = m.index + m[0].length;
   }
-  if (rawLine.startsWith("> ")) return Math.max(0, rawOffset - 2);
-  return rawOffset;
+  push(last, text.length);
+  const unwrap = (re: RegExp, open: number) => {
+    const joined = out.map((c) => c.ch).join("");
+    const next: VisibleChar[] = [];
+    let from = 0;
+    for (const m of joined.matchAll(re)) {
+      next.push(...out.slice(from, m.index), ...out.slice(m.index + open, m.index + open + m[1].length));
+      from = m.index + m[0].length;
+    }
+    next.push(...out.slice(from));
+    out = next;
+  };
+  unwrap(/\[([^\]]+)\]\((?:https?:\/\/[^\s)]+)\)/g, 1);
+  unwrap(/\*\*([^*]+)\*\*/g, 2);
+  unwrap(/`([^`]+)`/g, 1);
+  return out;
+}
+
+/** 렌더된 줄의 글자들. prefix 는 글머리표처럼 원문 본문에 없는 앞쪽 글자 수. */
+function visibleLine(rawLine: string): { chars: VisibleChar[]; prefix: number; textFrom: number } {
+  const build = (prefix: string, textFrom: number) => ({
+    chars: [
+      ...prefix.split("").map((ch) => ({ ch, raw: textFrom - 1 })),
+      ...inlineVisibleChars(rawLine.slice(textFrom), textFrom),
+    ],
+    prefix: prefix.length,
+    textFrom,
+  });
+  const checklist = parseChecklistLine(rawLine);
+  if (checklist) return build(checklist.checked ? "✓" : "", checklist.textOffset);
+  const heading = rawLine.match(/^(#{1,6})\s+(?=.)/);
+  if (heading) return build("", heading[0].length);
+  const list = parseListLine(rawLine);
+  if (list) return build(list.marker, list.prefixLen);
+  if (rawLine.startsWith("> ")) return build("", 2);
+  return build("", 0);
+}
+
+/** 원문 줄의 위치 → 렌더된 글자 위치 (선택 표시용). */
+export function getRenderedOffset(rawLine: string, rawOffset: number): number {
+  return visibleLine(rawLine).chars.filter((c) => c.raw < rawOffset).length;
+}
+
+/** 렌더된 글자 위치 → 원문 줄의 위치 (클릭한 자리에 커서를 놓을 때). */
+export function getRawOffset(rawLine: string, renderedOffset: number): number {
+  const { chars, prefix, textFrom } = visibleLine(rawLine);
+  if (renderedOffset < prefix) return textFrom;
+  return chars[renderedOffset]?.raw ?? rawLine.length;
 }
