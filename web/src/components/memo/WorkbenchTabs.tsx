@@ -41,7 +41,13 @@ type Props = {
 export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClose, onNewTab }: Props): ReactElement {
   const activeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // scrollIntoView 는 바깥 화면까지 밀 수 있어 탭 줄만 직접 움직인다.
+    const tab = activeRef.current;
+    const strip = tab?.parentElement;
+    if (!tab || !strip) return;
+    const [box, view] = [tab.getBoundingClientRect(), strip.getBoundingClientRect()];
+    if (box.left < view.left) strip.scrollLeft -= view.left - box.left;
+    else if (box.right > view.right) strip.scrollLeft += box.right - view.right;
   }, [state.activeId, state.tabs.length]);
 
   return (
