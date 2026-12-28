@@ -76,20 +76,23 @@ internal sealed class DesktopLayer : IDisposable
 
     private bool IsDesktopRaised()
     {
-        // 아이콘을 그리는 창(SHELLDLL_DefView)을 가진 창이 바탕화면이다: Progman 또는 WorkerW.
-        var desktop = IntPtr.Zero;
+        // 창을 위에서부터 훑어 바탕화면이 표식 창보다 먼저 나오는지 본다. 바탕화면은 Progman 이거나,
+        // 배경 화면 설정에 따라 아이콘을 그리는 창(SHELLDLL_DefView)을 가진 WorkerW 다.
+        var raised = false;
         Native.EnumWindows((hwnd, _) =>
         {
+            if (hwnd == _marker.Handle) return false;
             var name = new StringBuilder(32);
             Native.GetClassName(hwnd, name, name.Capacity);
-            if (name.ToString() is not ("Progman" or "WorkerW")) return true;
-            if (Native.FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) == IntPtr.Zero) return true;
-            desktop = hwnd;
-            return false;
+            raised = name.ToString() switch
+            {
+                "Progman" => true,
+                "WorkerW" => Native.FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero,
+                _ => false,
+            };
+            return !raised;
         }, IntPtr.Zero);
-        for (var hwnd = desktop; hwnd != IntPtr.Zero; hwnd = Native.GetWindow(hwnd, Native.GW_HWNDNEXT))
-            if (hwnd == _marker.Handle) return true;
-        return false;
+        return raised;
     }
 
     public void Dispose()

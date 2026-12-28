@@ -23,6 +23,12 @@ public static class W {
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+  /// 시험이 띄운 콘솔이 화면을 가리지 않게 숨긴다.
+  public static void HideTerminals() {
+    for (var h = IntPtr.Zero; (h = FindWindowEx(IntPtr.Zero, h, "CASCADIA_HOSTING_WINDOW_CLASS", null)) != IntPtr.Zero;) ShowWindow(h, 0);
+  }
   /// 위에서부터의 창 순서 (보이는 창과 위젯의 표식 창).
   public static string ZOrder() {
     var all = new StringBuilder();
@@ -82,7 +88,7 @@ try {
   # 다른 창으로 덮는다.
   $cover = Start-Process powershell -PassThru -ArgumentList '-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = \"WidgetCover\"; $f.WindowState = \"Maximized\"; [void]$f.ShowDialog()'
   Check "another window opens" (WaitUntil { [W]::FindWindow([NullString]::Value, "WidgetCover") -ne [IntPtr]::Zero })
-  $c = [W]::FindWindow([NullString]::Value, "WidgetCover"); Start-Sleep 2
+  $c = [W]::FindWindow([NullString]::Value, "WidgetCover"); [W]::HideTerminals(); Start-Sleep 2
   Check "stays below other windows" ((OnTopAtCenter $c) -and -not (OnTopAtCenter $h))
 
   # 반쯤 덮은 창 옆에서 위젯을 눌러도 올라오지 않는다.
