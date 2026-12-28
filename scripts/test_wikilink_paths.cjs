@@ -35,7 +35,7 @@ const markdownSource = fs.readFileSync(path.join(__dirname, "../web/src/componen
 const markdownJs = ts.transpileModule(markdownSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const markdownContext = { exports: {}, require: () => context.exports };
 vm.runInNewContext(markdownJs, markdownContext);
-const { renderInlineMarkdown, parseWikilinks, isWikilinkEditPosition } = markdownContext.exports;
+const { renderInlineMarkdown, parseWikilinks, isWikilinkEditPosition, parseListLine, getRenderedOffset, getRawOffset } = markdownContext.exports;
 const rendered = renderInlineMarkdown("[[/업무/회의록]]");
 assert.ok(rendered.includes('data-link="/업무/회의록"'));
 assert.ok(rendered.includes('title="/업무/회의록"'));
@@ -63,4 +63,23 @@ const compactLine = "x[[노트]]y";
 const compactLink = parseWikilinks(compactLine)[0];
 assert.equal(isWikilinkEditPosition(compactLine, compactLink, compactLink.from - 1), false);
 assert.equal(isWikilinkEditPosition(compactLine, compactLink, compactLink.to + 1), false);
-console.log("PASS: wikilink resolution, creation, title-only display, preserved targets, HTML escaping");
+// 목록 줄: 단계, 본문 시작 위치, 선택 표시용 위치 변환. 체크리스트·가로줄·글머리표 없는 줄은 목록이 아니다.
+const list = (line) => { const l = parseListLine(line); return l && [l.marker, l.depth, l.prefixLen, l.text].join("|"); };
+assert.equal(list("- 본문"), "•|0|2|본문");
+assert.equal(list("\t\t* 본문"), "•|2|4|본문");
+assert.equal(list("  - 본문"), "•|1|4|본문");
+assert.equal(list("10. 본문"), "10.|0|4|본문");
+assert.equal(list("- "), "•|0|2|");
+for (const line of ["- [ ] 할 일", "---", "-본문", "2026-12-28", "본문"]) assert.equal(list(line), null, line);
+assert.equal(getRenderedOffset("\t- 본문", 1), 0);
+assert.equal(getRenderedOffset("\t- 본문", 4), 2);
+assert.equal(getRenderedOffset("10. 본문", 4), 3);
+// 화면에서 누른 글자 위치 → 원문 위치. 숨은 기호(굵게, 코드, 링크 주소, 목록 표시)를 건너뛴다.
+for (const [line, visible, raw] of [
+  ["본문이다", 2, 2], ["본문이다", 4, 4], ["## 제목", 1, 4], ["- 항목", 0, 2], ["- 항목", 2, 3],
+  ["앞 **굵게** 뒤", 3, 5], ["앞 **굵게** 뒤", 5, 9], ["[글](https://a.b/c) 뒤", 2, 19],
+  ["`x` y", 2, 4], ["[[폴더/노트]] 뒤", 3, 10], ["- [x] 끝", 1, 6], ["> 인용", 1, 3],
+]) assert.equal(getRawOffset(line, visible), raw, `${line} @${visible}`);
+assert.equal(getRenderedOffset("앞 **굵게** 뒤", 9), 5);
+assert.equal(getRenderedOffset("- [x] 끝난 일", 10), 5);
+console.log("PASS: wikilink resolution, creation, title-only display, preserved targets, HTML escaping, list lines");

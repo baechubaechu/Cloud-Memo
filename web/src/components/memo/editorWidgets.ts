@@ -1,8 +1,12 @@
 import { EditorView, WidgetType } from "@codemirror/view";
 import {
+  getRawOffset,
   getRenderedOffset,
+  headingLevelClass,
+  listIndent,
   parseAttachmentLine,
   parseChecklistLine,
+  parseListLine,
   renderMarkdownLineHtml,
 } from "./markdown";
 import { hydrateAttachmentsIn, hydrateWikilinksIn, onLinkClick } from "./editorHydrate";
@@ -32,6 +36,50 @@ export function applyInlineHighlight(text: HTMLElement, from: number, to: number
     target.parentNode?.insertBefore(wrap, target);
     wrap.appendChild(target);
   }
+}
+
+/** 화면 좌표에서 가장 가까운 글자 경계 (element 안 텍스트 기준). 두 줄로 넘어간 줄은 누른 줄 안에서 찾는다. */
+function textOffsetAtPoint(element: HTMLElement, x: number, y: number): number {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let base = 0;
+  let best = 0;
+  let bestY = Infinity;
+  let bestX = Infinity;
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    let i = 0;
+    for (const ch of node.data) {
+      range.setStart(node, i);
+      range.setEnd(node, i + ch.length);
+      const rects = range.getClientRects();
+      const r = rects[rects.length - 1];
+      if (r && r.width > 0) {
+        const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        const after = x > r.left + r.width / 2;
+        const dx = Math.abs(x - (after ? r.right : r.left));
+        if (dy < bestY || (dy === bestY && dx < bestX)) {
+          bestY = dy;
+          bestX = dx;
+          best = base + i + (after ? ch.length : 0);
+        }
+      }
+      i += ch.length;
+    }
+    base += node.data.length;
+  }
+  return best;
+}
+
+/** 렌더된 줄 위의 좌표를 문서 위치로 바꾼다. 렌더된 줄이 아니면 null. */
+function renderedPosAtPoint(view: EditorView, x: number, y: number): number | null {
+  const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-cm-widget-line]");
+  if (!el || !view.contentDOM.contains(el) || el.dataset.cmWidgetAttachment) return null;
+  const n = Number(el.dataset.cmWidgetLine);
+  if (!(n >= 1 && n <= view.state.doc.lines)) return null;
+  const line = view.state.doc.line(n);
+  if (!line.text.trim()) return line.to;
+  return line.from + getRawOffset(line.text, textOffsetAtPoint(el, x, y));
 }
 
 export class ChecklistPrefixWidget extends WidgetType {
@@ -141,7 +189,18 @@ export class RenderedMarkdownLineWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const el = document.createElement("div");
-    el.className = "cursor-text px-0 py-0 text-[15px] leading-6 text-ink-900";
+    // 글자 크기와 줄 간격은 에디터에서 물려받는다. 편집 중인 줄과 항상 같아야 한다.
+    el.className = "cursor-text px-0 py-0 text-ink-900";
+    const headingCls = headingLevelClass(this.rawLine);
+    if (headingCls) {
+      el.classList.add(headingCls);
+      if (this.lineFrom > 0) el.classList.add("memo-heading-gap");
+    }
+    const list = parseListLine(this.rawLine);
+    if (list) {
+      el.classList.add("memo-list-line");
+      el.style.setProperty("--memo-list-indent", listIndent(list));
+    }
     el.style.width = "100%";
     el.style.userSelect = "none";
     const lineNum = view.state.doc.lineAt(this.lineFrom).number;
@@ -184,22 +243,9 @@ export class RenderedMarkdownLineWidget extends WidgetType {
     }
     const lineFrom = this.lineFrom;
     const lineTo = this.lineFrom + this.rawLine.length;
-    const resolveAnchorInThisLine = (clientX: number, clientY: number): number => {
-      const rect = el.getBoundingClientRect();
-      const textRect = text.getBoundingClientRect();
-      const posAt = view.posAtCoords({ x: clientX, y: clientY });
-      const effectiveTextRight = Math.max(rect.left, textRect.right);
-      if (clientX >= effectiveTextRight + 1) return lineTo;
-      const lineEndCoords = view.coordsAtPos(lineTo);
-      if (lineEndCoords && clientX >= lineEndCoords.right - 4) return lineTo;
-      if (typeof posAt === "number") {
-        if (posAt < lineFrom) return lineFrom;
-        if (posAt > lineTo) return lineTo;
-        return posAt;
-      }
-      return lineFrom;
-    };
     const resolveDocPos = (clientX: number, clientY: number, fallback: number): number => {
+      const rendered = renderedPosAtPoint(view, clientX, clientY);
+      if (rendered !== null) return rendered;
       const posAt = view.posAtCoords({ x: clientX, y: clientY });
       if (typeof posAt === "number") return posAt;
       return fallback;
@@ -251,7 +297,7 @@ export class RenderedMarkdownLineWidget extends WidgetType {
         view.focus();
         return;
       }
-      const anchor = resolveAnchorInThisLine(ev.clientX, ev.clientY);
+      const anchor = resolveDocPos(ev.clientX, ev.clientY, lineFrom);
       view.dispatch({
         selection: { anchor },
         scrollIntoView: true,
