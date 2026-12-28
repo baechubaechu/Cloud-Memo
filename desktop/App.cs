@@ -57,7 +57,7 @@ internal sealed class App : ApplicationContext
 
     private void OnMainClosing(object sender, FormClosingEventArgs args)
     {
-        if (_quitting || args.CloseReason != CloseReason.UserClosing) return;
+        if (_quitting || args.CloseReason is CloseReason.WindowsShutDown or CloseReason.ApplicationExitCall) return;
         args.Cancel = true;
         // 닫으라는 메시지를 처리하는 도중에는 WebView2 를 부르지 못할 수 있어, 끝난 뒤에 한다.
         _ui.BeginInvoke(new Action(() =>

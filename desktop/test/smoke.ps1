@@ -76,6 +76,8 @@ function Seen($path) { (Get-Content $log) -contains $path }
 function App { Get-Process CloudMemo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $program } }
 function Quit { $e = [Threading.EventWaitHandle]::OpenExisting("Local\CloudMemo.Quit"); [void]$e.Set(); $e.Dispose(); WaitUntil { -not (App) } 20 }
 function RunKey { Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" }
+# node 가 실제 서버를 자식 프로세스로 띄우는 환경이 있어, 포트를 쥔 쪽을 끝낸다.
+function Stop-Server { Get-NetTCPConnection -LocalPort 8099 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force } }
 function Start-Server { Start-Process node -ArgumentList "`"$PSScriptRoot\server.cjs`"", "`"$log`"" -PassThru -WindowStyle Hidden }
 function Rect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r); $r }
 function OnTopAtCenter($h) { $r = Rect $h; [W]::TopAt(($r.L + $r.R) / 2, ($r.T + $r.B) / 2) -eq $h }
@@ -176,8 +178,9 @@ try {
   Check "memo window remembers its place" ($r.L -eq 60 -and $r.T -eq 40 -and ($r.R - $r.L) -eq 700)
 
   # 서버가 없을 때 켜도 서버가 돌아오면 이어진다.
-  [void](Quit); Stop-Process $server -Force; Start-Sleep 1
-  Start-Process $program; Start-Sleep 6; Shot "7-offline"
+  [void](Quit); Stop-Server; Start-Sleep 1
+  Clear-Content $log; Start-Process $program; Start-Sleep 6; Shot "7-offline"
+  Check "server is really off" (-not (Seen "/memo"))
   Clear-Content $log; $server = Start-Server
   Check "reconnects by itself" (WaitUntil { (Seen "/ready-memo") -and (Seen "/ready-widget") } 40); Shot "8-back"
 
@@ -193,6 +196,7 @@ try {
   Check "uninstall removes everything" (WaitUntil { -not ((App) -or (Test-Path $menu) -or (Test-Path $uninstall) -or (Test-Path $program) -or (Test-Path $data) -or (RunKey).CloudMemo) } 30)
 } finally {
   App | Stop-Process -Force
+  Stop-Server
   foreach ($process in $cover, $server) { if ($process -and -not $process.HasExited) { Stop-Process $process -Force } }
 }
 if ($script:failed) { Write-Host "$script:failed check(s) failed"; exit 1 }
