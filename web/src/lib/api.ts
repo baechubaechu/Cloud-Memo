@@ -163,6 +163,7 @@ export type AgentWrite = {
     | "edit"
     | "rename"
     | "move"
+    | "tags"
     | "trash"
     | "folder_create"
     | "folder_rename"

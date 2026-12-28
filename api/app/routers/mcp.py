@@ -50,7 +50,7 @@ TOOLS: list[dict[str, Any]] = [
         "title": "Find notes",
         "description": (
             "List notes in the folders this connection may use, newest first, optionally filtered by text in "
-            "the title or body. Returns id, title, folder path, revision and the last 500 characters of each "
+            "the title or body. Returns id, title, folder path, tags, revision and the last 500 characters of each "
             "note (use read_note for the whole text). Also returns the folders you may use."
         ),
         "inputSchema": {
@@ -127,10 +127,10 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "update_note",
-        "title": "Edit, rename or move note",
+        "title": "Edit, tag, rename or move note",
         "description": (
-            "Change a note: replace its whole Markdown body (content), rename it (title), and/or move it to another "
-            "allowed folder (folder_id). Pass the revision you last read as expected_revision; if the note changed "
+            "Change a note: replace its whole Markdown body (content), rename it (title), move it to another "
+            "allowed folder (folder_id), and/or set its tags (tags). Pass the revision you last read as expected_revision; if the note changed "
             "since, nothing is changed and you must read it again. Links in other notes follow a rename or move. "
             "To only add text at the end, use append_to_note instead."
         ),
@@ -142,6 +142,14 @@ TOOLS: list[dict[str, Any]] = [
                 "title": {"type": "string", "description": "New title. Omit to keep."},
                 "content": {"type": "string", "description": "New full Markdown body. Omit to keep."},
                 "folder_id": {"type": "string", "description": "Allowed folder to move the note to. Omit to keep."},
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": (
+                        "The note's full tag list after the change: include the current tags you want to keep. "
+                        "New names are created. An empty list removes all tags. Omit to keep the tags as they are."
+                    ),
+                },
                 "request_id": {"type": "string", "description": "Unique id for this change. Reuse it when retrying."},
             },
             "required": ["note_id", "expected_revision", "request_id"],
@@ -313,6 +321,9 @@ def _call_tool(db: Session, token: AgentToken, name: str, args: dict) -> dict:
             revision = args.get("expected_revision")
             if revision is not None and (isinstance(revision, bool) or not isinstance(revision, int)):
                 raise HTTPException(status_code=422, detail="expected_revision 은 정수여야 합니다.")
+            new_tags = args.get("tags")
+            if new_tags is not None and not (isinstance(new_tags, list) and all(isinstance(t, str) for t in new_tags)):
+                raise HTTPException(status_code=422, detail="tags 는 문자열 목록이어야 합니다.")
             new_title = None if args.get("title") is None else str(args["title"])
             new_content = None if args.get("content") is None else str(args["content"])
             payload = run_logged(
@@ -328,6 +339,7 @@ def _call_tool(db: Session, token: AgentToken, name: str, args: dict) -> dict:
                     title=new_title,
                     content=new_content,
                     folder_id=folder_id,
+                    tags=new_tags,
                 ),
                 size=len(new_content or ""),
                 note_id=note_id,

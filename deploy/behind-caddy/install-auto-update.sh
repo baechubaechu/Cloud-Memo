@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the timer that runs auto-update.sh every five minutes. Run once on the server, as root:
+# Install the timer that runs auto-update.sh every minute. Run once on the server, as root:
 #   bash /opt/cloud-memo/deploy/behind-caddy/install-auto-update.sh
 # The updater is copied out of the code folder so a deploy cannot replace it while it runs;
 # run this again after changing auto-update.sh. Remove with:
@@ -23,12 +23,13 @@ EOF
 
 cat > /etc/systemd/system/cloud-memo-update.timer <<EOF
 [Unit]
-Description=Check for a new Cloud Memo release every five minutes
+Description=Check for a new Cloud Memo release every minute
 
 [Timer]
 OnBootSec=3min
-OnUnitActiveSec=5min
-RandomizedDelaySec=30
+OnUnitActiveSec=1min
+RandomizedDelaySec=5
+AccuracySec=10s
 
 [Install]
 WantedBy=timers.target

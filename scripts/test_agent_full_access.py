@@ -1,6 +1,6 @@
 """Live regression: inside its folders an AI connection can do what the user can; outside, nothing.
 
-Covers reading a whole note, editing with a revision check, renaming (links follow), moving
+Covers reading a whole note, editing with a revision check, setting and clearing tags, renaming (links follow), moving
 between allowed folders, trashing, and creating, renaming, moving and deleting folders, through
 both the HTTPS API and the MCP tools. Also what stays closed: other folders, the folder the
 connection was given (cannot be moved or deleted), permanent deletion, a retried request.
@@ -88,6 +88,47 @@ def main() -> None:
             assert r.status_code == 404, r.text
             assert user.get(f"/api/notes/{secret['id']}").json()["content"] == "do not touch"
 
+            # ---- tags: replace, keep when not sent, clear with an empty list ----
+            path = f"/api/agent/v1/notes/{mine['id']}"
+
+            def tags_of(note_id: str) -> list[str]:
+                return sorted(t["name"] for t in user.get(f"/api/notes/{note_id}").json()["tags"])
+
+            old = user.post("/api/tags", json={"name": f"{prefix} Old"})
+            old.raise_for_status()
+            user.post(f"/api/notes/{mine['id']}/tags", json={"tag_ids": [old.json()["id"]]}).raise_for_status()
+            assert call("GET", path, key=None).json()["tags"] == [f"{prefix} Old"]
+            found = call("GET", "/api/agent/v1/notes?q=fixed%20by%20AI", key=None).json()
+            assert found[0]["tags"] == [f"{prefix} Old"], found
+            rev = found[0]["revision"]
+            assert call("PATCH", path, {"tags": ["x"]}).status_code == 422
+            assert call("PATCH", path, {"tags": ["x"], "expected_revision": rev - 1}).status_code == 409
+            assert call("PATCH", path, {"tags": [" ", "#"], "expected_revision": rev}).status_code == 422
+            assert call("PATCH", path, {"tags": [f"t{i}" for i in range(21)], "expected_revision": rev}).status_code == 422
+            assert call("PATCH", f"/api/agent/v1/notes/{secret['id']}", {"tags": ["x"], "expected_revision": secret["revision"]}).status_code == 404
+            assert tags_of(mine["id"]) == [f"{prefix} Old"] and tags_of(secret["id"]) == []
+            # An existing tag is found whatever its case; a new one is created.
+            key = str(uuid.uuid4())
+            change = {"tags": [f"{prefix} old", f"#{prefix} new"], "expected_revision": rev}
+            r = call("PATCH", path, change, key)
+            assert r.status_code == 200 and r.json()["tags"] == [f"{prefix} Old", f"{prefix} new"], r.text
+            # The revision counts title and body changes only, as when the user changes tags in the app.
+            assert r.json()["revision"] == rev and tags_of(mine["id"]) == [f"{prefix} Old", f"{prefix} new"]
+            assert call("PATCH", path, change, key).json()["replayed"] is True
+            assert user.get(f"/api/notes/{mine['id']}").json()["content"] == edit["content"]
+            # Not sent: kept. The same tags again: nothing changes.
+            r = call("PATCH", path, {"content": edit["content"] + "more\n", "expected_revision": rev})
+            assert r.json()["tags"] == [f"{prefix} Old", f"{prefix} new"], r.text
+            r = call("PATCH", path, {"content": edit["content"], "tags": change["tags"], "expected_revision": rev + 1})
+            assert r.json()["revision"] == rev + 2 and tags_of(mine["id"]) == [f"{prefix} Old", f"{prefix} new"]
+            r = call("PATCH", path, {"tags": change["tags"], "expected_revision": rev + 2})
+            assert r.status_code == 200 and r.json()["revision"] == rev + 2, r.text
+            r = call("PATCH", path, {"tags": [], "expected_revision": rev + 2})
+            assert r.json()["tags"] == [] and tags_of(mine["id"]) == [], r.text
+            record = next(w for w in user.get("/api/agent-writes").json() if w["note_id"] == mine["id"])
+            assert record["kind"] == "tags" and f"#{prefix} Old #{prefix} new → 없음" in record["excerpt"], record
+            now = user.get(f"/api/notes/{mine['id']}").json()
+
             # ---- rename: links in other notes follow ----
             renamed = call("PATCH", f"/api/agent/v1/notes/{mine['id']}", {"title": f"{prefix} final", "expected_revision": now["revision"]})
             assert renamed.status_code == 200 and renamed.json()["title"] == f"{prefix} final", renamed.text
@@ -174,6 +215,14 @@ def main() -> None:
             ok = tool("update_note", {"note_id": mine["id"], "expected_revision": rev, "content": "via mcp\n", "request_id": "m2"})
             assert ok["isError"] is False and ok["structuredContent"]["revision"] == rev + 1, ok
             assert tool("update_note", {"note_id": secret["id"], "expected_revision": 1, "content": "x", "request_id": "m3"})["isError"]
+            t = tool("update_note", {"note_id": mine["id"], "expected_revision": rev + 1, "tags": [f"{prefix} new"], "request_id": "t1"})
+            assert t["isError"] is False and t["structuredContent"]["tags"] == [f"{prefix} new"], t
+            listed = tool("find_notes", {"query": "via mcp"})["structuredContent"]["notes"]
+            assert listed[0]["tags"] == [f"{prefix} new"], listed
+            for bad in ("x", [1]):
+                assert tool("update_note", {"note_id": mine["id"], "expected_revision": rev + 1, "tags": bad, "request_id": "t2"})["isError"]
+            kept = tool("update_note", {"note_id": mine["id"], "expected_revision": rev + 1, "content": "again\n", "tags": None, "request_id": "t3"})
+            assert kept["structuredContent"]["tags"] == [f"{prefix} new"], kept
             f = tool("create_folder", {"name": "mcp folder", "request_id": "m4"})
             assert f["isError"] is False, f
             mcp_folder = f["structuredContent"]["id"]
@@ -185,7 +234,7 @@ def main() -> None:
             assert tool("read_note", {"note_id": mine["id"]})["isError"] is True
 
             print(
-                "PASS: full access inside the folders (read, edit with revision check, rename with links, move, trash, "
+                "PASS: full access inside the folders (read, edit with revision check, tags, rename with links, move, trash, "
                 "folders), nothing outside, given folder cannot be moved or deleted, retries replayed, REST and MCP"
             )
         finally:
@@ -194,6 +243,9 @@ def main() -> None:
             for note_id in notes:
                 user.delete(f"/api/notes/{note_id}", params={"permanent": "true"})
             user.delete("/api/notes/trash")
+            for tag in user.get("/api/tags").json():
+                if tag["name"].startswith(prefix):
+                    user.delete(f"/api/tags/{tag['id']}")
             for folder_id in reversed(folders):
                 user.delete(f"/api/folders/{folder_id}")
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Follow a branch of a public GitHub repository and deploy it here (behind-caddy profile).
 #
-# Run by a systemd timer every few minutes (install-auto-update.sh). Each run:
+# Run by a systemd timer every minute (install-auto-update.sh). Each run:
 #   1. asks GitHub which commit the branch points at; nothing to do if it is the one running here
 #   2. deploys only if every CI check of that commit passed (waits while they run)
 #   3. takes a backup first when the commit brings database migrations
@@ -38,6 +38,8 @@ current=$(cat "$APP_DIR/DEPLOYED_COMMIT" 2>/dev/null || true)
 if [ -n "$current" ] && [[ "$target" == "$current"* ]]; then exit 0; fi
 # A commit that failed to come up is not tried again until the branch moves.
 if [ "$(cat "$DATA_DIR/auto-update.skip" 2>/dev/null || true)" = "$target" ]; then exit 0; fi
+# Checks that failed stay failed: do not ask GitHub again every minute (its API allows 60 requests an hour).
+if [ "$(cat "$STATE" 2>/dev/null || true)" = "failed-$target" ]; then exit 0; fi
 
 checks=$(curl -fsS -m 30 -H "Accept: application/vnd.github+json" \
   "https://api.github.com/repos/$REPO/commits/$target/check-runs?per_page=100" | python3 -c '
