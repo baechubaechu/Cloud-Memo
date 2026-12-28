@@ -111,8 +111,9 @@ function renderAttachmentPlaceholderHtml(m: AttachmentMarker): string {
 export function renderInlineMarkdown(s: string): string {
   // 위키링크는 자리표시자로 빼 두었다가 마지막에 넣는다. 그대로 두면 아래의 굵게·코드
   // 변환이 링크 태그의 속성 안까지 들어가 HTML 이 깨지고 엉뚱한 노트로 이동한다.
+  // 옵시디언의 노트 끼워 넣기(`![[노트]]`)는 아직 펼치지 않고 링크로 보여 준다.
   const links: string[] = [];
-  const masked = s.replace(/[\uE000\uE001]/g, "").replace(/\[\[([^\[\]\n]+)\]\]/g, (_m, inner: string) => {
+  const masked = s.replace(/[\uE000\uE001]/g, "").replace(/!?\[\[([^\[\]\n]+)\]\]/g, (_m, inner: string) => {
     const target = escapeHtml(inner);
     const label = escapeHtml(wikilinkDisplayLabel(inner));
     links.push(

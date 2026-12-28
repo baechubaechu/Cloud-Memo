@@ -46,6 +46,25 @@ def path_key(path: str) -> tuple[str, ...]:
     return tuple(decode(part) for part in path.removeprefix("/").split("/"))
 
 
+def target_candidates(target: str) -> list[str]:
+    """`[[노트#소제목|별칭]]` 에서 노트를 가리킬 수 있는 부분을 긴 것부터.
+
+    제목 자체에 `#` 나 `|` 가 든 노트가 있으므로 전체를 먼저 찾아보고 없을 때만 잘라 낸다.
+    web 의 wikilinkPaths.ts targetCandidates 와 같은 규칙이다.
+    """
+    out = [target]
+    base, bar, _ = target.partition("|")
+    # 표 안에서는 옵시디언이 별칭 구분자를 `\\|` 로 쓴다.
+    base = base.removesuffix("\\") if bar else base
+    if bar and base:
+        out.append(base)
+    i = base.rfind("#")
+    while i > 0:
+        out.append(base[:i])
+        i = base.rfind("#", 0, i)
+    return out
+
+
 class LinkIndex:
     def __init__(self, notes: list[NoteRef], folders: list[FolderRef]):
         self.titles = {}
@@ -58,6 +77,18 @@ class LinkIndex:
                 self.paths.setdefault(key, []).append(note)
 
     def resolve(self, target: str, source_folder: UUID | None) -> list[NoteRef]:
+        return self.resolve_with_suffix(target, source_folder)[0]
+
+    def resolve_with_suffix(self, target: str, source_folder: UUID | None) -> tuple[list[NoteRef], str]:
+        """찾은 노트와, 링크에서 노트 이름 뒤에 남는 `#소제목|별칭` 부분."""
+        target = target.strip()
+        for candidate in target_candidates(target):
+            found = self._resolve_exact(candidate, source_folder)
+            if found:
+                return found, target[len(candidate):]
+        return [], ""
+
+    def _resolve_exact(self, target: str, source_folder: UUID | None) -> list[NoteRef]:
         target = target.strip()
         if "/" in target:
             return self.paths.get(path_key(target), [])
@@ -74,8 +105,8 @@ def rewrite_links(content: str, source_folder: UUID | None, index: LinkIndex,
 def rewrite_link_paths(content: str, source_folder: UUID | None, index: LinkIndex,
                        new_paths: dict[UUID, str]) -> str:
     def replace(match):
-        targets = index.resolve(match[1], source_folder)
+        targets, suffix = index.resolve_with_suffix(match[1], source_folder)
         if len(targets) == 1 and targets[0].id in new_paths:
-            return f"[[{new_paths[targets[0].id]}]]"
+            return f"[[{new_paths[targets[0].id]}{suffix}]]"
         return match[0]
     return re.sub(r"\[\[([^\[\]\n]+)\]\]", replace, content)

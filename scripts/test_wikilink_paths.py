@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
-from app.services.wikilinks import FolderRef, LinkIndex, NoteRef
+from app.services.wikilinks import FolderRef, LinkIndex, NoteRef, rewrite_links
 from app.services.sync import merge_text
 
 
@@ -18,6 +18,13 @@ class WikilinkPathTests(unittest.TestCase):
         self.assertEqual(merge_text(base, changed, base), changed)
         self.assertEqual(merge_text(base, base, base + "추가"), base + "추가")
         self.assertEqual(merge_text("A\nB\nC", "new A\nB\nC", "A\nB\nnew C"), "new A\nB\nnew C")
+
+    def test_rewrite_keeps_heading_and_alias(self):
+        index = LinkIndex([NoteRef("n", "옛 이름", None)], [])
+        self.assertEqual(
+            rewrite_links("[[옛 이름#소제목|별칭]] ![[/옛 이름]] | [[옛 이름\\|표]] | [[다른 노트|별칭]]", None, index, "n", "/폴더/새 이름"),
+            "[[/폴더/새 이름#소제목|별칭]] ![[/폴더/새 이름]] | [[/폴더/새 이름\\|표]] | [[다른 노트|별칭]]",
+        )
 
     def test_shared_cases(self):
         fixture = json.loads((Path(__file__).parent / "fixtures/wikilink_paths.json").read_text(encoding="utf-8"))

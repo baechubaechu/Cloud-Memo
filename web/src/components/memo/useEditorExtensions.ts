@@ -24,7 +24,7 @@ import {
 } from "./editor";
 import type { EditorSession } from "./useEditorSession";
 import { wikilinkAutocompleteExtension } from "./wikilinkExtension";
-import { linkCreationLocation, newLinkTarget, resolveLink, type LinkCandidate } from "./wikilinkPaths";
+import { isSameNoteLink, linkCreationLocation, linkTargetWithoutSuffix, newLinkTarget, resolveLink, type LinkCandidate } from "./wikilinkPaths";
 
 type Options = {
   token: string;
@@ -97,7 +97,8 @@ export function useEditorExtensions(options: Options) {
           await loadNote(matches[0].id);
           return;
         }
-        const target = newLinkTarget(title, activeNoteRef.current?.folder_id ?? null, folders);
+        if (isSameNoteLink(title)) return;
+        const target = newLinkTarget(linkTargetWithoutSuffix(title), activeNoteRef.current?.folder_id ?? null, folders);
         const location = linkCreationLocation(target, folders);
         if (!location) {
           setError("링크의 폴더 경로를 찾을 수 없거나 같은 경로가 여러 개 있습니다.");

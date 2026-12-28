@@ -2,7 +2,39 @@ export type LinkNote = { id: string; title: string; folder_id: string | null };
 export type LinkFolder = { id: string; name: string; parent_id: string | null };
 export type LinkCandidate = LinkNote & { path: string };
 
+/**
+ * `[[노트#소제목|별칭]]` 에서 노트를 가리킬 수 있는 부분을 긴 것부터 돌려준다. 제목 자체에
+ * `#` 나 `|` 가 든 노트가 있으므로 전체를 먼저 찾아보고 없을 때만 잘라 낸다.
+ * api/app/services/wikilinks.py 의 target_candidates 와 같은 규칙이다.
+ */
+function targetCandidates(target: string): string[] {
+  const out = [target];
+  const bar = target.indexOf("|");
+  // 표 안에서는 옵시디언이 별칭 구분자를 `\|` 로 쓴다.
+  const base = bar >= 0 ? target.slice(0, bar).replace(/\\$/, "") : target;
+  if (bar > 0) out.push(base);
+  for (let i = base.lastIndexOf("#"); i > 0; i = base.lastIndexOf("#", i - 1)) out.push(base.slice(0, i));
+  return out;
+}
+
+/** 같은 노트 안의 소제목 링크 (`[[#소제목]]`). */
+export function isSameNoteLink(target: string): boolean {
+  return target.trim().startsWith("#");
+}
+
+/** 없는 노트를 가리키는 링크를 눌러 새로 만들 때 쓸 대상 — 별칭과 소제목은 이름에 넣지 않는다. */
+export function linkTargetWithoutSuffix(target: string): string {
+  const base = target.split("|")[0].replace(/\\$/, "");
+  return base.replace(/^(.+?)#(?=\S).*$/, "$1").trim();
+}
+
 export function wikilinkDisplayLabel(target: string): string {
+  const bar = target.indexOf("|");
+  if (bar > 0) {
+    const alias = target.slice(bar + 1).trim();
+    if (alias) return alias;
+    target = target.slice(0, bar).replace(/\\$/, "");
+  }
   if (!target.includes("/")) return target;
   const title = target.slice(target.lastIndexOf("/") + 1);
   try { return decodeURIComponent(title); }
@@ -43,6 +75,14 @@ function pathKey(path: string): string {
 }
 
 export function resolveLink(target: string, notes: LinkCandidate[], sourceFolder: string | null): LinkCandidate[] {
+  for (const candidate of targetCandidates(target.trim())) {
+    const found = resolveExact(candidate, notes, sourceFolder);
+    if (found.length) return found;
+  }
+  return [];
+}
+
+function resolveExact(target: string, notes: LinkCandidate[], sourceFolder: string | null): LinkCandidate[] {
   const text = target.trim();
   if (text.includes("/")) return notes.filter((note) => pathKey(note.path) === pathKey(text));
   const matches = notes.filter((note) => note.title.trim().toLowerCase() === text.toLowerCase());

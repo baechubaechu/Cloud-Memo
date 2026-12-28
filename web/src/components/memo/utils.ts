@@ -8,6 +8,7 @@ export const REASON_LABEL: Record<NoteVersion["reason"], string> = {
   periodic_autosave: "자동 스냅샷",
   before_merge: "동기화 병합 직전",
   before_link_update: "링크 자동 갱신 직전",
+  before_import: "옵시디언에서 다시 가져오기 직전",
 };
 
 export function formatBytes(n: number): string {
