@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { EditorView } from "@codemirror/view";
 import { buildSlashCommands } from "./workbenchCommands";
-import type { SlashMenuState } from "./workbenchTypes";
+import type { SlashCommand, SlashMenuState } from "./workbenchTypes";
 
 type Options = {
   editorViewRef: RefObject<EditorView | null>;
@@ -13,12 +13,14 @@ type Options = {
   imageInputRef: RefObject<HTMLInputElement | null>;
   setDrawingMode: Dispatch<SetStateAction<boolean>>;
   startAudioRecording: () => void | Promise<void>;
+  /** 템플릿 항목. clearToken 은 입력한 `/검색어` 를 지운다. */
+  templateCommands: (clearToken: () => void) => SlashCommand[];
   /** 다른 대화상자가 떠 있으면 메뉴 키보드 처리를 멈춘다. */
   suspended: boolean;
 };
 
 export function useSlashMenu(options: Options) {
-  const { editorViewRef, insertTextAtCursor, imageInputRef, setDrawingMode, startAudioRecording, suspended } = options;
+  const { editorViewRef, insertTextAtCursor, imageInputRef, setDrawingMode, startAudioRecording, templateCommands, suspended } = options;
   const [slashMenu, setSlashMenu] = useState<SlashMenuState>(null);
   // 키보드/호버로 선택 중인 항목 인덱스. 메뉴가 열려 있는 동안만 의미 있음.
   const [slashSelected, setSlashSelected] = useState(0);
@@ -119,7 +121,7 @@ export function useSlashMenu(options: Options) {
     setDrawingMode,
     startAudioRecording,
     replaceSlashCommand,
-  });
+  }).concat(templateCommands(() => void replaceSlashCommand("")));
   const needle = slashMenu?.query.trim().toLowerCase() ?? "";
   const filteredSlashCommands = slashCommands.filter((cmd) => {
     if (!needle) return true;

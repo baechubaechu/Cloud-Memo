@@ -34,7 +34,9 @@ if ($lan) {
 
 Push-Location $webDir
 try {
-    if (-not (Test-Path (Join-Path $webDir "node_modules\next"))) {
+    # 처음이거나, git pull 로 package-lock.json 이 바뀌었으면 설치한다.
+    $installed = Join-Path $webDir "node_modules\.package-lock.json"
+    if (-not (Test-Path $installed) -or (Get-Item (Join-Path $webDir "package-lock.json")).LastWriteTime -gt (Get-Item $installed -Force).LastWriteTime) {
         Write-Host "==> npm install" -ForegroundColor Cyan
         npm install
     }

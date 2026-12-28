@@ -44,7 +44,8 @@
   날짜/시간은 기기 현지 시각, 생성 API 직접 호출은 UTC 기본(분 단위 timezone offset 전달 가능).
   기본 제목 날짜 치환 후 중복 번호 추가, 본문 제목 변수는 최종 제목 반영. 원본 양식은 유지.
   `python scripts/test_template_variables.py`, `node scripts/test_template_variables.cjs`로 치환 검증.
-  오프라인 생성·사용자 지정 날짜 형식은 후속. 현재 생성 기능은 온라인 전용.
+  **2026-12-28 Templater 문법으로 바꿈** — 해석은 전부 브라우저에서 한다. `docs/TEMPLATES.md` 가 기준.
+  오프라인 생성은 후속. 현재 생성 기능은 온라인 전용.
 
 ## 다음 세션 시작점
 

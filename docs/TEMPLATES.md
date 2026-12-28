@@ -1,0 +1,50 @@
+# 노트 템플릿
+
+옵시디언 Templater 플러그인의 문법을 쓴다. 제목과 본문 모두에서 동작한다.
+
+## 문법
+
+| 쓰는 법 | 결과 |
+| --- | --- |
+| `{{date}}` `{{time}}` `{{title}}` | 오늘 날짜, 지금 시각, 노트 제목 |
+| `{{date:YYYY년 M월 D일 dddd}}` | 날짜 형식 지정 ([moment 형식](https://momentjs.com/docs/#/displaying/format/), 요일은 한국어) |
+| `{{date-1d}}` `{{date+1w:MM/DD}}` | 날짜 계산. 단위는 `d` `w` `M` `y` `h` `m` |
+| `<% 식 %>` | 식의 결과를 넣는다 |
+| `<%* 코드 %>` | 자바스크립트를 실행한다. `tR += "글"` 로 글을 더한다 |
+| `<%-` `-%>` / `<%_` `_%>` | 앞뒤의 줄바꿈 하나 / 공백 전부를 지운다 |
+
+`<% %>` 안에서는 `await` 를 빠뜨려도 된다. `<%* %>` 코드에서 값을 받아 쓸 때는 `await` 가 필요하다.
+
+### 쓸 수 있는 기능
+
+- `tp.date`: `now(형식, 더할 날수, 기준 날짜, 기준 형식)`, `yesterday`, `tomorrow`, `weekday(형식, 요일)`
+- `tp.file`: `title`, `content`, `tags`, `folder()`, `path()`, `creation_date()`, `last_modified_date()`,
+  `cursor(번호)`, `selection()`, `exists(노트)`, `include(템플릿 이름 또는 노트)`,
+  `move(경로)`·`rename(제목)` (새 노트를 만들 때만, 없는 폴더는 만든다)
+- `tp.system`: `prompt`, `suggester`, `multi_suggester`, `clipboard`
+- `moment`
+
+### Templater 와 다른 점
+
+- 없는 것: `tp.web`, `tp.user`, `tp.frontmatter`, `tp.obsidian`, `tp.app`, `tp.hooks`, `tp.config`, `tp.file.create_new`,
+  `tp.file.find_tfile`, `tp.file.cursor_append`. 쓰면 어떤 기능이 없는지 알려 준다.
+- 커서는 번호가 가장 작은 자리 한 곳에만 간다.
+- `include` 로 노트를 불러오면 글로만 넣는다. 그 안의 `<% %>` 는 실행하지 않는다 (템플릿을 불러오면 실행한다).
+- 입력창에서 「취소」나 Esc 를 누르면 템플릿 전체를 그만두고 노트를 만들지 않는다. 「건너뛰기」가 `null` 을 돌려준다.
+
+## 오늘 노트
+
+템플릿 하나에 「오늘 노트로 사용」을 켠다. 「오늘 노트 열기」(왼쪽 막대, `Ctrl+K`)와 그 템플릿의 단축키가
+제목 양식(보통 `{{date}}`)으로 제목을 정하고, 대상 폴더와 하위 폴더에 그 제목의 노트가 있으면 열고 없으면 만든다.
+대상 폴더를 정하지 않으면 모든 폴더에서 찾는다.
+
+## 구현
+
+- `web/src/components/memo/templateRuntime.js` — 문법 해석과 `tp`. 앱 번들과 섞이지 않고 원문(`rawLoader.cjs`)으로 읽는다.
+- `templateSandbox.ts` — 출처 없는 sandbox iframe 안의 워커에서 실행. 로그인 토큰·저장소·네트워크에 닿지 못하고,
+  `TemplateHost` 에 적힌 부탁(입력창, 노트 읽기 등)만 할 수 있다. 입력을 기다리는 시간을 빼고 10초가 지나면 끊는다.
+  배포 CSP 의 `worker-src` 에 `blob:` 이 필요하다 (`caddy/`).
+- `useTemplates.ts` — 새 노트·오늘 노트·삽입·미리보기.
+- 서버는 양식을 그대로 보관한다 (`daily` 는 사용자마다 하나). `POST /api/notes` 의 `template_id` 는 `{{date}}`·`{{time}}`·
+  `{{title}}` 만 바꾸는 간단한 길이고 앱은 쓰지 않는다.
+- 테스트: `node scripts/test_template_variables.cjs`, `scripts/test_templates_api.py`.

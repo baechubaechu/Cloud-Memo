@@ -20,7 +20,8 @@ VENV_PY="$API_DIR/.venv/bin/python"
 LOG_DIR="$REPO_ROOT/data/dev-logs"
 
 SUDO=""
-if [[ "$(id -u)" -ne 0 ]]; then SUDO="sudo"; fi
+AS_POSTGRES="runuser -u postgres --"
+if [[ "$(id -u)" -ne 0 ]]; then SUDO="sudo"; AS_POSTGRES="sudo -u postgres"; fi
 
 export DATABASE_URL="postgresql://memo:memo@localhost:5432/memo"
 export JWT_SECRET="dev-local-secret-change-me-not-for-production"
@@ -63,10 +64,10 @@ cmd_setup() {
   start_postgres
 
   echo "==> DB·계정 생성 (memo/memo, 이미 있으면 skip)"
-  $SUDO -u postgres psql -qtc "SELECT 1 FROM pg_roles WHERE rolname='memo'" | grep -q 1 \
-    || $SUDO -u postgres psql -qc "CREATE ROLE memo LOGIN PASSWORD 'memo'"
-  $SUDO -u postgres psql -qtc "SELECT 1 FROM pg_database WHERE datname='memo'" | grep -q 1 \
-    || $SUDO -u postgres psql -qc "CREATE DATABASE memo OWNER memo"
+  $AS_POSTGRES psql -qtc "SELECT 1 FROM pg_roles WHERE rolname='memo'" | grep -q 1 \
+    || $AS_POSTGRES psql -qc "CREATE ROLE memo LOGIN PASSWORD 'memo'"
+  $AS_POSTGRES psql -qtc "SELECT 1 FROM pg_database WHERE datname='memo'" | grep -q 1 \
+    || $AS_POSTGRES psql -qc "CREATE DATABASE memo OWNER memo"
 
   if [[ ! -x "$VENV_PY" ]]; then
     echo "==> api/.venv 생성"

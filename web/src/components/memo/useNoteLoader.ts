@@ -69,6 +69,7 @@ export function useNoteLoader(options: Options) {
 
   /** create 직후 해당 노트가 마운트되면 제목으로 포커스 (useLayoutEffect에서 소비) */
   const pendingFocusNewNoteRef = useRef<string | null>(null);
+  const armTitleFocusGuardRef = useRef<{ noteId: string; dispose: () => void } | null>(null);
 
   /**
    * 노트를 에디터에 띄우고 저장 기준점을 맞춘다. pending(기기에 남은 못 보낸 초안)이 있으면
@@ -180,8 +181,9 @@ export function useNoteLoader(options: Options) {
    * 새 노트를 만들고 받은 NoteDetail 을 그대로 활성화한다. loadNote 와 달리
    * api.getNote 를 다시 부르지 않아 await 사이의 렌더 사이클을 줄이고,
    * 그 직후 armTitleFocusGuard 로 제목에 포커스를 강제로 머무르게 한다.
+   * bodyCursor 를 주면 제목 대신 본문의 그 자리에 캐럿을 둔다 (템플릿의 커서 위치).
    */
-  async function activateFreshDraft(draft: NoteDetail): Promise<void> {
+  async function activateFreshDraft(draft: NoteDetail, opts: { bodyCursor?: number } = {}): Promise<void> {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -194,7 +196,9 @@ export function useNoteLoader(options: Options) {
       if (!(await flushOverlayForNote(prevId))) return;
     }
 
-    pendingFocusNewNoteRef.current = draft.id;
+    const { bodyCursor } = opts;
+    armTitleFocusGuardRef.current?.dispose();
+    pendingFocusNewNoteRef.current = bodyCursor === undefined ? draft.id : null;
 
     flushSync(() => {
       resetLastDocCursor();
@@ -202,6 +206,16 @@ export function useNoteLoader(options: Options) {
       showNote(draft);
       setSaveState("saved");
     });
+
+    if (bodyCursor !== undefined) {
+      // 노트가 바뀌면 에디터가 새로 만들어진다. 화면에 올라온 뒤에 옮긴다.
+      window.setTimeout(() => {
+        const view = editorViewRef.current;
+        if (!view || activeNoteIdRef.current !== draft.id) return;
+        view.dispatch({ selection: { anchor: Math.min(bodyCursor, view.state.doc.length) }, scrollIntoView: true });
+        view.focus();
+      }, 120);
+    }
 
     void reloadNotes();
   }
@@ -211,7 +225,6 @@ export function useNoteLoader(options: Options) {
    * - CodeMirror 가 마운트되며 본문에 focus 가 들어가는 시점을 capture focusin 으로 즉시 가로채 제목으로 되돌린다.
    * - 약 700ms 간 짧은 간격으로 재시도해서 어떤 비동기 effect 뒤에도 안정적으로 제목에 머문다.
    */
-  const armTitleFocusGuardRef = useRef<{ noteId: string; dispose: () => void } | null>(null);
   const armTitleFocusGuard = useCallback((noteId: string) => {
     armTitleFocusGuardRef.current?.dispose();
     pendingFocusNewNoteRef.current = noteId;
