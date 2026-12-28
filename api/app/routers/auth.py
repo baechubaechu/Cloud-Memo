@@ -26,12 +26,12 @@ _failed_attempts = 0
 _locked_until = 0.0
 
 
-def _seconds_locked() -> int:
+def seconds_locked() -> int:
     with _throttle_lock:
         return max(0, int(_locked_until - time.monotonic() + 0.999))
 
 
-def _record_login(success: bool) -> None:
+def record_login(success: bool) -> None:
     global _failed_attempts, _locked_until
     with _throttle_lock:
         if success:
@@ -66,7 +66,7 @@ def login_form(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
 
     `username`은 호환성을 위해 받지만 사용하지 않는다.
     """
-    wait = _seconds_locked()
+    wait = seconds_locked()
     if wait > 0:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -75,7 +75,7 @@ def login_form(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
         )
     user = _single_user(db)
     ok = verify_password(form.password, user.hashed_password)
-    _record_login(ok)
+    record_login(ok)
     if not ok:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     return _issue_token(user)

@@ -185,20 +185,92 @@ class NoteTombstone(Base):
     deleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-class AiJob(Base):
-    __tablename__ = "ai_jobs"
+class AgentToken(Base):
+    """AI 연결 하나 (AI 마다 따로 발급). 토큰 원문은 저장하지 않고 해시만 둔다."""
+
+    __tablename__ = "agent_tokens"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
-    target_note_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("notes.id", ondelete="SET NULL"), nullable=True
-    )
-    job_type: Mapped[str] = mapped_column(String(64), nullable=False)
-    status: Mapped[str] = mapped_column(String(32), server_default="queued", default="queued", nullable=False)
-    worker_type: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    input_payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=jsonb_default_empty())
-    result_payload: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    # 쓸 수 있는 폴더 id 목록 (그 하위 폴더 포함). 최상위(폴더 없음)에는 쓸 수 없다.
+    allowed_folder_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentWrite(Base):
+    """AI 가 한 번에 쓴 묶음 — 작성자 기록, 중복 방지, 취소의 단위."""
+
+    __tablename__ = "agent_writes"
+    __table_args__ = (UniqueConstraint("token_id", "idempotency_key", name="uq_agent_writes_token_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
+    token_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("agent_tokens.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # create | append
+    # 노트가 완전히 지워져도 기록은 남긴다 (그래서 FK 를 걸지 않는다).
+    note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    note_title: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # create: 만든 본문 전체. append: 본문에 실제로 들어간 문자열 그대로 (앞뒤 줄바꿈 포함) — 취소할 때 이 문자열을 찾아 지운다.
+    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    response: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    undone_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentLog(Base):
+    """AI 입구로 들어온 요청 기록 (거절된 것 포함). 토큰 값은 남기지 않는다."""
+
+    __tablename__ = "agent_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    token_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[int] = mapped_column(Integer, nullable=False)
+    note_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
+    size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class OAuthClient(Base):
+    """OAuth 로 붙는 AI 앱이 스스로 등록한 클라이언트 (동적 등록)."""
+
+    __tablename__ = "oauth_clients"
+
+    client_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    redirect_uris: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class OAuthCode(Base):
+    """사용자가 승인한 직후 한 번만 토큰으로 바꿀 수 있는 코드 (해시로 저장, 수 분 뒤 만료)."""
+
+    __tablename__ = "oauth_codes"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    client_id: Mapped[str] = mapped_column(String(64), ForeignKey("oauth_clients.client_id", ondelete="CASCADE"))
+    token_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("agent_tokens.id", ondelete="CASCADE"))
+    redirect_uri: Mapped[str] = mapped_column(Text, nullable=False)
+    code_challenge: Mapped[str] = mapped_column(String(128), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class OAuthToken(Base):
+    """OAuth 로 발급한 접근·갱신 토큰 (해시로 저장). 권한은 연결된 AI 연결(agent_tokens)을 그대로 따른다."""
+
+    __tablename__ = "oauth_tokens"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    client_id: Mapped[str] = mapped_column(String(64), ForeignKey("oauth_clients.client_id", ondelete="CASCADE"))
+    token_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("agent_tokens.id", ondelete="CASCADE"))
+    access_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    refresh_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
+    access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

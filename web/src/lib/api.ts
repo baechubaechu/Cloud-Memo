@@ -109,7 +109,7 @@ export type NoteVersion = {
   version_index: number;
   title: string;
   content: string;
-  reason: "manual" | "before_delete" | "before_ai_edit" | "restore" | "periodic_autosave" | "before_merge" | "before_link_update" | "before_import";
+  reason: "manual" | "before_delete" | "before_ai_edit" | "restore" | "periodic_autosave" | "before_merge" | "before_link_update" | "before_import" | "ai_undo";
   created_at: string;
 };
 
@@ -120,18 +120,28 @@ export type StorageUsage = {
   attachments_count: number;
 };
 
-export type AiJob = {
+/** AI 연결 하나 (AI 마다 따로 만든다). 토큰 원문은 만들 때 한 번만 받는다. */
+export type AgentConnection = {
   id: string;
-  job_type: string;
-  target_note_id: string | null;
-  status: "queued" | "running" | "completed" | "failed" | "cancelled";
-  worker_type: string | null;
-  input_payload: Record<string, unknown>;
-  result_payload: Record<string, unknown> | null;
-  error_message: string | null;
-  created_at: string;
-  started_at: string | null;
-  completed_at: string | null;
+  name: string;
+  folder_ids: string[];
+  created_at: string | null;
+  last_used_at: string | null;
+  revoked_at: string | null;
+};
+
+/** AI 가 한 번에 쓴 묶음 — 기록과 취소의 단위. */
+export type AgentWrite = {
+  id: string;
+  token_id: string;
+  token_name: string;
+  kind: "create" | "append";
+  note_id: string;
+  note_title: string;
+  excerpt: string;
+  chars: number;
+  created_at: string | null;
+  undone_at: string | null;
 };
 
 export type ListNotesQuery = {
@@ -384,19 +394,28 @@ async function storageUsage(token: string) {
   return fetchJson("/api/storage/usage", {}, token) as Promise<StorageUsage>;
 }
 
-async function listAiJobs(token: string) {
-  return fetchJson("/api/ai-jobs", {}, token) as Promise<AiJob[]>;
+async function listAgentConnections(token: string) {
+  return fetchJson("/api/agent-tokens", {}, token) as Promise<AgentConnection[]>;
 }
 
-async function createAiJob(
-  token: string,
-  body: { job_type: string; target_note_id?: string; worker_type?: string; input_payload?: Record<string, unknown> },
-) {
+async function createAgentConnection(token: string, body: { name: string; folder_ids: string[] }) {
   return fetchJson(
-    "/api/ai-jobs",
+    "/api/agent-tokens",
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
     token,
-  ) as Promise<AiJob>;
+  ) as Promise<AgentConnection & { token: string }>;
+}
+
+async function revokeAgentConnection(token: string, id: string) {
+  return fetchJson(`/api/agent-tokens/${id}`, { method: "DELETE" }, token) as Promise<AgentConnection>;
+}
+
+async function listAgentWrites(token: string) {
+  return fetchJson("/api/agent-writes", {}, token) as Promise<AgentWrite[]>;
+}
+
+async function undoAgentWrite(token: string, id: string) {
+  return fetchJson(`/api/agent-writes/${id}/undo`, { method: "POST" }, token) as Promise<AgentWrite>;
 }
 
 async function downloadMarkdownExport(token: string) {
@@ -445,7 +464,10 @@ export const api = {
   attachmentThumbnailUrl,
   storageUsage,
   syncChanges,
-  listAiJobs,
-  createAiJob,
+  listAgentConnections,
+  createAgentConnection,
+  revokeAgentConnection,
+  listAgentWrites,
+  undoAgentWrite,
   downloadMarkdownExport,
 };

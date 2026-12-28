@@ -99,6 +99,10 @@
   (허브) Caddy 가 80 포트 하나만 열고 HTTPS 는 `tailscale serve --bg 80` — 실제 허브에서는 미확인.
   (백업) compose 의 `memo-backup` 이 매일 DB 덤프·첨부 묶음, 로컬은 `scripts/backup.ps1`.
   (도구) ESLint 설정, `scripts/test-live.sh`(임시 DB 에서 전체 테스트), `scripts/test_auth.py`, GitHub Actions CI.
+- 2026-12-28: **AI 가 노트를 쓰는 통로** — AI 연결(토큰·허용 폴더·폐기), 찾기·새 노트·끝에 이어 쓰기 API
+  (`/api/agent/v1`), 중복 방지 키, 요청·크기 제한, 요청 기록, 묶음 단위 취소. 같은 함수를 감싼 MCP 주소(`/mcp`)와
+  ChatGPT 용 OAuth(`/oauth/*`). 앱에 「AI 연결」 창. 쓰이지 않던 `ai_jobs` 큐와 `worker/` 는 제거(마이그레이션 006).
+  상세는 `docs/AI_CHANNEL.md`. 실제 Claude·ChatGPT 연결과 예약 실행은 서버 배포 뒤 확인 예정.
 - 2026-10-15: 최근 커밋 리뷰 반영 — 제목 타이핑 중에는 링크 자동 수정을 미루고 확정 때 한 번만
   (`update_links`, 서버가 원래 이름 기억), 제목 중복 409 때 본문은 저장, 링크 제목 안 서식 문자로
   HTML 이 깨지던 문제 수정. 링크 검색은 `[[` 가 있는 노트만 읽음.
