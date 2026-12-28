@@ -6,6 +6,9 @@
 /** 노트 리스트 모드: 일반 / 즐겨찾기 / 아카이브 / 휴지통. */
 export type ListMode = "active" | "favorite" | "archive" | "trash";
 
+/** 사이드바 목록(폴더와 노트)을 한 번이라도 받았는지. 받은 뒤에는 실패해도 있던 목록을 그대로 보여 준다. */
+export type ListStatus = "loading" | "failed" | "ready";
+
 /** 우측 "할 일" 패널이 들고 있는 한 줄짜리 체크리스트 항목. */
 export type TodoPanelItem = {
   id: string;

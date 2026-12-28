@@ -324,8 +324,9 @@ async function listNotes(token: string, params: ListNotesQuery = {}) {
   return fetchJson(`/api/notes${qs}`, {}, token) as Promise<NoteListItem[]>;
 }
 
-async function searchNotes(token: string, q: string, opts: { trash?: boolean; archived?: boolean } = {}) {
+async function searchNotes(token: string, q: string, opts: { trash?: boolean; archived?: boolean; limit?: number } = {}) {
   const sp = new URLSearchParams({ q });
+  if (opts.limit) sp.set("limit", String(opts.limit));
   if (opts.trash) sp.set("trash", "true");
   if (opts.archived !== undefined) sp.set("archived", opts.archived ? "true" : "false");
   return fetchJson(`/api/search?${sp}`, {}, token) as Promise<NoteListItem[]>;
