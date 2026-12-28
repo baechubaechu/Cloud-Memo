@@ -606,12 +606,13 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                   슬래시 커맨드 · ↑↓ 이동 · Enter 실행 · Esc 닫기
                 </div>
                 <div className="max-h-72 overflow-y-auto py-1">
-                  {filteredSlashCommands.slice(0, 8).map((cmd, idx) => {
+                  {filteredSlashCommands.map((cmd, idx) => {
                     const selected = idx === slashSelected;
                     return (
                       <button
                         key={cmd.id}
                         type="button"
+                        ref={selected ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
                         className={`block w-full px-3 py-2 text-left ${
                           selected ? "bg-indigo-50" : "hover:bg-black/5"
                         }`}

@@ -48,6 +48,25 @@ export function insertTextAtCursor(view: EditorView | null, insertText: string):
   return true;
 }
 
+/** 템플릿을 넣을 자리. 고른 글이 있으면 그 범위. */
+export function templateInsertRange(view: EditorView): { from: number; to: number } {
+  const { from, to } = view.state.selection.main;
+  if (from !== to) return { from, to };
+  const pos = chooseInsertPos(view);
+  return { from: pos, to: pos };
+}
+
+/** from~to 를 템플릿 결과로 바꾸고, 템플릿이 정한 자리(없으면 끝)에 캐럿을 둔다. */
+export function insertTemplateText(view: EditorView, from: number, to: number, text: string, cursor: number | null): void {
+  const length = view.state.doc.length;
+  const start = Math.min(from, length);
+  view.dispatch({
+    changes: { from: start, to: Math.min(Math.max(to, start), length), insert: text },
+    selection: { anchor: start + (cursor ?? text.length) },
+    scrollIntoView: true,
+  });
+}
+
 /** 업로드한 첨부를 본문에 넣을 마커. 이미지·오디오는 미리보기로 그려진다. */
 export function buildAttachmentMarker(att: { id: string; original_filename: string; kind?: string }): string {
   const safeName = att.original_filename.replaceAll("]", "").replaceAll("[", "");

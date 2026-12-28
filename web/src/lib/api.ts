@@ -30,6 +30,8 @@ export type NoteTemplate = {
   content: string;
   shortcut: string | null;
   target_folder_id: string | null;
+  /** "오늘 노트 열기" 가 쓰는 템플릿. 한 개만 켜진다. */
+  daily: boolean;
 };
 export type TemplateBody = Omit<NoteTemplate, "id">;
 export type TemplateSettings = {
@@ -285,7 +287,7 @@ async function searchNotes(token: string, q: string, opts: { trash?: boolean; ar
 
 async function createNote(
   token: string,
-  payload: { title?: string; content?: string; folder_id?: string | null; tag_ids?: string[]; template_id?: string; template_timezone_offset?: number },
+  payload: { title?: string; content?: string; folder_id?: string | null; tag_ids?: string[] },
 ) {
   return fetchJson(
     "/api/notes",

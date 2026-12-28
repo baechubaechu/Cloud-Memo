@@ -31,7 +31,11 @@ def checked_body(body: TemplateBody, settings: TemplateSettings, exclude=None):
             raise HTTPException(status_code=409, detail="다른 템플릿에서 사용 중인 단축키입니다.")
 
 
-def commit_settings(db, me, settings):
+def commit_settings(db, me, settings, daily_id=None):
+    """daily_id 를 주면 '오늘 노트' 표시를 그 템플릿에만 남긴다."""
+    if daily_id is not None:
+        for template in settings.templates:
+            template.daily = template.id == daily_id
     save_settings(me, settings)
     touch_meta(db)
     db.commit()
@@ -51,8 +55,9 @@ def create_template(body: TemplateBody, db: Db, me: CurrentUser):
         raise HTTPException(status_code=400, detail="템플릿은 최대 100개까지 만들 수 있습니다.")
     require_folder(db, me.id, body.target_folder_id)
     checked_body(body, settings)
-    settings.templates.append(TemplateOut(id=uuid.uuid4(), **body.model_dump()))
-    return commit_settings(db, me, settings)
+    template = TemplateOut(id=uuid.uuid4(), **body.model_dump())
+    settings.templates.append(template)
+    return commit_settings(db, me, settings, template.id if body.daily else None)
 
 
 @router.put("/{template_id}", response_model=TemplateSettings)
@@ -65,7 +70,7 @@ def update_template(template_id: uuid.UUID, body: TemplateBody, db: Db, me: Curr
     require_folder(db, me.id, body.target_folder_id)
     checked_body(body, settings, template_id)
     settings.templates[position] = TemplateOut(id=template_id, **body.model_dump())
-    return commit_settings(db, me, settings)
+    return commit_settings(db, me, settings, template_id if body.daily else None)
 
 
 @router.delete("/{template_id}", response_model=TemplateSettings)

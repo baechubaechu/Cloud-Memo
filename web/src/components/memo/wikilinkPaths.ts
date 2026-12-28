@@ -28,6 +28,20 @@ export function folderLinkPath(folderId: string | null, folders: LinkFolder[]): 
   return parts.length ? `/${parts.join("/")}` : "";
 }
 
+/** 최상위부터의 폴더 이름 (링크용 인코딩 없이). */
+export function folderNames(folderId: string | null, folders: LinkFolder[]): string[] {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (let id = folderId; id && !seen.has(id);) {
+    seen.add(id);
+    const folder = folders.find((item) => item.id === id);
+    if (!folder) break;
+    names.unshift(folder.name);
+    id = folder.parent_id;
+  }
+  return names;
+}
+
 export function buildLinkCandidates(notes: LinkNote[], folders: LinkFolder[]): LinkCandidate[] {
   return notes.flatMap((note) => {
     const parent = folderLinkPath(note.folder_id, folders);

@@ -116,6 +116,19 @@ def main():
             assert raw["title"] == "직접 {{date}}" and raw["content"] == "{{date}}"
             invalid_offset = client.post("/api/notes", json={"template_id": second, "template_timezone_offset": 841})
             assert invalid_offset.status_code == 422
+            # Only one template can drive "open today's note".
+            def daily_ids():
+                return [t["id"] for t in request("GET", "/api/templates")["templates"] if t["daily"]]
+            daily_before = daily_ids()
+            assert first not in daily_before and second not in daily_before
+            request("PUT", f"/api/templates/{first}", {**body, "daily": True})
+            assert daily_ids() == [first]
+            request("PUT", f"/api/templates/{second}", {**variable_body, "daily": True})
+            assert daily_ids() == [second]
+            request("PUT", f"/api/templates/{first}", body)
+            assert daily_ids() == [second]
+            request("PUT", f"/api/templates/{second}", variable_body)
+            assert daily_ids() == []
             deleted = request("DELETE", f"/api/templates/{first}")
             templates.remove(first)
             assert all(t["id"] != first for t in deleted["templates"])

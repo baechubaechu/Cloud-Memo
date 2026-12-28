@@ -37,6 +37,7 @@ import { WorkbenchRightPanel } from "./WorkbenchRightPanel";
 import { WorkbenchEditorCard } from "./WorkbenchEditor";
 import { buildAppCommands } from "./workbenchCommands";
 import { TemplateManager } from "./TemplateManager";
+import { TemplatePrompt, type TemplatePromptState } from "./TemplatePrompt";
 import { AgentManager } from "./AgentManager";
 import { useAttachments } from "./useAttachments";
 import { insertTextAtCursor } from "./editorInsert";
@@ -102,6 +103,8 @@ export function MemoWorkbench({
   const [linkNotes, setLinkNotes] = useState<LinkNote[]>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
   const [templateDialog, setTemplateDialog] = useState<boolean | null>(null);
+  // 실행 중인 템플릿이 띄운 입력창.
+  const [templatePrompt, setTemplatePrompt] = useState<TemplatePromptState | null>(null);
   const [agentDialog, setAgentDialog] = useState(false);
   const linkCandidates = useMemo(() => buildLinkCandidates(linkNotes, folders), [linkNotes, folders]);
   // 확장(위키링크 자동완성)·백링크처럼 목록이 바뀔 때마다 다시 만들면 안 되는 곳은 ref 로 읽는다.
@@ -158,7 +161,8 @@ export function MemoWorkbench({
   const [drawingWidth, setDrawingWidth] = useState(2.5);
   const overlayHandleRef = useRef<OverlayDrawingLayerHandle | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const palette = useCommandPalette({ suspended: !!templateDialog || agentDialog || !!confirmDialog });
+  const modalOpen = !!templateDialog || agentDialog || !!confirmDialog || !!templatePrompt;
+  const palette = useCommandPalette({ suspended: modalOpen });
   // 위키링크 자동완성은 ./wikilinkExtension 의 CodeMirror autocomplete 확장이
   // 직접 들고 있다. 메뉴 상태 / 키보드 선택 / DOM 좌표 추적 모두 CodeMirror 가
   // 관리하므로 React state 는 두지 않는다.
@@ -468,7 +472,7 @@ export function MemoWorkbench({
     closeActiveNote,
     selectedFolderId,
     setSelectedFolderId,
-    suspended: !!templateDialog || agentDialog || !!confirmDialog,
+    suspended: modalOpen,
   });
 
   // ---------- 노트 열기 ----------
@@ -605,7 +609,6 @@ export function MemoWorkbench({
   const {
     handleNewNoteIn,
     handleNewNote,
-    handleOpenTodayNote,
     handleMoveNoteFolder,
     toggleTagForActive,
     createTagForActive,
@@ -710,18 +713,27 @@ export function MemoWorkbench({
   });
 
   // ---------- 템플릿 ----------
-  const { handleTemplateNote, handleTemplateInsert, templateCommands } = useTemplates({
+  const {
+    handleOpenTodayNote,
+    handleTemplateNote,
+    handleTemplateInsert,
+    previewTemplate,
+    templateCommands,
+    templateSlashCommands,
+  } = useTemplates({
     token,
     session,
     templateSettings,
     folders,
-    templateDialog,
+    linkCandidatesRef,
     setTemplateDialog,
-    confirmOpen: !!confirmDialog,
-    paletteOpen: palette.open,
+    setTemplatePrompt,
+    suspended: modalOpen || palette.open,
+    loadNote,
     activateFreshDraft,
     flushDraftForNote,
     flushOverlayForNote,
+    refreshMeta,
     setExpandedFolders,
     setSelectedFolderId,
     setError,
@@ -756,7 +768,8 @@ export function MemoWorkbench({
     imageInputRef,
     setDrawingMode,
     startAudioRecording: audioRecorder.start,
-    suspended: !!templateDialog || agentDialog || !!confirmDialog,
+    templateCommands: templateSlashCommands,
+    suspended: modalOpen,
   });
 
   // ---------- 에디터 확장 (위키링크 이동·자동완성, 첨부 넣기, 슬래시 메뉴) ----------
@@ -784,6 +797,7 @@ export function MemoWorkbench({
       onToggleSidebar={() => setSidebarCollapsed((v) => !v)}
       newNoteDisabled={debouncedQuery.length >= 1}
       onNewNote={handleNewNote}
+      onOpenToday={() => void handleOpenTodayNote()}
       mode={mode}
       onModeChange={(next) => {
         setMode(next);
@@ -995,10 +1009,11 @@ export function MemoWorkbench({
         token={token} settings={templateSettings} folders={folders}
         onSettings={(settings) => { setTemplateSettings(settings); void offlineStore.setKv("templates", settings); }}
         onClose={() => setTemplateDialog(null)} onCreate={handleTemplateNote}
-        canInsert={!!activeNote && !activeNote.deleted_at} onInsert={handleTemplateInsert}
+        canInsert={!!activeNote && !activeNote.deleted_at} onInsert={handleTemplateInsert} onPreview={previewTemplate}
         confirm={(message) => askConfirm({ title: "템플릿 변경", message, confirmLabel: "확인" })}
-        confirmationOpen={!!confirmDialog}
+        confirmationOpen={!!confirmDialog || !!templatePrompt}
       /> : null}
+      {templatePrompt ? <TemplatePrompt key={templatePrompt.id} state={templatePrompt} /> : null}
       {agentDialog ? (
         <AgentManager
           token={token}

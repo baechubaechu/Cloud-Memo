@@ -24,7 +24,7 @@ export type AppCommandDeps = {
   imageInputRef: RefObject<HTMLInputElement | null>;
   searchInputRef: RefObject<HTMLInputElement | null>;
   handleNewNote: () => void | Promise<void>;
-  handleOpenTodayNote: () => void | Promise<void>;
+  handleOpenTodayNote: () => unknown;
   handleExport: () => void | Promise<void>;
 };
 
@@ -54,7 +54,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     {
       id: "today-note",
       title: "오늘 노트 열기",
-      description: `${todayNoteTitle()} 노트를 열거나 새로 만들기`,
+      description: "오늘 노트를 열거나 새로 만들기",
       shortcut: "Daily",
       keywords: "daily today 오늘 데일리 날짜",
       run: () => void handleOpenTodayNote(),

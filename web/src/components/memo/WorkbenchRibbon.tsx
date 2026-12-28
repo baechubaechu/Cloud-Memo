@@ -1,8 +1,8 @@
-// 데스크톱 왼쪽 세로 아이콘 막대: 사이드바 접기, 새 노트, 목록 모드(전체·즐겨찾기·아카이브·휴지통),
+// 데스크톱 왼쪽 세로 아이콘 막대: 사이드바 접기, 새 노트, 오늘 노트, 목록 모드(전체·즐겨찾기·아카이브·휴지통),
 // 템플릿 관리, AI 연결, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
 
 import type { ReactElement } from "react";
-import { IconArchive, IconFile, IconLink, IconList, IconLogOut, IconPlus, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
+import { IconArchive, IconCalendar, IconFile, IconLink, IconList, IconLogOut, IconPlus, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
 import type { ListMode } from "./workbenchTypes";
 
 const RIBBON_MODES: Array<{ key: ListMode; label: string; Icon: typeof IconList }> = [
@@ -18,6 +18,7 @@ type Props = {
   /** 검색 중에는 새 노트를 만들지 않는다. */
   newNoteDisabled: boolean;
   onNewNote: () => void;
+  onOpenToday: () => void;
   mode: ListMode;
   onModeChange: (mode: ListMode) => void;
   onOpenTemplates: () => void;
@@ -26,7 +27,7 @@ type Props = {
 };
 
 export function WorkbenchRibbon(props: Props): ReactElement {
-  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onLogout } = props;
+  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, onOpenToday, mode, onModeChange, onOpenTemplates, onOpenAgents, onLogout } = props;
   return (
     <div className="flex h-full w-11 flex-col items-center gap-1 border-r border-ink-900/10 bg-[#f4f4f3] py-2 text-ink-900/55">
       <button
@@ -48,6 +49,15 @@ export function WorkbenchRibbon(props: Props): ReactElement {
         className="grid h-8 w-8 place-items-center rounded-md hover:bg-black/5 hover:text-ink-900 disabled:opacity-30"
       >
         <IconPlus size={16} />
+      </button>
+      <button
+        type="button"
+        title="오늘 노트 열기"
+        aria-label="오늘 노트 열기"
+        onClick={onOpenToday}
+        className="grid h-8 w-8 place-items-center rounded-md hover:bg-black/5 hover:text-ink-900"
+      >
+        <IconCalendar size={16} />
       </button>
       {RIBBON_MODES.map((m) => {
         const isOn = mode === m.key;
