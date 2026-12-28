@@ -39,7 +39,8 @@ from app.schemas import (
 )
 from app.services.search_query import split_query as _split_query
 from app.services.storage import resolve_storage_path
-from app.services.note_names import UNTITLED, choose_note_title, lock_note_names, name_key
+from app.services.note_ops import create_note_record
+from app.services.note_names import UNTITLED, choose_note_title, free_title, lock_note_names, name_key
 from app.services.sync import add_tombstone, merge_text_checked, remove_tombstone, touch_note
 from app.services.versions import maybe_snapshot_before_update
 from app.services.templates import load_settings
@@ -279,11 +280,8 @@ def create_note(body: NoteCreate, db: Db, me: CurrentUser):
             number += 1
     title = choose_note_title(db, me.id, body.folder_id, requested_title)
     content = render_template(template.content, title, now) if template and "content" not in body.model_fields_set else body.content
-    n = Note(user_id=me.id, title=title, content=content, folder_id=body.folder_id)
-    db.add(n)
-    db.flush()
+    n = create_note_record(db, me.id, title=title, content=content, folder_id=body.folder_id)
     _sync_tags(n, body.tag_ids, db)
-    touch_note(db, n)
     db.commit()
     n = _load_with_relations(db, n.id, me.id)
     assert n is not None
@@ -324,7 +322,7 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
                 conflict_copy = Note(
                     user_id=me.id,
                     folder_id=n.folder_id,
-                    title=_free_title(db, me.id, n.folder_id, f"{n.title.strip() or UNTITLED} (충돌 사본)"),
+                    title=free_title(db, me.id, n.folder_id, f"{n.title.strip() or UNTITLED} (충돌 사본)"),
                     content=mine,
                 )
                 db.add(conflict_copy)
@@ -450,22 +448,6 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
     return result
 
 
-def _free_title(db: Session, user_id: uuid_pkg.UUID, folder_id: Optional[uuid_pkg.UUID], wanted: str) -> str:
-    """그 폴더에서 비어 있는 이름. 이미 있으면 `이름 2`, `이름 3` … (lock_note_names 아래에서 부른다)."""
-    occupied = {
-        name_key(t)
-        for t in db.scalars(
-            select(Note.title).where(Note.user_id == user_id, Note.folder_id == folder_id, Note.deleted_at.is_(None))
-        )
-    }
-    candidate = wanted
-    number = 2
-    while name_key(candidate) in occupied:
-        candidate = f"{wanted} {number}"
-        number += 1
-    return candidate
-
-
 @router.delete("/trash", response_model=dict)
 def empty_trash(db: Db, me: CurrentUser):
     """휴지통을 비운다 — 안에 있던 노트를 첨부·버전과 함께 완전히 지운다."""
@@ -523,7 +505,7 @@ def restore_note(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
             select(Note.title).where(Note.user_id == me.id, Note.folder_id == n.folder_id, Note.deleted_at.is_(None))
         )
     }
-    title = wanted if name_key(wanted) not in occupied else _free_title(db, me.id, n.folder_id, f"{wanted} (복원)")
+    title = wanted if name_key(wanted) not in occupied else free_title(db, me.id, n.folder_id, f"{wanted} (복원)")
     title_changed = title != n.title
     n.title = title
     n.deleted_at = None

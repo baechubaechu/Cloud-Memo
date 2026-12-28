@@ -37,6 +37,7 @@ import { WorkbenchRightPanel } from "./WorkbenchRightPanel";
 import { WorkbenchEditorCard } from "./WorkbenchEditor";
 import { buildAppCommands } from "./workbenchCommands";
 import { TemplateManager } from "./TemplateManager";
+import { AgentManager } from "./AgentManager";
 import { useAttachments } from "./useAttachments";
 import { insertTextAtCursor } from "./editorInsert";
 import { useSlashMenu } from "./useSlashMenu";
@@ -101,6 +102,7 @@ export function MemoWorkbench({
   const [linkNotes, setLinkNotes] = useState<LinkNote[]>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
   const [templateDialog, setTemplateDialog] = useState<boolean | null>(null);
+  const [agentDialog, setAgentDialog] = useState(false);
   const linkCandidates = useMemo(() => buildLinkCandidates(linkNotes, folders), [linkNotes, folders]);
   // 확장(위키링크 자동완성)·백링크처럼 목록이 바뀔 때마다 다시 만들면 안 되는 곳은 ref 로 읽는다.
   const linkCandidatesRef = useRef(linkCandidates);
@@ -156,7 +158,7 @@ export function MemoWorkbench({
   const [drawingWidth, setDrawingWidth] = useState(2.5);
   const overlayHandleRef = useRef<OverlayDrawingLayerHandle | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const palette = useCommandPalette({ suspended: !!templateDialog || !!confirmDialog });
+  const palette = useCommandPalette({ suspended: !!templateDialog || agentDialog || !!confirmDialog });
   // 위키링크 자동완성은 ./wikilinkExtension 의 CodeMirror autocomplete 확장이
   // 직접 들고 있다. 메뉴 상태 / 키보드 선택 / DOM 좌표 추적 모두 CodeMirror 가
   // 관리하므로 React state 는 두지 않는다.
@@ -466,7 +468,7 @@ export function MemoWorkbench({
     closeActiveNote,
     selectedFolderId,
     setSelectedFolderId,
-    suspended: !!templateDialog || !!confirmDialog,
+    suspended: !!templateDialog || agentDialog || !!confirmDialog,
   });
 
   // ---------- 노트 열기 ----------
@@ -754,7 +756,7 @@ export function MemoWorkbench({
     imageInputRef,
     setDrawingMode,
     startAudioRecording: audioRecorder.start,
-    suspended: !!templateDialog || !!confirmDialog,
+    suspended: !!templateDialog || agentDialog || !!confirmDialog,
   });
 
   // ---------- 에디터 확장 (위키링크 이동·자동완성, 첨부 넣기, 슬래시 메뉴) ----------
@@ -788,6 +790,7 @@ export function MemoWorkbench({
         setSelectedTagId(undefined);
       }}
       onOpenTemplates={() => setTemplateDialog(true)}
+      onOpenAgents={() => setAgentDialog(true)}
       onLogout={onLogout}
     />
   );
@@ -996,6 +999,16 @@ export function MemoWorkbench({
         confirm={(message) => askConfirm({ title: "템플릿 변경", message, confirmLabel: "확인" })}
         confirmationOpen={!!confirmDialog}
       /> : null}
+      {agentDialog ? (
+        <AgentManager
+          token={token}
+          folders={folders}
+          onClose={() => setAgentDialog(false)}
+          confirm={askConfirm}
+          confirmationOpen={!!confirmDialog}
+          onNotesChanged={() => void reloadNotes()}
+        />
+      ) : null}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
           className={`grid min-h-0 flex-1 ${

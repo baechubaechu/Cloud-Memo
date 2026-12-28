@@ -149,37 +149,7 @@ def main() -> None:
         manifest = json.loads(zf.read("manifest.json"))
         must("export.note_count >= 1", manifest["note_count"] >= 1, manifest)
 
-        # AI job lifecycle.
-        r = client.post(
-            "/api/ai-jobs",
-            headers=h,
-            json={
-                "job_type": "summarize",
-                "target_note_id": note_id,
-                "input_payload": {"prompt": "요약해줘"},
-            },
-        )
-        must("ai_jobs.create", r.status_code == 200, r.text)
-        job_id = r.json()["id"]
-
-        r = client.patch(
-            f"/api/ai-jobs/{job_id}",
-            headers=h,
-            json={
-                "status": "completed",
-                "worker_type": "smoke",
-                "result_payload": {"title": "first note", "content": "AI가 다시 쓴 본문"},
-                "apply_to_target": True,
-            },
-        )
-        must("ai_jobs.apply", r.status_code == 200, r.text)
-        r = client.get(f"/api/notes/{note_id}", headers=h)
-        must("note has ai content applied", r.json()["content"] == "AI가 다시 쓴 본문", r.text)
-        r = client.get(f"/api/notes/{note_id}/versions", headers=h)
-        reasons = [v["reason"] for v in r.json()]
-        must("versions include before_ai_edit", "before_ai_edit" in reasons, reasons)
-
-        # 삭제는 영구 삭제 (휴지통 없음): 노트와 첨부가 함께 사라진다.
+        # 삭제하면 휴지통으로 간다: 노트와 첨부가 목록·읽기에서 사라진다.
         r = client.delete(f"/api/notes/{note_id}", headers=h)
         must("note.delete", r.status_code == 200, r.text)
         r = client.get(f"/api/notes/{note_id}", headers=h)

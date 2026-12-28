@@ -21,6 +21,22 @@ def lock_note_names(db: Session, user_id: uuid.UUID) -> None:
     db.execute(select(User.id).where(User.id == user_id).with_for_update()).scalar_one()
 
 
+def free_title(db: Session, user_id: uuid.UUID, folder_id: uuid.UUID | None, wanted: str) -> str:
+    """그 폴더에서 비어 있는 이름. 이미 있으면 `이름 2`, `이름 3` … (lock_note_names 아래에서 부른다)."""
+    occupied = {
+        name_key(t)
+        for t in db.scalars(
+            select(Note.title).where(Note.user_id == user_id, Note.folder_id == folder_id, Note.deleted_at.is_(None))
+        )
+    }
+    candidate = wanted
+    number = 2
+    while name_key(candidate) in occupied:
+        candidate = f"{wanted} {number}"
+        number += 1
+    return candidate
+
+
 def choose_note_title(
     db: Session,
     user_id: uuid.UUID,

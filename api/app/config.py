@@ -29,6 +29,12 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = Field(default=25, alias="MAX_UPLOAD_MB")
 
+    # AI 입구 (/api/agent, /mcp): AI 연결 하나가 1분에 보낼 수 있는 요청 수와 요청 하나의 본문 길이 상한.
+    agent_rate_per_minute: int = Field(default=60, alias="AGENT_RATE_PER_MINUTE")
+    agent_max_content_chars: int = Field(default=200_000, alias="AGENT_MAX_CONTENT_CHARS")
+    # 밖에서 보이는 주소 (예: https://memo.example.com). 비우면 요청의 Host 와 X-Forwarded-Proto 로 정한다.
+    public_base_url: str = Field(default="", alias="PUBLIC_BASE_URL")
+
     # APP_ENV=production 일 때만 안전 검증을 강제한다.
     app_env: str = Field(default="development", alias="APP_ENV")
 

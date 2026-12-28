@@ -33,7 +33,6 @@ cloud-memo/
 ├── caddy/Caddyfile            # /api/* → memo-api, 그 외는 정적 화면 (+ 보안 헤더). 허브용은 Caddyfile.hub
 ├── api/                       # FastAPI
 ├── web/                       # Next.js
-├── worker/                    # AI 워커 (placeholder)
 ├── scripts/                   # PowerShell 개발 스크립트
 └── data/                      # 호스트 마운트 (DATA_DIR)
     ├── postgres/              # DB 영속 볼륨
@@ -154,6 +153,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | 여러 기기 동기화 | ✅ 3초 폴링 + 서버 자동 병합. 합치지 못한 내 수정은 「(충돌 사본)」 노트로 보존 |
 | 오프라인 편집 | 🟡 보관을 켠 기기에서 노트 열기·편집, 연결되면 반영 (새 노트·삭제·첨부는 예정) |
 | 기기 보관 | ✅ 기본 꺼짐. 켠 기기에서만 암호화해 저장, 로그아웃 시 삭제 |
+| AI 가 쓰는 통로 | ✅ AI 연결별 토큰·허용 폴더, 찾기·새 노트·이어 쓰기만. API + MCP. 묶음 단위 취소 — [`docs/AI_CHANNEL.md`](./docs/AI_CHANNEL.md) |
 
 ## API 요약
 
@@ -173,7 +173,9 @@ GET    /api/sync/changes?since=   (다른 기기의 변경 폴링)
 GET    /api/search?q=
 GET    /api/storage/usage
 GET    /api/export/manifest · /api/export/markdown
-GET    /api/ai-jobs · POST · GET/{id} · PATCH/{id}
+GET    /api/agent/v1/notes · POST · POST /api/agent/v1/notes/{id}/append   (AI 연결 토큰)
+POST   /mcp                     (AI 앱용 MCP — 같은 기능)
+GET    /api/agent-tokens · POST · DELETE/{id}    GET /api/agent-writes · POST /{id}/undo
 ```
 
 ## 보안 / 운영 체크리스트 (배포 전)

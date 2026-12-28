@@ -1,0 +1,383 @@
+"""OAuth 2.1 인가 서버 (작게) — 토큰을 직접 붙여 넣을 수 없는 AI 앱(ChatGPT 등)이 MCP 에 붙을 때 쓴다.
+
+흐름
+    1. AI 앱이 /mcp 에서 401 을 받고 메타데이터(/.well-known/…)를 읽는다.
+    2. 스스로 클라이언트로 등록한다 (POST /oauth/register, 동적 등록).
+    3. 사용자를 /oauth/authorize 로 보낸다. 사용자는 메모 비밀번호를 넣고, 어느 "AI 연결"의 권한을
+       줄지 고른다. 권한(허용 폴더)은 그 연결의 것을 그대로 따른다 — 여기서 새 권한을 만들지 않는다.
+    4. AI 앱이 받은 코드를 /oauth/token 에서 접근 토큰으로 바꾼다 (PKCE S256 필수).
+
+앱에서 그 AI 연결을 끊으면 이 흐름으로 발급된 토큰도 그 즉시 모두 거절된다.
+코드·토큰은 해시로만 저장하고 기록에 남기지 않는다.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import html
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Optional
+from urllib.parse import urlencode, urlparse
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.models import AgentToken, OAuthClient, OAuthCode, OAuthToken, User
+from app.routers import auth as auth_router
+from app.security import verify_password
+from app.services.agent import OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, hash_secret
+
+router = APIRouter(tags=["oauth"])
+
+Db = Annotated[Session, Depends(get_db)]
+
+CODE_TTL = timedelta(minutes=5)
+ACCESS_TTL = timedelta(hours=1)
+MAX_CLIENTS = 200
+SCOPES = ["notes", "offline_access"]
+
+
+def public_base_url(request: Request) -> str:
+    """밖에서 보이는 주소. 프록시(Caddy) 뒤에서는 전달된 Host·프로토콜을 쓴다."""
+    if settings.public_base_url:
+        return settings.public_base_url.rstrip("/")
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
+    host = request.headers.get("x-forwarded-host", request.headers.get("host", request.url.netloc)).split(",")[0].strip()
+    return f"{proto}://{host}"
+
+
+# ---------------- 메타데이터 ----------------
+
+
+@router.get("/.well-known/oauth-protected-resource")
+@router.get("/.well-known/oauth-protected-resource/mcp")
+def protected_resource(request: Request):
+    base = public_base_url(request)
+    return {
+        "resource": f"{base}/mcp",
+        "authorization_servers": [base],
+        "bearer_methods_supported": ["header"],
+        "scopes_supported": SCOPES,
+        "resource_name": "Cloud Memo",
+    }
+
+
+@router.get("/.well-known/oauth-authorization-server")
+@router.get("/.well-known/oauth-authorization-server/mcp")
+def authorization_server(request: Request):
+    base = public_base_url(request)
+    return {
+        "issuer": base,
+        "authorization_endpoint": f"{base}/oauth/authorize",
+        "token_endpoint": f"{base}/oauth/token",
+        "registration_endpoint": f"{base}/oauth/register",
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "code_challenge_methods_supported": ["S256"],
+        "token_endpoint_auth_methods_supported": ["none"],
+        "scopes_supported": SCOPES,
+    }
+
+
+# ---------------- 클라이언트 등록 ----------------
+
+
+class ClientRegistration(BaseModel):
+    redirect_uris: list[str] = Field(min_length=1, max_length=10)
+    client_name: str = Field(default="", max_length=200)
+
+
+def _redirect_allowed(uri: str) -> bool:
+    parsed = urlparse(uri)
+    if parsed.fragment or not parsed.netloc:
+        return False
+    if parsed.scheme == "https":
+        return True
+    return parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"}
+
+
+@router.post("/oauth/register", status_code=201)
+def register_client(body: ClientRegistration, db: Db):
+    """AI 앱이 스스로 등록한다. 등록만으로는 아무 권한도 없다 — 사용자의 승인이 있어야 토큰이 나온다."""
+    for uri in body.redirect_uris:
+        if not _redirect_allowed(uri):
+            raise HTTPException(status_code=400, detail={"error": "invalid_redirect_uri"})
+    # 누구나 부를 수 있는 주소라 개수를 묶어 둔다. 넘치면 토큰이 없는(쓰이지 않는) 오래된 것부터 지운다.
+    count = db.scalar(select(func.count()).select_from(OAuthClient)) or 0
+    if count >= MAX_CLIENTS:
+        used = select(OAuthToken.client_id)
+        stale = db.scalars(
+            select(OAuthClient.client_id)
+            .where(OAuthClient.client_id.not_in(used))
+            .order_by(OAuthClient.created_at)
+            .limit(count - MAX_CLIENTS + 1)
+        ).all()
+        if not stale:
+            raise HTTPException(status_code=429, detail={"error": "too_many_clients"})
+        db.execute(delete(OAuthClient).where(OAuthClient.client_id.in_(stale)))
+    client = OAuthClient(
+        client_id=secrets.token_urlsafe(24),
+        client_name=body.client_name.strip()[:200],
+        redirect_uris=list(dict.fromkeys(body.redirect_uris)),
+    )
+    db.add(client)
+    db.commit()
+    return {
+        "client_id": client.client_id,
+        "client_name": client.client_name,
+        "redirect_uris": client.redirect_uris,
+        "token_endpoint_auth_method": "none",
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+    }
+
+
+# ---------------- 사용자 승인 화면 ----------------
+
+_PAGE = """<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Memo — AI 연결 승인</title>{refresh}
+<style>
+body{{margin:0;min-height:100vh;display:grid;place-items:center;background:#fbfaf8;color:#101727;
+font-family:"Pretendard Variable",Pretendard,-apple-system,"Segoe UI",sans-serif}}
+main{{width:min(92vw,420px);background:#fff;border:1px solid rgba(16,23,39,.12);border-radius:16px;padding:28px}}
+h1{{font-size:20px;margin:0 0 6px}} p{{font-size:14px;line-height:1.6;color:rgba(16,23,39,.7);margin:6px 0}}
+label{{display:block;font-size:13px;font-weight:600;margin:16px 0 6px}}
+input,select{{width:100%;box-sizing:border-box;border:1px solid rgba(16,23,39,.2);border-radius:10px;padding:9px 10px;font-size:15px}}
+button{{margin-top:20px;width:100%;height:44px;border:0;border-radius:10px;background:#101727;color:#fff;font-size:14px;font-weight:600}}
+.err{{color:#b91c1c}} code{{font-size:12px;word-break:break-all}} a{{color:#0369a1}}
+</style></head><body><main>{body}</main></body></html>"""
+
+
+def _page(body: str, *, status: int = 200, refresh_to: Optional[str] = None) -> HTMLResponse:
+    refresh = f'<meta http-equiv="refresh" content="0;url={html.escape(refresh_to, quote=True)}">' if refresh_to else ""
+    return HTMLResponse(_PAGE.format(body=body, refresh=refresh), status_code=status, headers={"Cache-Control": "no-store"})
+
+
+def _check_authorize_request(
+    db: Session, client_id: str, redirect_uri: str, response_type: str, code_challenge: str, code_challenge_method: str
+) -> OAuthClient:
+    client = db.get(OAuthClient, client_id) if client_id else None
+    # 등록되지 않은 앱이나 주소로는 절대 돌려보내지 않는다 (코드가 엉뚱한 곳으로 가지 않게).
+    if client is None or redirect_uri not in (client.redirect_uris or []):
+        raise HTTPException(status_code=400, detail="등록되지 않은 앱이거나 돌아갈 주소가 등록된 것과 다릅니다.")
+    if response_type != "code" or not code_challenge or code_challenge_method != "S256":
+        raise HTTPException(status_code=400, detail="지원하지 않는 요청입니다 (code + PKCE S256 만 받습니다).")
+    return client
+
+
+def _consent_form(
+    db: Session, client: OAuthClient, fields: dict[str, str], error: str = "", status: int = 200
+) -> HTMLResponse:
+    connections = list(
+        db.scalars(select(AgentToken).where(AgentToken.revoked_at.is_(None)).order_by(AgentToken.created_at.desc()))
+    )
+    name = html.escape(client.client_name or "이름 없는 앱")
+    host = html.escape(urlparse(fields["redirect_uri"]).netloc)
+    if not connections:
+        return _page(
+            f"<h1>AI 연결 승인</h1><p><b>{name}</b> ({host}) 이(가) 노트에 쓰려고 합니다.</p>"
+            '<p class="err">먼저 메모 앱의 「AI 연결」에서 연결을 하나 만들고 쓸 수 있는 폴더를 정해 주세요. '
+            "그다음 이 화면을 다시 여세요.</p>",
+            status=status,
+        )
+    hidden = "".join(
+        f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(v, quote=True)}">' for k, v in fields.items()
+    )
+    options = "".join(
+        f'<option value="{t.id}">{html.escape(t.name)} — 폴더 {len(t.allowed_folder_ids or [])}곳</option>'
+        for t in connections
+    )
+    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    return _page(
+        f"<h1>AI 연결 승인</h1><p><b>{name}</b> ({host}) 이(가) 노트를 찾고, 새 노트를 만들고, 노트 끝에 이어 쓰려고 합니다. "
+        "기존 글을 고치거나 지울 수는 없습니다.</p>"
+        f'{message}<form method="post" action="/oauth/authorize">{hidden}'
+        f'<label for="connection">어느 AI 연결의 권한을 줄까요</label><select id="connection" name="connection">{options}</select>'
+        '<label for="password">메모 비밀번호</label>'
+        '<input id="password" name="password" type="password" autocomplete="current-password" required>'
+        "<button type=\"submit\">승인</button></form>"
+        "<p>승인하지 않으려면 이 창을 닫으세요. 나중에 메모 앱의 「AI 연결」에서 언제든 끊을 수 있습니다.</p>",
+        status=status,
+    )
+
+
+@router.get("/oauth/authorize")
+def authorize_page(
+    db: Db,
+    client_id: str = "",
+    redirect_uri: str = "",
+    response_type: str = "",
+    code_challenge: str = "",
+    code_challenge_method: str = "",
+    state: str = "",
+    scope: str = "",
+):
+    client = _check_authorize_request(db, client_id, redirect_uri, response_type, code_challenge, code_challenge_method)
+    fields = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": response_type,
+        "code_challenge": code_challenge,
+        "code_challenge_method": code_challenge_method,
+        "state": state,
+        "scope": scope,
+    }
+    return _consent_form(db, client, fields)
+
+
+@router.post("/oauth/authorize")
+def authorize_submit(
+    db: Db,
+    client_id: Annotated[str, Form()],
+    redirect_uri: Annotated[str, Form()],
+    response_type: Annotated[str, Form()],
+    code_challenge: Annotated[str, Form()],
+    code_challenge_method: Annotated[str, Form()],
+    connection: Annotated[str, Form()],
+    password: Annotated[str, Form()],
+    state: Annotated[str, Form()] = "",
+    scope: Annotated[str, Form()] = "",
+):
+    client = _check_authorize_request(db, client_id, redirect_uri, response_type, code_challenge, code_challenge_method)
+    fields = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": response_type,
+        "code_challenge": code_challenge,
+        "code_challenge_method": code_challenge_method,
+        "state": state,
+        "scope": scope,
+    }
+    # 로그인과 같은 잠금을 쓴다 — 이 화면이 비밀번호 대입의 우회로가 되지 않게.
+    wait = auth_router.seconds_locked()
+    if wait > 0:
+        return _consent_form(db, client, fields, f"비밀번호를 여러 번 틀렸습니다. {wait}초 뒤에 다시 시도해 주세요.", 429)
+    user = db.execute(select(User).order_by(User.created_at.asc(), User.id.asc())).scalars().first()
+    ok = user is not None and verify_password(password, user.hashed_password)
+    auth_router.record_login(ok)
+    if not ok:
+        return _consent_form(db, client, fields, "비밀번호가 맞지 않습니다.", 401)
+    try:
+        token = db.get(AgentToken, uuid.UUID(connection))
+    except ValueError:
+        token = None
+    if token is None or token.user_id != user.id or token.revoked_at is not None:
+        return _consent_form(db, client, fields, "고른 AI 연결을 찾을 수 없습니다.", 400)
+
+    code = secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    db.execute(delete(OAuthCode).where(OAuthCode.expires_at < now))
+    db.add(
+        OAuthCode(
+            code_hash=hash_secret(code),
+            client_id=client.client_id,
+            token_id=token.id,
+            redirect_uri=redirect_uri,
+            code_challenge=code_challenge,
+            expires_at=now + CODE_TTL,
+        )
+    )
+    db.commit()
+    query = {"code": code}
+    if state:
+        query["state"] = state
+    target = redirect_uri + ("&" if urlparse(redirect_uri).query else "?") + urlencode(query)
+    # 303 대신 화면에서 넘긴다: 사이트의 form-action 정책이 다른 주소로의 폼 리다이렉트를 막기 때문.
+    return _page(
+        "<h1>승인했습니다</h1><p>AI 앱으로 돌아가는 중입니다.</p>"
+        f'<p><a href="{html.escape(target, quote=True)}">자동으로 넘어가지 않으면 여기를 누르세요.</a></p>',
+        refresh_to=target,
+    )
+
+
+# ---------------- 토큰 ----------------
+
+
+def _oauth_error(error: str, description: str = "", status: int = 400) -> JSONResponse:
+    content = {"error": error}
+    if description:
+        content["error_description"] = description
+    return JSONResponse(content, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+def _issue(db: Session, client_id: str, token_id, replace: Optional[OAuthToken] = None) -> JSONResponse:
+    access = OAUTH_ACCESS_PREFIX + secrets.token_urlsafe(32)
+    refresh = OAUTH_REFRESH_PREFIX + secrets.token_urlsafe(32)
+    now = datetime.now(timezone.utc)
+    if replace is not None:
+        db.delete(replace)
+        db.flush()
+    db.add(
+        OAuthToken(
+            client_id=client_id,
+            token_id=token_id,
+            access_hash=hash_secret(access),
+            refresh_hash=hash_secret(refresh),
+            access_expires_at=now + ACCESS_TTL,
+        )
+    )
+    db.commit()
+    return JSONResponse(
+        {
+            "access_token": access,
+            "token_type": "Bearer",
+            "expires_in": int(ACCESS_TTL.total_seconds()),
+            "refresh_token": refresh,
+            "scope": " ".join(SCOPES),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/oauth/token")
+def token_endpoint(
+    db: Db,
+    grant_type: Annotated[str, Form()],
+    client_id: Annotated[str, Form()] = "",
+    code: Annotated[str, Form()] = "",
+    redirect_uri: Annotated[str, Form()] = "",
+    code_verifier: Annotated[str, Form()] = "",
+    refresh_token: Annotated[str, Form()] = "",
+):
+    now = datetime.now(timezone.utc)
+    if grant_type == "authorization_code":
+        row = db.get(OAuthCode, hash_secret(code)) if code else None
+        if row is None:
+            return _oauth_error("invalid_grant", "unknown or used code")
+        # 코드는 한 번만 쓸 수 있다 — 검사 결과와 상관없이 먼저 지운다.
+        stored = (row.client_id, row.token_id, row.redirect_uri, row.code_challenge, row.expires_at)
+        db.delete(row)
+        db.commit()
+        stored_client, token_id, stored_redirect, challenge, expires_at = stored
+        if expires_at < now or stored_client != client_id or stored_redirect != redirect_uri:
+            return _oauth_error("invalid_grant", "code expired or does not match this client")
+        digest = base64.urlsafe_b64encode(hashlib.sha256(code_verifier.encode("ascii", "ignore")).digest())
+        if not code_verifier or digest.rstrip(b"=").decode() != challenge.rstrip("="):
+            return _oauth_error("invalid_grant", "PKCE verification failed")
+        connection = db.get(AgentToken, token_id)
+        if connection is None or connection.revoked_at is not None:
+            return _oauth_error("invalid_grant", "connection was revoked")
+        return _issue(db, client_id, token_id)
+    if grant_type == "refresh_token":
+        row = (
+            db.execute(select(OAuthToken).where(OAuthToken.refresh_hash == hash_secret(refresh_token))).scalar_one_or_none()
+            if refresh_token
+            else None
+        )
+        if row is None or (client_id and row.client_id != client_id):
+            return _oauth_error("invalid_grant", "unknown refresh token")
+        connection = db.get(AgentToken, row.token_id)
+        if connection is None or connection.revoked_at is not None:
+            db.delete(row)
+            db.commit()
+            return _oauth_error("invalid_grant", "connection was revoked")
+        return _issue(db, row.client_id, row.token_id, replace=row)
+    return _oauth_error("unsupported_grant_type")

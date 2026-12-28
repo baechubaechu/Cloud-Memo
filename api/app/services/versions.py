@@ -9,6 +9,7 @@
     - restore: 버전을 되돌리기 직전.
     - before_ai_edit: AI 작업 결과를 적용하기 직전.
     - before_link_update: 노트 이름·위치 변경으로 참조 링크를 자동 갱신하기 직전.
+    - ai_undo: AI 가 이어 쓴 묶음을 취소하기 직전.
 
 보관: 7일. 스냅샷을 만들 때마다 그 노트의 오래된 것을 지운다.
 
@@ -37,6 +38,7 @@ VersionReason = Literal[
     "periodic_autosave",
     "before_merge",
     "before_link_update",
+    "ai_undo",
 ]
 
 

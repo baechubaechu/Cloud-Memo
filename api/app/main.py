@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import assert_production_safe, settings
-from app.routers import ai_jobs, attachments, auth, exports, folders, notes, search, storage, sync, tags, templates
+from app.routers import agent, attachments, auth, exports, folders, mcp, notes, oauth, search, storage, sync, tags, templates
 
 # APP_ENV=production 일 때 약한 기본값(JWT_SECRET 등)을 fail-fast 로 잡아낸다.
 assert_production_safe()
@@ -25,7 +25,7 @@ async def no_store_api_responses(request, call_next):
     기기에 무엇을 남길지는 클라이언트의 암호화 보관소만 결정한다.
     """
     response = await call_next(request)
-    if request.url.path.startswith("/api/"):
+    if request.url.path.startswith(("/api/", "/mcp", "/oauth/")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -44,5 +44,8 @@ app.include_router(attachments.router, prefix="/api")
 app.include_router(search.router, prefix="/api")
 app.include_router(storage.router, prefix="/api")
 app.include_router(exports.router, prefix="/api")
-app.include_router(ai_jobs.router, prefix="/api")
+app.include_router(agent.router, prefix="/api")
+# AI 앱이 붙는 주소는 /api 밖에 둔다 (MCP·OAuth 클라이언트가 정해진 경로를 찾는다).
+app.include_router(mcp.router)
+app.include_router(oauth.router)
 app.include_router(sync.router, prefix="/api")

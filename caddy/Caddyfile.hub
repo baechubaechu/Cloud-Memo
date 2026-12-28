@@ -14,7 +14,9 @@
 
     encode zstd gzip
 
-    handle /api/* {
+    # API, 그리고 AI 앱이 붙는 주소(MCP 와 그 OAuth). 나머지는 전부 정적 화면이다.
+    @api path /api/* /mcp /oauth/* /.well-known/oauth-*
+    handle @api {
         reverse_proxy memo-api:8000
     }
 

@@ -94,19 +94,6 @@ services:
     depends_on:
       - memo-api
 
-  memo-worker:
-    build:
-      context: ../../worker
-      dockerfile: Dockerfile
-    container_name: memo-worker
-    restart: unless-stopped
-    environment:
-      API_URL: http://memo-api:8000
-      WORKER_TOKEN: ${WORKER_TOKEN:-}
-      POLL_SECONDS: ${WORKER_POLL_SECONDS:-30}
-    depends_on:
-      - memo-api
-
 volumes:
   caddy_data:
   caddy_config:

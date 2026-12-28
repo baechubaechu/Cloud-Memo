@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any, List, Literal, Optional
+from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -216,26 +216,3 @@ class ExportManifest(BaseModel):
     generated_at: datetime
     note_count: int
     notes: List[ExportManifestEntry]
-
-
-class AiJobCreate(BaseModel):
-    job_type: str = Field(min_length=1, max_length=64)
-    target_note_id: Optional[uuid.UUID] = None
-    worker_type: Optional[str] = Field(default=None, max_length=32)
-    input_payload: dict[str, Any] = Field(default_factory=dict)
-
-
-class AiJobOut(BaseModel):
-    id: uuid.UUID
-    job_type: str
-    target_note_id: Optional[uuid.UUID]
-    status: Literal["queued", "running", "completed", "failed", "cancelled"]
-    worker_type: Optional[str]
-    input_payload: dict[str, Any]
-    result_payload: Optional[dict[str, Any]] = None
-    error_message: Optional[str] = None
-    created_at: datetime
-    started_at: Optional[datetime]
-    completed_at: Optional[datetime]
-
-    model_config = {"from_attributes": True}
