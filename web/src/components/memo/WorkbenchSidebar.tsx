@@ -25,6 +25,7 @@ import type {
   DragItem,
   HoverMeta,
   ListMode,
+  ListStatus,
   RenamingState,
 } from "./workbenchTypes";
 
@@ -53,6 +54,9 @@ export type WorkbenchSidebarProps = {
   childrenOf: (parentId: string | null) => Folder[];
   notesInFolder: (folderId: string | null) => NoteListItem[];
   showTree: boolean;
+  /** 목록을 아직 못 받았거나 받지 못한 상태를 "노트가 없음"과 구분한다. */
+  listStatus: ListStatus;
+  onRetryList: () => void;
 
   // ---- 활성 / 선택 ----
   activeNoteId: string | undefined;
@@ -142,6 +146,8 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     childrenOf,
     notesInFolder,
     showTree,
+    listStatus,
+    onRetryList,
     activeNoteId,
     selectedNoteIds,
     setSelectedFolderId,
@@ -694,7 +700,19 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           dropOnto(ev, null);
         }}
       >
-        {showTree ? (
+        {listStatus === "loading" ? (
+          <li role="status" className="list-none px-3 py-8 text-center text-[13px] text-ink-900/45">
+            노트를 불러오는 중입니다.
+          </li>
+        ) : listStatus === "failed" ? (
+          <li role="alert" className="touch-targets list-none px-3 py-8 text-center text-[13px] leading-5 text-ink-900/65">
+            <p>노트 목록을 불러오지 못했습니다.</p>
+            <p>노트가 지워진 것은 아닙니다.</p>
+            <button type="button" className="mt-3 rounded-md border border-ink-900/15 bg-white px-3 py-1.5 hover:bg-black/5" onClick={onRetryList}>
+              다시 불러오기
+            </button>
+          </li>
+        ) : showTree ? (
           <>
             {draggingNeedsRootLanding ? (
               <li className="list-none sticky top-0 z-[5] px-1 pb-1 pt-0.5">

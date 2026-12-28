@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { Folder, NoteListItem } from "@/lib/api";
+import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
 import { api } from "@/lib/api";
 import type { ContextMenuTarget, DragItem, SelectionAnchor } from "./workbenchTypes";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, compareName } from "./utils";
@@ -300,7 +301,7 @@ export function useSidebarTree(options: Options) {
         return note && (note.folder_id ?? null) !== folderId;
       });
       if (targets.length === 0) return;
-      const results = await Promise.allSettled(targets.map((id) => patchNote(token, id, { folder_id: folderId })));
+      const results = await settleLimited(targets, NOTE_REQUESTS_AT_ONCE, (id) => patchNote(token, id, { folder_id: folderId }));
       await reloadNotes();
       const failed = results.find((result) => result.status === "rejected");
       if (failed?.status === "rejected") handleApiError(failed.reason);
@@ -366,10 +367,12 @@ export function useSidebarTree(options: Options) {
         : `선택한 노트 ${targetNotes.length}개를 휴지통으로 옮길까요? 30일 동안 휴지통에서 되살릴 수 있습니다.`;
     if (!(await askConfirm({ title: "노트 삭제", message: msg, confirmLabel: "휴지통으로" }))) return;
     try {
-      await Promise.all(targetNotes.map((n) => api.deleteNote(token, n.id)));
+      const results = await settleLimited(targetNotes, NOTE_REQUESTS_AT_ONCE, (n) => api.deleteNote(token, n.id));
       await reloadNotes();
       void refreshUsage();
-      const removed = new Set(targetNotes.map((n) => n.id));
+      const removed = new Set(targetNotes.filter((_, i) => results[i].status === "fulfilled").map((n) => n.id));
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed) handleApiError(failed.reason);
       if (activeNoteId && removed.has(activeNoteId)) closeActiveNote();
       setSelectedNoteIds(new Set());
       selectionAnchorRef.current = null;

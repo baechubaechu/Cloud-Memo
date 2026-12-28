@@ -28,6 +28,7 @@ import type {
   ConfirmDialogState,
   HoverMeta,
   ListMode,
+  ListStatus,
 } from "./workbenchTypes";
 import { buildOfflineNoteList } from "./workbenchHelpers";
 import { CommandPalette } from "./CommandPalette";
@@ -225,6 +226,12 @@ export function MemoWorkbench({
     [onUnauthorized, setOffline],
   );
 
+  // 폴더와 노트 중 하나라도 못 받으면 "노트가 없음"이 아니라 "못 불러옴"으로 보여 준다.
+  const [metaStatus, setMetaStatus] = useState<ListStatus>("loading");
+  const [notesStatus, setNotesStatus] = useState<ListStatus>("loading");
+  /** 지금 화면의 목록이 어떤 조건(모드·검색·태그·폴더)으로 받은 것인지. 아직 없으면 null. */
+  const loadedViewRef = useRef<string | null>(null);
+
   const refreshMeta = useCallback(async () => {
     try {
       setError(null);
@@ -234,17 +241,26 @@ export function MemoWorkbench({
       setFolders(liveFolders);
       setTags(liveTags);
       setTemplateSettings(templates);
+      setMetaStatus("ready");
       void offlineStore.setKv("templates", templates);
       void offlineStore.setKv("folders", liveFolders);
       void offlineStore.setKv("tags", liveTags);
     } catch (e) {
+      const fail = () => setMetaStatus((prev) => (prev === "ready" ? prev : "failed"));
       if (e instanceof ApiError) {
         handleApiError(e);
+        fail();
         return;
       }
-      // 오프라인: 지난번에 받아 둔 폴더·태그를 쓴다.
+      // 오프라인: 지난번에 받아 둔 폴더·태그를 쓴다. 받아 둔 것이 없으면 화면에 있던 것을 그대로 둔다.
       setOffline(true);
-      setFolders((await offlineStore.getKv<Folder[]>("folders")) ?? []);
+      const storedFolders = await offlineStore.getKv<Folder[]>("folders");
+      if (!storedFolders) {
+        fail();
+        return;
+      }
+      setMetaStatus("ready");
+      setFolders(storedFolders);
       setTags((await offlineStore.getKv<Tag[]>("tags")) ?? []);
       setTemplateSettings((await offlineStore.getKv<TemplateSettings>("templates")) ?? { templates: [] });
     }
@@ -300,6 +316,19 @@ export function MemoWorkbench({
   );
 
   const reloadNotes = useCallback(async () => {
+    const view = JSON.stringify([mode, debouncedQuery.trim(), selectedTagId, selectedFolderId]);
+    const show = (rows: NoteListItem[]) => {
+      loadedViewRef.current = view;
+      setNotesStatus("ready");
+      setNotes(rows);
+    };
+    /** 같은 목록을 이미 보고 있으면 그대로 둔다. 다른 목록이었으면 섞이지 않게 비운다. */
+    const fail = () => {
+      if (loadedViewRef.current === view) return;
+      loadedViewRef.current = null;
+      setNotesStatus("failed");
+      setNotes([]);
+    };
     try {
       setError(null);
       const [live, archived] = await Promise.all([
@@ -313,7 +342,7 @@ export function MemoWorkbench({
           trash: mode === "trash",
           archived: mode === "archive" ? true : false,
         });
-        setNotes(rows);
+        show(rows);
         return;
       }
       // 트리 모드(active + 검색 없음 + 태그 미선택)에서는 폴더별 필터를 걸지 않고
@@ -328,17 +357,22 @@ export function MemoWorkbench({
         archived: mode === "archive" ? true : false,
       };
       const rows = useTreeMode ? live : await api.listNotes(token, params);
-      setNotes(rows);
+      show(rows);
     } catch (e) {
       if (e instanceof ApiError) {
         handleApiError(e);
+        fail();
         return;
       }
       // 오프라인: 기기에 내려받은 사본으로 같은 목록을 만든다.
       setOffline(true);
       const cached = await offlineStore.listNotes();
+      if (cached.length === 0) {
+        fail();
+        return;
+      }
       setLinkNotes(cached.filter((note) => !note.deleted_at));
-      setNotes(buildOfflineNoteList(cached, { mode, query: debouncedQuery, selectedTagId, selectedFolderId }));
+      show(buildOfflineNoteList(cached, { mode, query: debouncedQuery, selectedTagId, selectedFolderId }));
     }
   }, [debouncedQuery, handleApiError, mode, selectedFolderId, selectedTagId, pruneDeleted, setOffline, token]);
 
@@ -407,6 +441,23 @@ export function MemoWorkbench({
   useEffect(() => {
     notesRef.current = notes;
   }, [notes]);
+
+  const listStatus: ListStatus =
+    metaStatus === "failed" || notesStatus === "failed"
+      ? "failed"
+      : metaStatus === "loading" || notesStatus === "loading"
+        ? "loading"
+        : "ready";
+  const reloadList = useCallback(() => {
+    void refreshMeta();
+    void reloadNotes();
+  }, [refreshMeta, reloadNotes]);
+  // 서버가 잠깐 막혔던 것이면 누르지 않아도 돌아오게 한다.
+  useEffect(() => {
+    if (listStatus !== "failed") return;
+    const timer = window.setInterval(reloadList, 10_000);
+    return () => window.clearInterval(timer);
+  }, [listStatus, reloadList]);
 
   // 충돌 사본이 새로 생겼으면 목록에 보이게 한다.
   useEffect(() => {
@@ -891,6 +942,11 @@ export function MemoWorkbench({
     handleRestoreNote: (id: string) => void handleRestoreNote(id),
     handlePurgeNote: (id: string, noteTitle: string) => void handlePurgeNote(id, noteTitle),
     handleEmptyTrash: () => void handleEmptyTrash(),
+    retryList: () => {
+      setMetaStatus((prev) => (prev === "failed" ? "loading" : prev));
+      setNotesStatus((prev) => (prev === "failed" ? "loading" : prev));
+      reloadList();
+    },
   });
   const sidebarCard = (
     <WorkbenchSidebar
@@ -913,6 +969,8 @@ export function MemoWorkbench({
       childrenOf={childrenOf}
       notesInFolder={notesInFolder}
       showTree={showTree}
+      listStatus={listStatus}
+      onRetryList={sidebarHandlers.retryList}
       activeNoteId={activeNoteId}
       selectedNoteIds={selectedNoteIds}
       setSelectedFolderId={setSelectedFolderId}
