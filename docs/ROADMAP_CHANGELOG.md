@@ -92,6 +92,13 @@
   (`microphone=(self)`, `media-src`). Next 15.1.8 → 15.5.31, FastAPI 0.169·Starlette 1.11·Pillow 13 등으로 올림.
   `passlib`·`python-jose` 를 `bcrypt`·`PyJWT` 직접 사용으로 교체(기존 비밀번호 해시·토큰 형식 그대로).
   `api/requirements-dev.txt`(httpx) 추가. 남은 감사 항목: Pillow 1건(수정판 없음), 프런트 빌드 도구 9건.
+- 2026-12-28: **점검 보고 남은 항목** — (보안) 일반 파일 첨부는 새 탭으로 열지 않고 내려받기, 로그인 연속 5회 실패 시
+  잠금(두 배씩, 최대 60초), 비밀번호 변경 시 이전 토큰 무효화(`token_version`). (웹) 정적 내보내기(`output: "export"`)로
+  바꿔 Caddy 가 화면을 직접 주고 `/api/*` 만 넘김 — Node 웹 컨테이너와 별도 caddy 서비스가 `memo-web` 하나로 합쳐짐.
+  API 주소는 같은 출처 상대 경로(빌드에 주소 안 넣음). Pretendard 글꼴을 앱에 포함(jsdelivr 제거).
+  (허브) Caddy 가 80 포트 하나만 열고 HTTPS 는 `tailscale serve --bg 80` — 실제 허브에서는 미확인.
+  (백업) compose 의 `memo-backup` 이 매일 DB 덤프·첨부 묶음, 로컬은 `scripts/backup.ps1`.
+  (도구) ESLint 설정, `scripts/test-live.sh`(임시 DB 에서 전체 테스트), `scripts/test_auth.py`, GitHub Actions CI.
 - 2026-10-15: 최근 커밋 리뷰 반영 — 제목 타이핑 중에는 링크 자동 수정을 미루고 확정 때 한 번만
   (`update_links`, 서버가 원래 이름 기억), 제목 중복 409 때 본문은 저장, 링크 제목 안 서식 문자로
   HTML 이 깨지던 문제 수정. 링크 검색은 `[[` 가 있는 노트만 읽음.
