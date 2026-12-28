@@ -60,11 +60,7 @@ function Shot($name) {
   $area = [Windows.Forms.SystemInformation]::VirtualScreen
   $image = New-Object Drawing.Bitmap $area.Width, $area.Height
   [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
-  $image.Save((Join-Path $Out "$name.png"))
-  $small = New-Object Drawing.Bitmap $image, ([int]($area.Width/2)), ([int]($area.Height/2)); $ms = New-Object IO.MemoryStream
-  $small.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg); $b = [Convert]::ToBase64String($ms.ToArray())
-  for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host "SHOT $name $($b.Substring($i, [Math]::Min(4000, $b.Length - $i)))" }
-  $image.Dispose()
+  $image.Save((Join-Path $Out "$name.png")); $image.Dispose()
 }
 function Widget { [W]::FindWindow([NullString]::Value, "Cloud Memo 위젯") }
 function Rect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r); $r }

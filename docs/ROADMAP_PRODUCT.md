@@ -450,6 +450,8 @@ Obsidian에서 쓰던 마크다운 볼트를 CloudMemo로 옮기는 기능. **ex
 아니라 **데스크톱 클라이언트(Windows/macOS) + 네이티브 앱(iOS/Android)** 에서
 구현한다.
 
+> Windows 위젯 1차(오늘 할 일·일정·달력)는 [`desktop-widget/`](../desktop-widget/README.md)에 만들었다. 아래는 남은 생각.
+
 ### 위젯 종류 (백로그)
 
 - [ ] **오늘 노트**
