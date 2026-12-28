@@ -5,17 +5,16 @@ Cloud Memo는 **벤더 메모 SaaS가 아닙니다.** 데이터는 사용자가 
 
 | 프로필 | 대상 | 문서 |
 |--------|------|------|
-| **VPS** | 본인 임대 서버, 도메인 + HTTPS | [`vps/README.md`](./vps/README.md) |
+| **VPS** | 본인이 빌린 서버(AWS Lightsail, Hetzner 등 클라우드 VM 포함), 도메인 + HTTPS | [`vps/README.md`](./vps/README.md) |
 | **허브 (저전력)** | 라즈베리 파이, NAS, 24h 가동 집 장치 | [`hub/README.md`](./hub/README.md) |
 | **데스크톱 로컬** | 개발·PC 허브, Docker 최소 | [`desktop-local/README.md`](./desktop-local/README.md) |
 | **기존 Caddy 뒤** | 이미 다른 서비스의 Caddy 가 80·443 을 쓰는 서버 | [`behind-caddy/README.md`](./behind-caddy/README.md) |
-| **클라우드 VM** | AWS Lightsail, Hetzner 등 **본인 계정** VM | [`cloud/README.md`](./cloud/README.md) |
 
 ## 어떤 프로필을 쓸까
 
 ```
 밖에서도 항상 싱크 + 내 데이터만
-  → hub (집) 또는 vps / cloud (본인 서버)
+  → hub (집) 또는 vps (본인 서버)
 
 개발·기능 수정
   → desktop-local
@@ -43,4 +42,4 @@ tar -xzf DATA_DIR/backups/uploads/uploads-<시각>.tar.gz -C DATA_DIR/uploads
 백업 폴더는 원본과 같은 디스크에 있다. 디스크·기기 사고에 대비하려면 다른 기기로 복사해 둔다
 (예: `rsync -a DATA_DIR/backups/ 다른기기:/backup/cloud-memo/`).
 
-상세 제품·로드맵: [`docs/ROADMAP_PRODUCT.md`](../docs/ROADMAP_PRODUCT.md)
+앞으로 할 일: [`docs/ROADMAP.md`](../docs/ROADMAP.md)

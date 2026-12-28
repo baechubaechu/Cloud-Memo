@@ -3,14 +3,15 @@
 옵시디언 풍 마크다운 에디터를 가진 **개인 메모**입니다.  
 한 사용자(=한 인스턴스)를 전제로 하며, **벤더 메모 SaaS가 아닙니다.** 데이터는 사용자가 통제하는 VPS·집 허브·PC에만 둡니다.
 
-**배포 프로필:** [`deploy/README.md`](./deploy/README.md) — VPS / 집 허브(저전력) / 데스크톱 로컬 / 본인 클라우드 VM
+**배포 프로필:** [`deploy/README.md`](./deploy/README.md) — VPS / 집 허브(저전력) / 데스크톱 로컬 / 기존 Caddy 뒤  
+**앞으로 할 일:** [`docs/ROADMAP.md`](./docs/ROADMAP.md)
 
 | 모드 | 문서 | 요약 |
 |---|---|---|
-| **VPS** | [deploy/vps](./deploy/vps/) | 도메인 + HTTPS, 24/7 |
+| **VPS** | [deploy/vps](./deploy/vps/) | 본인 서버·클라우드 VM, 도메인 + HTTPS, 24/7 |
 | **집 허브** | [deploy/hub](./deploy/hub/) | Pi·NAS, Tailscale 권장 |
 | **데스크톱** | [deploy/desktop-local](./deploy/desktop-local/) | 개발·PC 허브 |
-| **클라우드 VM** | [deploy/cloud](./deploy/cloud/) | Lightsail·Hetzner 등 **본인 VM** |
+| **기존 Caddy 뒤** | [deploy/behind-caddy](./deploy/behind-caddy/) | 이미 다른 서비스가 80·443 을 쓰는 서버 |
 
 > **중요**: 이 앱은 SaaS가 아닙니다. 사용자는 각자 자기 인스턴스를 띄워 자기 DB를 가집니다.  
 > 다른 사람의 데이터가 당신 인스턴스로 들어오지 않습니다(반대도 마찬가지).
@@ -27,13 +28,15 @@
 
 ```
 cloud-memo/
-├── deploy/                    # 배포 프로필 (VPS / hub / desktop-local / cloud)
+├── deploy/                    # 배포 프로필 (vps / hub / desktop-local / behind-caddy)
 ├── docker-compose.yml         # 루트 compose (개발·호환)
 ├── .env.example
 ├── caddy/Caddyfile            # /api/* → memo-api, 그 외는 정적 화면 (+ 보안 헤더). 허브용은 Caddyfile.hub
 ├── api/                       # FastAPI
 ├── web/                       # Next.js
-├── scripts/                   # PowerShell 개발 스크립트
+├── desktop-widget/            # Windows 바탕화면 위젯
+├── docs/                      # 로드맵, 기능별 설명, 직접 확인 목록
+├── scripts/                   # 개발·백업·가져오기 스크립트와 테스트
 └── data/                      # 호스트 마운트 (DATA_DIR)
     ├── postgres/              # DB 영속 볼륨
     └── uploads/               # 첨부파일 (이미지/오디오/일반파일/썸네일)
@@ -145,13 +148,19 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | 폴더 / 태그 | ✅ 드래그앤드롭 이동 |
 | 즐겨찾기 / 아카이브 | ✅ |
 | 삭제 → 휴지통 | ✅ 30일 동안 되살리기 가능, 이후 자동으로 완전 삭제. 휴지통에서 바로 완전 삭제·비우기 |
+| 노트 탭 | ✅ 탭마다 앞뒤 이동 |
+| 위키링크 / 백링크 | ✅ 이름을 바꾸거나 옮기면 링크도 갱신 |
+| 템플릿 / 오늘 노트 | ✅ Templater 문법, 폴더별 자동 적용 — [`docs/TEMPLATES.md`](./docs/TEMPLATES.md) |
+| 단축키 설정 | ✅ 명령·노트·템플릿 — [`docs/SHORTCUTS.md`](./docs/SHORTCUTS.md) |
+| 캘린더 | ✅ 데일리 노트, 할 일, 구글 일정 — [`docs/CALENDAR.md`](./docs/CALENDAR.md) |
+| 바탕화면 위젯 (Windows) | ✅ [`desktop-widget/`](./desktop-widget/README.md) |
 | 버전 히스토리 | ✅ 편집 중 1시간마다 + 병합 직전 자동 스냅샷, 7일 보관, 되돌리기 |
 | 검색 (제목·본문·태그·첨부 파일명) | ✅ ILIKE + pg_trgm 인덱스 |
 | 이미지 첨부 + 썸네일 | ✅ Pillow 480px 자동 |
 | 저장소 사용량 | ✅ `/api/storage/usage` |
 | Markdown 일괄 export (.zip) | ✅ |
 | PWA (홈 화면에 설치) | ✅ HTTPS 도메인일 때 |
-| 여러 기기 동기화 | ✅ 3초 폴링 + 서버 자동 병합. 합치지 못한 내 수정은 「(충돌 사본)」 노트로 보존 |
+| 여러 기기 동기화 | ✅ 3초 폴링 + 서버 자동 병합. 합치지 못한 내 수정은 「(충돌 사본)」 노트로 보존 — [`docs/SYNC.md`](./docs/SYNC.md) |
 | 오프라인 편집 | 🟡 보관을 켠 기기에서 노트 열기·편집, 연결되면 반영 (새 노트·삭제·첨부는 예정) |
 | 기기 보관 | ✅ 기본 꺼짐. 켠 기기에서만 암호화해 저장, 로그아웃 시 삭제 |
 | AI 가 쓰는 통로 | ✅ AI 연결별 토큰·허용 폴더, 찾기·새 노트·이어 쓰기만. API + MCP. 묶음 단위 취소 — [`docs/AI_CHANNEL.md`](./docs/AI_CHANNEL.md) |

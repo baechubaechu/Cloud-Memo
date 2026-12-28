@@ -8,19 +8,10 @@
 ### Pretendard (SIL OFL 1.1)
 - 사이트: https://github.com/orioncactus/pretendard
 - 라이선스: SIL Open Font License 1.1
-- 사용 방식: jsDelivr CDN 또는 자가 호스팅
-- 본 소프트웨어는 Pretendard 폰트를 그대로 재배포하거나 판매하지 않습니다.
+- 사용 방식: npm 패키지 `pretendard` 의 글꼴 파일을 수정 없이 앱에 포함
 
 ### Inter (SIL OFL 1.1) / JetBrains Mono (SIL OFL 1.1)
-- Google Fonts 통해 제공.
-
-## 파이썬 의존성 (api/) 중 캘린더용
-
-| 패키지 | 라이선스 |
-| --- | --- |
-| cryptography | Apache-2.0 또는 BSD-3-Clause |
-| icalendar | BSD-2-Clause |
-| recurring-ical-events, x-wr-timezone | LGPL-3.0-or-later (수정 없이 pip 로 설치) |
+- 빌드할 때 Google Fonts 에서 받아 앱에 포함 (`next/font`).
 
 ## 자바스크립트/타입스크립트 의존성 (web/)
 
@@ -29,7 +20,7 @@
 | next | MIT |
 | react, react-dom | MIT |
 | tailwindcss, autoprefixer, postcss | MIT |
-| @codemirror/lang-markdown, @codemirror/language-data | MIT |
+| @codemirror/autocomplete, @codemirror/lang-markdown, @codemirror/language-data | MIT |
 | @uiw/react-codemirror | MIT |
 | moment | MIT |
 | @ducanh2912/next-pwa | MIT |
@@ -47,9 +38,12 @@
 | alembic | MIT |
 | pydantic, pydantic-settings | MIT |
 | python-multipart | Apache-2.0 |
-| passlib, bcrypt | BSD |
-| python-jose, cryptography | MIT/Apache-2.0 |
-| email-validator | CC0 |
+| bcrypt | Apache-2.0 |
+| PyJWT | MIT |
+| cryptography | Apache-2.0 또는 BSD-3-Clause |
+| diff-match-patch | Apache-2.0 |
+| icalendar | BSD-2-Clause |
+| recurring-ical-events, x-wr-timezone | LGPL-3.0-or-later (수정 없이 pip 로 설치) |
 | Pillow | HPND (PIL Software License) |
 
 ## 인프라
