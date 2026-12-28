@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Optional
 
 from pydantic import BaseModel, Field, model_validator
@@ -65,6 +65,23 @@ class NoteCreate(BaseModel):
     template_timezone_offset: int = Field(default=0, ge=-840, le=840)
 
 
+class DailyNoteCreate(BaseModel):
+    """앱이 템플릿을 실행해 완성한 그날의 노트."""
+    date: date
+    template_id: uuid.UUID
+    title: str = Field(min_length=1, max_length=512)
+    content: str = ""
+    folder_id: Optional[uuid.UUID] = None
+    # 사용자가 누르지 않았는데 만드는 것인지.
+    auto: bool = False
+
+
+class DailyNoteResult(BaseModel):
+    created: bool
+    # 새로 만들었거나 이미 있던 노트. 자동으로 만들지 않기로 한 날이면 null.
+    note_id: Optional[uuid.UUID] = None
+
+
 # Ctrl/Cmd+Alt(+Shift)+글자·숫자, 또는 Shift·Ctrl·Alt 중 하나 이상과 Enter (web templateShortcuts.ts 와 같은 규칙).
 TEMPLATE_SHORTCUT = (
     r"^(Mod\+Alt\+(Shift\+)?(Key[A-Z]|Digit[0-9])|(Mod\+(Alt\+)?(Shift\+)?|Alt\+(Shift\+)?|Shift\+)Enter)$"
@@ -81,6 +98,8 @@ class TemplateBody(BaseModel):
     auto_folder_ids: List[uuid.UUID] = Field(default_factory=list, max_length=200)
     # "오늘 노트 열기" 가 쓰는 템플릿. 사용자마다 한 개만 켜진다.
     daily: bool = False
+    # 오늘 노트를 여는 사람이 없어도, 켜져 있는 앱이나 위젯이 그날의 노트를 만들어 둔다.
+    daily_auto: bool = True
 
 
 class TemplateOut(TemplateBody):
@@ -89,6 +108,10 @@ class TemplateOut(TemplateBody):
 
 class TemplateSettings(BaseModel):
     templates: List[TemplateOut] = Field(default_factory=list)
+    # 오늘 노트 템플릿을 한 번이라도 정했는지. 지운 템플릿을 앱이 다시 자동으로 만들지 않게 한다.
+    daily_configured: bool = False
+    # 마지막으로 오늘 노트를 만든 날. 그날 만든 노트를 지우면 자동으로 다시 만들지 않는다.
+    daily_created_on: Optional[date] = None
 
 
 class ShortcutBinding(BaseModel):

@@ -55,7 +55,7 @@ export const TEMPLATE_SNIPPETS: Array<{ group: string; items: Array<{ label: str
   },
 ];
 
-export const dailyExample = (format = "YYYY-MM-DD"): Pick<TemplateBody, "name" | "title" | "content" | "daily"> => ({
+export const dailyExample = (format = "YYYY-MM-DD"): Pick<TemplateBody, "name" | "title" | "content" | "daily" | "daily_auto"> => ({
   name: "데일리",
   title: format === "YYYY-MM-DD" ? "{{date}}" : `{{date:${format}}}`,
   content: `# {{date:YYYY년 M월 D일 dddd}}
@@ -66,4 +66,5 @@ ${carryOver(format)}- [ ] <% tp.file.cursor() %>
 ## 기록
 `,
   daily: true,
+  daily_auto: true,
 });

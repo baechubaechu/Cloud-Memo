@@ -63,6 +63,9 @@ import { useAutosave } from "./useAutosave";
 import { useSidebarTree } from "./useSidebarTree";
 import { useEditorSession } from "./useEditorSession";
 import { useAppLinks } from "./useAppLinks";
+import { autoSetupDaily } from "./dailyAuto";
+import { dailyTemplate } from "./dailyNote";
+import { useDailyAuto } from "./useDailyAuto";
 import { useNoteLoader } from "./useNoteLoader";
 import { useTodoPanel } from "./useTodoPanel";
 import { useCommandPalette } from "./useCommandPalette";
@@ -121,6 +124,8 @@ export function MemoWorkbench({
   const [linkNotes, setLinkNotes] = useState<LinkNote[]>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
   const [templateDialog, setTemplateDialog] = useState<true | TemplateSetup | null>(null);
+  // 오늘 노트를 자동으로 설정했을 때 알릴 폴더 이름.
+  const [dailySetupPlace, setDailySetupPlace] = useState<string | null>(null);
   const [shortcutSettings, setShortcutSettings] = useState<ShortcutSettings>({ shortcuts: [] });
   // 단축키 창. noteId 를 주면 그 노트의 단축키부터 정한다.
   const [shortcutDialog, setShortcutDialog] = useState<{ noteId: string | null } | null>(null);
@@ -287,6 +292,18 @@ export function MemoWorkbench({
       setShortcutSettings((await offlineStore.getKv<ShortcutSettings>("shortcuts")) ?? { shortcuts: [] });
     }
   }, [handleApiError, setOffline, token]);
+
+  const setUpDaily = useCallback(async () => {
+    const setup = await autoSetupDaily(token);
+    const template = setup && dailyTemplate(setup.settings);
+    if (!setup || !template) return null;
+    const { settings, created } = setup;
+    setTemplateSettings(settings);
+    if (!created) return settings;
+    const place = (await api.listFolders(token)).find((folder) => folder.id === template.target_folder_id);
+    setDailySetupPlace(place?.name ?? null);
+    return settings;
+  }, [token]);
 
   const refreshUsage = useCallback(async () => {
     try {
@@ -865,6 +882,7 @@ export function MemoWorkbench({
     templateCommands,
     templateSlashCommands,
   } = useTemplates({
+    setUpDaily,
     token,
     session,
     templateSettings,
@@ -884,6 +902,15 @@ export function MemoWorkbench({
     setError,
     handleApiError,
   });
+
+  const online = metaStatus === "ready" && !offline;
+  // 오늘 노트 템플릿을 정한 적이 없으면 앱을 켤 때 한 번 자동으로 정해 본다.
+  const dailyChosen = !!templateSettings.daily_configured || !!dailyTemplate(templateSettings);
+  useEffect(() => {
+    if (online && !dailyChosen) void setUpDaily().catch(() => undefined);
+  }, [dailyChosen, online, setUpDaily]);
+  const daily = dailyTemplate(templateSettings);
+  useDailyAuto({ token, ready: online, signal: daily ? JSON.stringify(daily) : "" });
 
   useAppLinks({
     ready: metaStatus === "ready",
@@ -1222,6 +1249,16 @@ export function MemoWorkbench({
     <div className="flex h-dvh flex-col overflow-hidden bg-white pb-[var(--safe-bottom)] pl-[var(--safe-left)] pr-[var(--safe-right)] pt-[var(--safe-top)]">
       <StatusBanners
         linkNotice={linkNotice}
+        dailySetupPlace={dailySetupPlace}
+        onChangeDailySetup={() => {
+          const template = dailyTemplate(templateSettings);
+          setDailySetupPlace(null);
+          if (template) {
+            const { id, ...draft } = template;
+            setTemplateDialog({ id, draft, notice: "" });
+          } else setTemplateDialog(true);
+        }}
+        onDismissDailySetup={() => setDailySetupPlace(null)}
         offline={offline}
         keepsDeviceCopy={offlineStore.isActive()}
         warning={

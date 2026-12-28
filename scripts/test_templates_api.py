@@ -132,6 +132,40 @@ def main():
             assert daily_ids() == [second]
             request("PUT", f"/api/templates/{second}", variable_body)
             assert daily_ids() == []
+            # The note of a day is made once, however many devices ask.
+            today = datetime.now(timezone.utc).date()
+            other_day = str(today - timedelta(days=40))
+            request("PUT", f"/api/templates/{second}", {**variable_body, "daily": True, "daily_auto": True})
+            assert request("GET", "/api/templates")["daily_configured"] is True
+            created_before = request("GET", "/api/templates")["daily_created_on"]
+            def daily(**extra):
+                value = {"date": str(today), "template_id": second, "title": f"{today} 월", "content": "할 일", "folder_id": child, "auto": True, **extra}
+                result = request("POST", "/api/notes/daily", value)
+                if result["created"]:
+                    notes.append(result["note_id"])
+                return result
+            if created_before is None:
+                extra_text = note(title=f"{today} 회의", folder_id=child)
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    results = list(pool.map(lambda _: daily(), range(4)))
+                assert sum(r["created"] for r in results) == 1 and len({r["note_id"] for r in results}) == 1
+                made = results[0]["note_id"]
+                assert made != extra_text["id"]
+                # Another title format for the same day still finds it; the person asking gets the same note.
+                assert daily(title=str(today), auto=False) == {"created": False, "note_id": made}
+                assert request("GET", "/api/templates")["daily_created_on"] == str(today)
+                # A note the person deleted does not come back by itself, but does when asked for.
+                client.delete(f"/api/notes/{made}").raise_for_status()
+                notes.remove(made)
+                assert daily() == {"created": False, "note_id": None}
+                assert daily(auto=False)["created"] is True
+            past = {"date": other_day, "template_id": second, "title": other_day, "folder_id": child}
+            assert client.post("/api/notes/daily", json={**past, "auto": True}).status_code == 400
+            assert daily(**past, auto=False)["created"] is True
+            assert client.post("/api/notes/daily", json={**past, "template_id": first}).status_code == 409
+            request("PUT", f"/api/templates/{second}", {**variable_body, "daily": True, "daily_auto": False})
+            assert daily(date=str(today + timedelta(days=1)), title="내일") == {"created": False, "note_id": None}
+            request("PUT", f"/api/templates/{second}", variable_body)
             # A folder applies one template; saving it elsewhere moves it, and dead folders are dropped.
             def auto_folders():
                 rows = {t["id"]: t["auto_folder_ids"] for t in request("GET", "/api/templates")["templates"]}
