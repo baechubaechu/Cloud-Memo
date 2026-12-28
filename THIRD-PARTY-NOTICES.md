@@ -18,6 +18,7 @@
 
 | 패키지 | 라이선스 |
 | --- | --- |
+| cryptography | Apache-2.0 또는 BSD-3-Clause |
 | icalendar | BSD-2-Clause |
 | recurring-ical-events, x-wr-timezone | LGPL-3.0-or-later (수정 없이 pip 로 설치) |
 

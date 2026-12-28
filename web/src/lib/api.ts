@@ -177,7 +177,31 @@ export type CalendarEvent = {
   all_day: boolean;
   location: string;
   color: string;
+  /** 아래는 구글 계정으로 연결한 캘린더의 일정에만 있다. */
+  description: string;
+  calendar_id: string | null;
+  etag: string;
+  editable: boolean;
+  /** 반복 일정 중 하나. 고치면 그날 것만 바뀐다. */
+  recurring: boolean;
+  link: string;
 };
+
+export type GoogleCalendar = { id: string; name: string; color: string; writable: boolean; primary: boolean };
+
+/** 구글 계정 연결. 클라이언트 비밀번호와 토큰은 서버에만 있다. */
+export type GoogleStatus = {
+  connected: boolean;
+  client_id: string;
+  has_secret: boolean;
+  redirect_uri: string;
+  calendars: GoogleCalendar[];
+  error: string | null;
+};
+
+/** 종일이면 날짜(end 포함), 아니면 tz 의 `YYYY-MM-DDTHH:MM`. */
+export type EventWhen = { all_day: boolean; start: string; end: string; tz: string };
+export type EventFields = { title?: string; when?: EventWhen; location?: string; description?: string };
 
 export type CalendarEvents = {
   events: CalendarEvent[];
@@ -502,6 +526,43 @@ async function removeCalendarSource(token: string, id: string) {
   return fetchJson(`/api/calendar/sources/${id}`, { method: "DELETE" }, token) as Promise<CalendarSource[]>;
 }
 
+async function googleStatus(token: string) {
+  return fetchJson("/api/calendar/google", {}, token) as Promise<GoogleStatus>;
+}
+
+/** 구글 로그인 화면의 주소를 받는다. client_secret 이 비면 저장해 둔 것을 쓴다. */
+async function connectGoogle(token: string, body: { client_id: string; client_secret: string; return_to: string }) {
+  return fetchJson(
+    "/api/calendar/google/connect",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    token,
+  ) as Promise<{ url: string }>;
+}
+
+async function disconnectGoogle(token: string) {
+  await fetchJson("/api/calendar/google", { method: "DELETE" }, token);
+}
+
+async function createGoogleEvent(token: string, body: { calendar_id: string; event_id: string } & EventFields) {
+  await fetchJson(
+    "/api/calendar/google/events",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    token,
+  );
+}
+
+async function updateGoogleEvent(token: string, body: { calendar_id: string; event_id: string; etag: string } & EventFields) {
+  await fetchJson(
+    "/api/calendar/google/events",
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    token,
+  );
+}
+
+async function deleteGoogleEvent(token: string, event: { calendar_id: string; event_id: string; etag: string }) {
+  await fetchJson(`/api/calendar/google/events?${new URLSearchParams(event)}`, { method: "DELETE" }, token);
+}
+
 async function downloadMarkdownExport(token: string) {
   const resp = await fetch(`${API_URL}/api/export/markdown`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -560,5 +621,11 @@ export const api = {
   addCalendarSource,
   updateCalendarSource,
   removeCalendarSource,
+  googleStatus,
+  connectGoogle,
+  disconnectGoogle,
+  createGoogleEvent,
+  updateGoogleEvent,
+  deleteGoogleEvent,
   downloadMarkdownExport,
 };

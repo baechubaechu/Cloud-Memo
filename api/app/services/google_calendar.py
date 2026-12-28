@@ -1,7 +1,8 @@
 """구글 캘린더 일정 읽기 (읽기 전용).
 
-구글 계정 권한(OAuth) 대신, 구글 캘린더 설정에 있는 "iCal 형식의 비공개 주소" 를 읽는다. 이 주소를
+보기만 하는 연결. 구글 캘린더 설정에 있는 "iCal 형식의 비공개 주소" 를 읽는다. 이 주소를
 아는 사람은 일정을 볼 수 있으므로 서버에만 저장하고, 응답·오류 문구·로그에 넣지 않는다.
+일정을 고치는 연결은 ./google_account.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import urllib.error
 import urllib.request
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
 import icalendar
@@ -70,8 +72,8 @@ _opener = urllib.request.build_opener(_NoRedirect)
 
 def _download(url: str) -> bytes:
     # 시험용 가짜 구글 서버. 운영에서는 비어 있다.
-    if settings.google_ical_test_base:
-        url = settings.google_ical_test_base + url.split("google.com", 1)[1]
+    if settings.google_test_base:
+        url = settings.google_test_base + url.split("google.com", 1)[1]
     request = urllib.request.Request(url, headers={"User-Agent": "cloud-memo", "Accept": "text/calendar"})
     try:
         with _opener.open(request, timeout=15) as response:
@@ -106,6 +108,11 @@ _feeds_lock = threading.Lock()
 def _feed(url: str) -> _Feed:
     with _feeds_lock:
         return _feeds.setdefault(url, _Feed())
+
+
+def calendar_id(url: str) -> str:
+    """iCal 주소 안의 캘린더 id. 계정으로도 연결한 캘린더가 두 번 보이지 않게 비교할 때 쓴다."""
+    return unquote(url.split("/calendar/ical/", 1)[-1].split("/", 1)[0])
 
 
 def forget(url: str) -> None:

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } fr
 import type { CalendarDay, CalendarEvent } from "@/lib/api";
 import { CalendarSources } from "./CalendarSources";
 import { WEEKDAYS, addDays, addMonths, dayLabel, dayToDate, eventTime, groupByDay, monthLabel, type DayKey } from "./calendarDates";
+import { EventEditor } from "./EventEditor";
 import { IconArrowLeft, IconArrowRight, IconFile, IconPlus, IconRefresh, IconX } from "./Icons";
 import type { CalendarControl } from "./useCalendar";
 
@@ -23,6 +24,9 @@ type Props = {
   onCreateNote: (day: DayKey) => void;
   onToggleTodo: (note: CalendarDay["note"], todo: CalendarDay["todos"][number]) => void;
   confirm: (opts: { title: string; message: string; confirmLabel: string }) => Promise<boolean>;
+  /** 구글 로그인에서 막 돌아왔으면 그 결과. 연결 창을 열어 보여 준다. */
+  googleResult: string | null;
+  onGoogleResultSeen: () => void;
   /** 위에 다른 창이 떠 있으면 Esc 를 받지 않는다. */
   suspended: boolean;
 };
@@ -33,9 +37,12 @@ function dayTone(day: DayKey): string {
 }
 
 export function CalendarView(props: Props): ReactElement {
-  const { token, calendar, onClose, onOpenNote, onCreateNote, onToggleTodo, confirm, suspended } = props;
-  const { selected, setSelected, today, grid, days, configured, events, sources, refreshing, refresh } = calendar;
-  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const { token, calendar, onClose, onOpenNote, onCreateNote, onToggleTodo, confirm, googleResult, onGoogleResultSeen, suspended } = props;
+  const { selected, setSelected, today, grid, days, configured, events, sources, google, refreshing, refresh } = calendar;
+  const [sourcesOpen, setSourcesOpen] = useState(googleResult !== null);
+  const [editing, setEditing] = useState<{ event: CalendarEvent | null } | null>(null);
+  const writable = google?.connected ? google.calendars.filter((c) => c.writable) : [];
+  const linked = google?.connected || Boolean(sources?.length);
   const gridRef = useRef<HTMLDivElement>(null);
   const byDate = new Map((days ?? []).map((row) => [row.date, row]));
   const eventsByDay = groupByDay(events.events, grid);
@@ -44,7 +51,7 @@ export function CalendarView(props: Props): ReactElement {
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    if (suspended || sourcesOpen) return;
+    if (suspended || sourcesOpen || editing) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
       // 사이드바의 이름 바꾸기·검색칸에서 누른 Esc 는 그쪽 것이다.
@@ -53,7 +60,7 @@ export function CalendarView(props: Props): ReactElement {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [suspended, sourcesOpen]);
+  }, [suspended, sourcesOpen, editing]);
 
   const focusDay = (day: DayKey) => gridRef.current?.querySelector<HTMLElement>(`[data-day="${day}"]`)?.focus();
   // 열자마자 방향키로 움직일 수 있게.
@@ -172,7 +179,7 @@ export function CalendarView(props: Props): ReactElement {
           <section>
             <h4 className="mb-1.5 flex items-center text-[12px] font-medium text-ink-900/55">
               일정
-              {sources?.length ? (
+              {linked ? (
                 <a
                   href={`https://calendar.google.com/calendar/r/day/${year}/${monthNumber}/${date}`}
                   target="_blank"
@@ -186,24 +193,23 @@ export function CalendarView(props: Props): ReactElement {
             {dayEvents.length > 0 ? (
               <ul className="space-y-2">
                 {dayEvents.map((event) => (
-                  <li key={`${event.source_id}:${event.id}`} className="flex gap-2 text-[13px] leading-5">
-                    <span aria-hidden="true" className="mt-1 h-3 w-[3px] shrink-0 rounded-full" style={{ background: event.color }} />
-                    <span className="min-w-0 break-words">
-                      {event.title}
-                      <span className="block text-[12px] text-ink-900/55">
-                        {eventTime(event, selected)}{event.location ? ` · ${event.location}` : ""}
-                      </span>
-                    </span>
+                  <li key={`${event.source_id}:${event.id}`} className="text-[13px] leading-5">
+                    <EventRow event={event} day={selected} onEdit={() => setEditing({ event })} />
                   </li>
                 ))}
               </ul>
-            ) : sources?.length === 0 ? (
+            ) : sources && google && !linked ? (
               <button type="button" onClick={() => setSourcesOpen(true)} className="text-left text-[13px] text-emerald-800 underline underline-offset-2 touch:min-h-11">
                 구글 캘린더 연결하기
               </button>
             ) : (
               <p className="text-[13px] text-ink-900/45">일정이 없습니다.</p>
             )}
+            {writable.length > 0 ? (
+              <button type="button" onClick={() => setEditing({ event: null })} className="mt-2 flex w-full items-center gap-2 rounded-md border border-dashed border-ink-900/25 px-2.5 py-2 text-left text-[13px] text-ink-900/70 hover:bg-black/5 touch:min-h-11">
+                <IconPlus size={15} />일정 추가
+              </button>
+            ) : null}
           </section>
 
           {days && configured ? <section>
@@ -235,14 +241,55 @@ export function CalendarView(props: Props): ReactElement {
         <CalendarSources
           token={token}
           sources={sources ?? []}
+          google={google}
+          googleResult={googleResult}
           onChange={calendar.applySources}
-          onClose={() => setSourcesOpen(false)}
+          onGoogleChange={calendar.reloadGoogle}
+          onClose={() => {
+            setSourcesOpen(false);
+            onGoogleResultSeen();
+          }}
+          confirm={confirm}
+          confirmationOpen={suspended}
+        />
+      ) : null}
+      {editing ? (
+        <EventEditor
+          token={token}
+          event={editing.event}
+          day={selected}
+          calendars={writable}
+          onSaved={(day) => {
+            setEditing(null);
+            setSelected(day);
+            calendar.reloadEvents();
+          }}
+          onClose={() => setEditing(null)}
           confirm={confirm}
           confirmationOpen={suspended}
         />
       ) : null}
     </section>
   );
+}
+
+/** 고칠 수 있는 일정은 창을 열고, 나머지는 구글 캘린더로 보낸다 (비공개 주소의 일정은 링크가 없다). */
+function EventRow({ event, day, onEdit }: { event: CalendarEvent; day: DayKey; onEdit: () => void }): ReactElement {
+  const body = (
+    <>
+      <span aria-hidden="true" className="mt-1 h-3 w-[3px] shrink-0 rounded-full" style={{ background: event.color }} />
+      <span className="min-w-0 break-words">
+        {event.title}
+        <span className="block text-[12px] text-ink-900/55">
+          {eventTime(event, day)}{event.location ? ` · ${event.location}` : ""}
+        </span>
+      </span>
+    </>
+  );
+  const row = "-mx-1.5 flex w-[calc(100%+12px)] gap-2 rounded px-1.5 py-0.5 text-left";
+  if (event.editable) return <button type="button" title="일정 고치기" onClick={onEdit} className={`${row} hover:bg-black/5`}>{body}</button>;
+  if (event.link) return <a href={event.link} target="_blank" rel="noreferrer" title="구글 캘린더에서 열기" className={`${row} hover:bg-black/5`}>{body}</a>;
+  return <div className={row}>{body}</div>;
 }
 
 function DayCell({ day, row, events, inMonth, isToday, isSelected, onSelect, onOpenNote }: {

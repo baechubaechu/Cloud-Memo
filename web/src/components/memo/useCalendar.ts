@@ -2,7 +2,7 @@
 // 노트 쪽과 구글 쪽을 따로 받아, 구글이 느리거나 막혀도 노트는 바로 보인다.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, type CalendarDay, type CalendarDays, type CalendarEvents, type CalendarSource } from "@/lib/api";
+import { ApiError, api, type CalendarDay, type CalendarDays, type CalendarEvents, type CalendarSource, type GoogleStatus } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
 import { monthGrid, toDayKey, type DayKey } from "./calendarDates";
 
@@ -27,6 +27,7 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
   const [days, setDays] = useState<{ start: DayKey; rows: CalendarDay[]; configured: boolean } | null>(null);
   const [events, setEvents] = useState<{ start: DayKey; data: CalendarEvents } | null>(null);
   const [sources, setSources] = useState<CalendarSource[] | null>(null);
+  const [google, setGoogle] = useState<GoogleStatus | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const daysSeq = useRef(0);
   const eventsSeq = useRef(0);
@@ -91,11 +92,14 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
     return () => window.clearInterval(timer);
   }, [open, loadEvents]);
 
+  const loadGoogle = useCallback(() => api.googleStatus(token).then(setGoogle, () => undefined), [token]);
+
   useEffect(() => {
     if (!open) return;
     setToday(toDayKey(new Date()));
     api.listCalendarSources(token).then(setSources, () => undefined);
-  }, [open, token]);
+    void loadGoogle();
+  }, [open, token, loadGoogle]);
 
   /** 체크를 누르자마자 화면에 반영한다. 저장이 끝나면 서버 값으로 다시 맞춘다. */
   const markTodo = useCallback((noteId: string, lineIndex: number, checked: boolean) => {
@@ -120,6 +124,14 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
     configured: days?.configured ?? true,
     events: events?.start === start ? events.data : NO_EVENTS,
     sources,
+    google,
+    /** 구글 계정을 연결하거나 끊은 뒤. */
+    reloadGoogle: async () => {
+      await loadGoogle();
+      void loadEvents();
+    },
+    /** 일정을 만들거나 고친 뒤. */
+    reloadEvents: () => void loadEvents(),
     /** 캘린더를 연결하거나 끊은 뒤. */
     applySources: (next: CalendarSource[]) => {
       setSources(next);
@@ -129,6 +141,7 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
     refresh: () => {
       void loadDays();
       void loadEvents(true);
+      void loadGoogle();
     },
     reloadDays: loadDays,
     markTodo,

@@ -120,7 +120,9 @@ export function MemoWorkbench({
   const [templatePrompt, setTemplatePrompt] = useState<TemplatePromptState | null>(null);
   const [agentDialog, setAgentDialog] = useState(false);
   // 캘린더는 본문 자리를 덮는다. 에디터는 그 아래에 그대로 살아 있다.
-  const [calendarOpen, setCalendarOpen] = useState(false);
+  // 구글 로그인에서 돌아오면 주소에 `?calendar=결과` 가 붙어 온다 (docs/CALENDAR.md).
+  const [googleResult, setGoogleResult] = useState(() => new URLSearchParams(window.location.search).get("calendar"));
+  const [calendarOpen, setCalendarOpen] = useState(googleResult !== null);
   const linkCandidates = useMemo(() => buildLinkCandidates(linkNotes, folders), [linkNotes, folders]);
   // 확장(위키링크 자동완성)·백링크처럼 목록이 바뀔 때마다 다시 만들면 안 되는 곳은 ref 로 읽는다.
   const linkCandidatesRef = useRef(linkCandidates);
@@ -609,8 +611,15 @@ export function MemoWorkbench({
     setNoteMenuOpen(false);
     setCalendarOpen(true);
   };
-  // 어디서든 노트나 탭을 고르면 본문으로 돌아온다.
-  useEffect(() => setCalendarOpen(false), [activeNoteId, noteTabs.tabs.activeId]);
+  // 어디서든 노트나 탭을 고르면 본문으로 돌아온다. 구글에서 막 돌아온 동안은 첫 노트가 열려도 그대로 둔다.
+  const googleResultRef = useRef(googleResult);
+  googleResultRef.current = googleResult;
+  useEffect(() => {
+    if (googleResultRef.current === null) setCalendarOpen(false);
+  }, [activeNoteId, noteTabs.tabs.activeId]);
+  useEffect(() => {
+    if (googleResultRef.current !== null) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   /** 이미 열려 있는 노트를 다시 고르면 activeNoteId 가 그대로라, 여기서도 캘린더를 닫는다. */
   const showNote = (id: string) => {
@@ -1298,6 +1307,8 @@ export function MemoWorkbench({
                       }).then(calendar.reloadDays);
                     }}
                     confirm={askConfirm}
+                    googleResult={googleResult}
+                    onGoogleResultSeen={() => setGoogleResult(null)}
                     suspended={modalOpen || palette.open || drawerOpen}
                   />
                 </div>
