@@ -22,6 +22,7 @@ import {
   hybridMarkdownField,
   memoEditorContextExtension,
 } from "./editor";
+import { openTab, type TabsUpdate } from "./noteTabs";
 import type { EditorSession } from "./useEditorSession";
 import { wikilinkAutocompleteExtension } from "./wikilinkExtension";
 import { isSameNoteLink, linkCreationLocation, linkTargetWithoutSuffix, newLinkTarget, resolveLink, type LinkCandidate } from "./wikilinkPaths";
@@ -32,7 +33,7 @@ type Options = {
   folders: Folder[];
   linkCandidates: LinkCandidate[];
   linkCandidatesRef: MutableRefObject<LinkCandidate[]>;
-  loadNote: (id: string) => Promise<void>;
+  loadNote: (id: string, update?: TabsUpdate) => Promise<void>;
   reloadNotes: () => Promise<void>;
   /** 붙여넣거나 끌어 놓은 파일을 올리고 캐럿 위치에 넣는다. */
   uploadAndInsert: (file: File) => Promise<void>;
@@ -58,7 +59,7 @@ export function useEditorExtensions(options: Options) {
   const { activeNoteRef } = session;
   // Facet 컨텍스트의 insert/navigate 는 확장이 안정적이어야 하므로, 최신 구현은 ref 로 전달.
   const memoEditorInsertFileRef = useRef<(file: File) => void>(() => {});
-  const memoEditorNavigateLinkRef = useRef<(title: string) => void>(() => {});
+  const memoEditorNavigateLinkRef = useRef<(title: string, newTab: boolean) => void>(() => {});
 
   // 같은 제목의 노트가 이미 있으면 그걸 열고, 없으면 새로 만들고 본문에 링크만
   // 박는다. autocomplete 확장에서 "새 노트 만들기" 항목을 고를 때 이 함수를
@@ -84,7 +85,8 @@ export function useEditorExtensions(options: Options) {
 
   // 위키링크 클릭 → 같은 제목 노트로 이동. 없으면 그 자리에서 만든다.
   const navigateToWikilink = useCallback(
-    async (rawTitle: string) => {
+    async (rawTitle: string, newTab = false) => {
+      const openNote = (id: string) => loadNote(id, newTab ? (state) => openTab(state, id) : undefined);
       const title = rawTitle.trim();
       if (!title) return;
       const matches = resolveLink(title, linkCandidates, activeNoteRef.current?.folder_id ?? null);
@@ -94,7 +96,7 @@ export function useEditorExtensions(options: Options) {
       }
       try {
         if (matches.length === 1) {
-          await loadNote(matches[0].id);
+          await openNote(matches[0].id);
           return;
         }
         if (isSameNoteLink(title)) return;
@@ -106,7 +108,7 @@ export function useEditorExtensions(options: Options) {
         }
         const draft = await api.createNote(token, { title: location.title, folder_id: location.folderId });
         await reloadNotes();
-        await loadNote(draft.id);
+        await openNote(draft.id);
       } catch (e) {
         handleApiError(e);
       }
@@ -115,7 +117,7 @@ export function useEditorExtensions(options: Options) {
   );
 
   memoEditorInsertFileRef.current = (file) => void uploadAndInsert(file);
-  memoEditorNavigateLinkRef.current = (title) => void navigateToWikilink(title);
+  memoEditorNavigateLinkRef.current = (title, newTab) => void navigateToWikilink(title, newTab);
 
   const memoEditorContextExt = useMemo(
     () =>
@@ -123,7 +125,7 @@ export function useEditorExtensions(options: Options) {
         token,
         apiUrl: api.API_URL,
         insertFile: (file) => memoEditorInsertFileRef.current(file),
-        navigateLink: (title) => memoEditorNavigateLinkRef.current(title),
+        navigateLink: (title, newTab) => memoEditorNavigateLinkRef.current(title, newTab),
       }),
     [token],
   );

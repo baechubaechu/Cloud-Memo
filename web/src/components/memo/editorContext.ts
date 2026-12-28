@@ -12,7 +12,7 @@ export type MemoEditorContext = {
   token: string;
   apiUrl: string;
   insertFile: (file: File) => void;
-  navigateLink: (title: string) => void;
+  navigateLink: (title: string, newTab: boolean) => void;
 };
 
 export const memoEditorContextFacet = Facet.define<MemoEditorContext | null, MemoEditorContext | null>({

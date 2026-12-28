@@ -12,6 +12,7 @@ import {
   type CSSProperties,
   type CompositionEvent,
   type Dispatch,
+  type ReactNode,
   type RefObject,
   type SetStateAction,
 } from "react";
@@ -102,6 +103,8 @@ function slashMenuPosition({ x, y }: { x: number; y: number }): CSSProperties {
 export type WorkbenchEditorCardProps = {
   activeNote: NoteDetail | undefined;
   onNewNote: () => void;
+  /** 뒤로·앞으로 버튼. 작은 화면에서는 탭 줄에 있다. */
+  historyButtons: ReactNode;
 
   /** 작은 화면에서 툴바를 메뉴로 펼쳤는지 (데스크톱에서는 늘 툴바로 보인다). */
   noteMenuOpen: boolean;
@@ -171,6 +174,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
   const {
     activeNote,
     onNewNote,
+    historyButtons,
     noteMenuOpen,
     onCloseNoteMenu,
     saveState,
@@ -224,8 +228,12 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
 
   if (!activeNote) {
     return (
-      <section className="grid h-full place-items-center px-6 py-12 text-center">
-        <div className="max-w-sm space-y-3 rounded-2xl bg-white p-8 shadow-pane ring-1 ring-ink-900/10">
+      <section className="flex h-full min-h-0 flex-col">
+        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ink-900/10 bg-[#fafaf9] px-3 text-[12px] text-ink-900/65 touch:h-12 compact:hidden">
+          {historyButtons}
+          <span>새 탭</span>
+        </div>
+        <div className="m-auto max-w-sm text-center space-y-3 rounded-2xl bg-white p-8 shadow-pane ring-1 ring-ink-900/10">
           <p className="text-xs uppercase tracking-[0.3em] text-ink-900/35">시작</p>
           <p className="text-lg font-semibold text-ink-900">메모를 선택하거나 새로 만들어 보세요.</p>
           <button
@@ -255,6 +263,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           if (noteMenuOpen && (ev.target as HTMLElement).closest("button, label")) onCloseNoteMenu();
         }}
       >
+        <span className="flex compact:hidden">{historyButtons}</span>
         <span className="flex compact:hidden">
           <SaveBadge saveState={saveState} />
         </span>

@@ -41,6 +41,24 @@ export function IconSearch(p: IconProps) {
   );
 }
 
+export function IconArrowLeft(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M19 12H5" />
+      <path d="m11 6-6 6 6 6" />
+    </Base>
+  );
+}
+
+export function IconArrowRight(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M5 12h14" />
+      <path d="m13 6 6 6-6 6" />
+    </Base>
+  );
+}
+
 export function IconChevronRight(p: IconProps) {
   return (
     <Base {...p}>

@@ -5,7 +5,7 @@ import {
   parseChecklistLine,
   renderMarkdownLineHtml,
 } from "./markdown";
-import { hydrateAttachmentsIn, hydrateWikilinksIn } from "./editorHydrate";
+import { hydrateAttachmentsIn, hydrateWikilinksIn, onLinkClick } from "./editorHydrate";
 import { getMemoEditorContext } from "./editorContext";
 import { wikilinkDisplayLabel } from "./wikilinkPaths";
 
@@ -112,11 +112,7 @@ export class WikilinkInlineWidget extends WidgetType {
       ev.preventDefault();
       ev.stopPropagation();
     });
-    a.addEventListener("click", (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      getMemoEditorContext(view)?.navigateLink(this.title);
-    });
+    onLinkClick(a, (newTab) => getMemoEditorContext(view)?.navigateLink(this.title, newTab));
     return a;
   }
   ignoreEvent(): boolean {

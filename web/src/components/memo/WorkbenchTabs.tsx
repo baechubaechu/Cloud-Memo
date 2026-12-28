@@ -1,0 +1,112 @@
+// 본문 위의 탭 줄과 뒤로·앞으로 버튼. props 만 받는 표시용. 상태는 ./useNoteTabs.
+// 작은 화면에서는 탭이 둘 이상일 때만 줄을 보이고, 뒤로·앞으로 버튼도 이 줄에 둔다.
+
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import { IconArrowLeft, IconArrowRight, IconPlus, IconX } from "./Icons";
+import { tabNote, type NoteTabsState } from "./noteTabs";
+
+const STEP_BUTTON =
+  "grid h-7 w-7 shrink-0 place-items-center rounded hover:bg-black/5 hover:text-ink-900 disabled:pointer-events-none disabled:opacity-30 touch:h-11 touch:w-11";
+
+export function HistoryButtons({
+  canGoBack,
+  canGoForward,
+  onStep,
+}: {
+  canGoBack: boolean;
+  canGoForward: boolean;
+  onStep: (delta: 1 | -1) => void;
+}): ReactElement {
+  return (
+    <span className="flex shrink-0 items-center">
+      <button type="button" title="뒤로 (Ctrl+Alt+←)" aria-label="뒤로" disabled={!canGoBack} onClick={() => onStep(-1)} className={STEP_BUTTON}>
+        <IconArrowLeft size={15} />
+      </button>
+      <button type="button" title="앞으로 (Ctrl+Alt+→)" aria-label="앞으로" disabled={!canGoForward} onClick={() => onStep(1)} className={STEP_BUTTON}>
+        <IconArrowRight size={15} />
+      </button>
+    </span>
+  );
+}
+
+type Props = {
+  state: NoteTabsState;
+  titleOf: (noteId: string) => string | undefined;
+  historyButtons: ReactNode;
+  onSelect: (tabId: string) => void;
+  onClose: (tabId: string) => void;
+  onNewTab: () => void;
+};
+
+export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClose, onNewTab }: Props): ReactElement {
+  const activeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [state.activeId, state.tabs.length]);
+
+  return (
+    <nav
+      aria-label="열린 탭"
+      className={`flex h-9 shrink-0 items-end border-b border-ink-900/10 bg-[#f4f4f3] pl-1 text-ink-900/60 touch:h-12 ${
+        state.tabs.length > 1 ? "" : "compact:hidden"
+      }`}
+    >
+      <span className="hidden self-center compact:flex">{historyButtons}</span>
+      <div className="flex h-full min-w-0 items-end gap-0.5 overflow-x-auto pt-1 [scrollbar-width:none]">
+        {state.tabs.map((tab) => {
+          const noteId = tabNote(tab);
+          const label = noteId ? titleOf(noteId) || "무제 노트" : "새 탭";
+          const active = tab.id === state.activeId;
+          return (
+            <div
+              key={tab.id}
+              ref={active ? activeRef : undefined}
+              // 가운데 버튼으로 닫기. mousedown 을 막지 않으면 자동 스크롤이 켜진다.
+              onMouseDown={(ev) => {
+                if (ev.button === 1) ev.preventDefault();
+              }}
+              onAuxClick={(ev) => {
+                if (ev.button !== 1) return;
+                ev.preventDefault();
+                onClose(tab.id);
+              }}
+              className={`group flex h-full w-[180px] min-w-[96px] shrink items-center rounded-t-md border border-b-0 text-[13px] ${
+                active ? "border-ink-900/10 bg-white text-ink-900" : "border-transparent hover:bg-black/5"
+              }`}
+            >
+              <button
+                type="button"
+                title={label}
+                aria-current={active ? "page" : undefined}
+                onClick={() => onSelect(tab.id)}
+                className="h-full min-w-0 flex-1 truncate pl-3 text-left focus-visible:-outline-offset-2"
+              >
+                {label}
+              </button>
+              <button
+                type="button"
+                title="탭 닫기"
+                aria-label={`${label} 탭 닫기`}
+                onClick={() => onClose(tab.id)}
+                className={`mr-1 grid h-5 w-5 shrink-0 place-items-center rounded hover:bg-black/10 focus-visible:opacity-100 group-hover:opacity-100 touch:h-11 touch:w-11 touch:opacity-100 ${
+                  active ? "" : "opacity-0"
+                }`}
+              >
+                <IconX size={12} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      <button
+        type="button"
+        title="새 탭"
+        aria-label="새 탭"
+        onClick={onNewTab}
+        className="mx-1 grid h-7 w-7 shrink-0 place-items-center self-center rounded hover:bg-black/5 hover:text-ink-900 touch:h-11 touch:w-11"
+      >
+        <IconPlus size={15} />
+      </button>
+    </nav>
+  );
+}

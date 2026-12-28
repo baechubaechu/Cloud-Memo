@@ -25,6 +25,8 @@ export type AppCommandDeps = {
   searchInputRef: RefObject<HTMLInputElement | null>;
   handleNewNote: () => void | Promise<void>;
   handleOpenTodayNote: () => unknown;
+  openNewTab: () => void;
+  closeCurrentTab: () => void;
   handleExport: () => void | Promise<void>;
 };
 
@@ -40,6 +42,8 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     searchInputRef,
     handleNewNote,
     handleOpenTodayNote,
+    openNewTab,
+    closeCurrentTab,
     handleExport,
   } = deps;
   return [
@@ -58,6 +62,20 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       shortcut: "Daily",
       keywords: "daily today 오늘 데일리 날짜",
       run: () => void handleOpenTodayNote(),
+    },
+    {
+      id: "new-tab",
+      title: "새 탭",
+      description: "보던 노트를 그대로 두고 빈 탭 열기",
+      keywords: "new tab 새탭 탭",
+      run: openNewTab,
+    },
+    {
+      id: "close-tab",
+      title: "지금 탭 닫기",
+      description: "노트는 지워지지 않습니다",
+      keywords: "close tab 탭 닫기",
+      run: closeCurrentTab,
     },
     {
       id: "insert-image",

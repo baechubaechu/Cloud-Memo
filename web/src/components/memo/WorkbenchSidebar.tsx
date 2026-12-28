@@ -63,6 +63,7 @@ export type WorkbenchSidebarProps = {
     opts: { shiftKey: boolean; toggleKey: boolean },
   ) => void;
   loadNote: (id: string) => void;
+  openNoteInNewTab: (id: string) => void;
 
   // ---- 인라인 이름 변경 ----
   renaming: RenamingState;
@@ -146,6 +147,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     setSelectedFolderId,
     handleSelectNote,
     loadNote,
+    openNoteInNewTab,
     renaming,
     setRenaming,
     commitRename,
@@ -233,6 +235,15 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               toggleKey: ev.metaKey || ev.ctrlKey,
             });
             loadNote(n.id);
+          }}
+          // 가운데 버튼은 새 탭. mousedown 을 막지 않으면 자동 스크롤이 켜진다.
+          onMouseDown={(ev) => {
+            if (ev.button === 1) ev.preventDefault();
+          }}
+          onAuxClick={(ev) => {
+            if (ev.button !== 1 || isRenaming) return;
+            ev.preventDefault();
+            openNoteInNewTab(n.id);
           }}
           onKeyDown={(ev) => {
             if (isRenaming) return;

@@ -253,6 +253,21 @@ export function hydrateAttachmentsIn(
   }
 }
 
+/** 그냥 누르면 지금 탭, Ctrl·Cmd 를 누르고 누르거나 가운데 버튼으로 누르면 새 탭. */
+export function onLinkClick(link: HTMLElement, open: (newTab: boolean) => void): void {
+  link.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    open(ev.ctrlKey || ev.metaKey);
+  });
+  link.addEventListener("auxclick", (ev) => {
+    if (ev.button !== 1) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    open(true);
+  });
+}
+
 export function hydrateWikilinksIn(root: HTMLElement, view: EditorView): void {
   const links = Array.from(root.querySelectorAll<HTMLElement>("a[data-link]"));
   for (const link of links) {
@@ -264,10 +279,6 @@ export function hydrateWikilinksIn(root: HTMLElement, view: EditorView): void {
       ev.preventDefault();
       ev.stopPropagation();
     });
-    link.addEventListener("click", (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      getMemoEditorContext(view)?.navigateLink(title);
-    });
+    onLinkClick(link, (newTab) => getMemoEditorContext(view)?.navigateLink(title, newTab));
   }
 }

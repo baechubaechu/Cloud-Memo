@@ -259,6 +259,8 @@ export function useAutosave(options: Options) {
   const flushAutosave = useCallback(
     async () => {
       if (!activeNoteId || !activeNote || activeNote.deleted_at) return;
+      // 다른 노트를 여는 중(id 만 새 노트)에는 입력칸이 아직 앞 노트의 것이다.
+      if (activeNote.id !== activeNoteId || activeNoteIdRef.current !== activeNoteId) return;
       await flushDraftForNote(activeNoteId, activeNote);
     },
     [activeNote, activeNoteId, flushDraftForNote],
@@ -368,7 +370,7 @@ export function useAutosave(options: Options) {
   }, [overlayStrokes, activeNoteId, activeNote, token, handleApiError]);
 
   const scheduleAutosave = useCallback(() => {
-    if (!activeNoteId || !activeNote || activeNote.deleted_at) return;
+    if (!activeNoteId || !activeNote || activeNote.deleted_at || activeNote.id !== activeNoteId) return;
     setSaveState("dirty");
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     // 한글은 마지막 글자가 "조합 중" 인 채로 멈추므로(다음 키나 포커스 이동 전까지

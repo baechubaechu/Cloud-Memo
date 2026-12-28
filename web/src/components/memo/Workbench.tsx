@@ -34,6 +34,10 @@ import { CommandPalette } from "./CommandPalette";
 import { ConfirmDialog, ContextMenu, HoverTooltip, StatusBanners } from "./WorkbenchOverlays";
 import { WorkbenchTopBar } from "./WorkbenchTopBar";
 import { useCompactLayout, usePanelOverlay } from "./compactLayout";
+import { HistoryButtons, WorkbenchTabs } from "./WorkbenchTabs";
+import { canStep } from "./noteTabs";
+import { clearStoredTabs, useNoteTabs } from "./useNoteTabs";
+import { useTabActions } from "./useTabActions";
 import { WorkbenchRibbon } from "./WorkbenchRibbon";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
 import { WorkbenchRightPanel } from "./WorkbenchRightPanel";
@@ -125,9 +129,8 @@ export function MemoWorkbench({
   const session = useEditorSession();
   const {
     activeNoteId,
-    setActiveNoteId,
+    activeNoteIdRef,
     activeNote,
-    setActiveNote,
     title,
     setTitle,
     content,
@@ -143,6 +146,17 @@ export function MemoWorkbench({
     applyingRemoteRef,
   } = session;
   useEffect(() => setTitleWarning(null), [activeNoteId]);
+
+  // ---------- 탭 ----------
+  const noteTabs = useNoteTabs();
+  const { pruneDeleted } = noteTabs;
+  const linkTitles = useMemo(() => new Map(linkNotes.map((n) => [n.id, n.title])), [linkNotes]);
+  // 전체 목록에 없는 노트(휴지통, 방금 만든 노트)도 탭 이름을 잃지 않게 한다.
+  const seenTitlesRef = useRef(new Map<string, string>());
+  if (activeNote && activeNote.id === activeNoteId) seenTitlesRef.current.set(activeNote.id, title);
+  const linkTitlesRef = useRef(linkTitles);
+  linkTitlesRef.current = linkTitles;
+  const noteTitle = useCallback((id: string) => linkTitlesRef.current.get(id) ?? seenTitlesRef.current.get(id), []);
   const [versions, setVersions] = useState<NoteVersion[]>([]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -292,6 +306,7 @@ export function MemoWorkbench({
         api.listNotes(token, { archived: false }), api.listNotes(token, { archived: true }),
       ]);
       setLinkNotes([...live, ...archived]);
+      pruneDeleted(new Set([...live, ...archived].map((n) => n.id)));
       const q = debouncedQuery.trim();
       if (q.length >= 1) {
         const rows = await api.searchNotes(token, q, {
@@ -325,7 +340,7 @@ export function MemoWorkbench({
       setLinkNotes(cached.filter((note) => !note.deleted_at));
       setNotes(buildOfflineNoteList(cached, { mode, query: debouncedQuery, selectedTagId, selectedFolderId }));
     }
-  }, [debouncedQuery, handleApiError, mode, selectedFolderId, selectedTagId, setOffline, token]);
+  }, [debouncedQuery, handleApiError, mode, selectedFolderId, selectedTagId, pruneDeleted, setOffline, token]);
 
   /**
    * 저장 응답으로 목록의 그 노트 한 줄만 고친다 (저장마다 목록 전체를 다시 받지 않게).
@@ -425,18 +440,9 @@ export function MemoWorkbench({
     session,
   });
 
-  /** 열린 노트를 닫는다 (지워졌을 때). 대기 중인 저장도 취소한다 — 지운 노트에 저장하면 404. */
+  /** 열린 노트가 지워졌을 때: 대기 중인 저장을 취소하고 그 노트의 탭을 닫는다. */
   function closeActiveNote(): void {
-    if (saveTimerRef.current) {
-      window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = null;
-    }
-    setActiveNoteId(undefined);
-    setActiveNote(undefined);
-    draftTitleRef.current = "";
-    draftContentRef.current = "";
-    setTitle("");
-    setContent("");
+    if (activeNoteIdRef.current) forgetNote(activeNoteIdRef.current);
   }
 
   // 편집 중인 제목은 IME 조합 때문에 서버 반영·reloadNotes 가 늦을 수 있다.
@@ -505,9 +511,10 @@ export function MemoWorkbench({
   });
 
   // ---------- 노트 열기 ----------
-  const { loadNote, activateFreshDraft } = useNoteLoader({
+  const { loadNote, activateFreshDraft, goToTabs, forgetNote } = useNoteLoader({
     token,
     session,
+    tabs: noteTabs,
     saveTimerRef,
     lastSentRef,
     baseRef,
@@ -516,6 +523,7 @@ export function MemoWorkbench({
     flushDraftForNote,
     flushOverlayForNote,
     notesRef,
+    noteTitle,
     reloadNotes,
     offlineRef,
     setOffline,
@@ -529,6 +537,8 @@ export function MemoWorkbench({
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
   }, []);
+
+  const tabActions = useTabActions({ tabs: noteTabs, goToTabs, activeNoteId, activeNote, suspended: modalOpen || palette.open });
 
   // ---------- 할 일 패널 ----------
   const { todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel } = useTodoPanel({
@@ -630,6 +640,7 @@ export function MemoWorkbench({
     } catch {
       /* noop */
     }
+    clearStoredTabs();
     onUnauthorized();
     router.replace("/login");
   };
@@ -784,6 +795,8 @@ export function MemoWorkbench({
     searchInputRef,
     handleNewNote,
     handleOpenTodayNote,
+    openNewTab: tabActions.open,
+    closeCurrentTab: tabActions.closeCurrent,
     handleExport,
   }).concat(templateCommands);
 
@@ -870,6 +883,10 @@ export function MemoWorkbench({
       if (panelOverlay) setRightPanel(null);
       void loadNote(id);
     },
+    openNoteInNewTab: (id: string) => {
+      setDrawerOpen(false);
+      tabActions.openNote(id);
+    },
     handleExport: () => void handleExport(),
     handleRestoreNote: (id: string) => void handleRestoreNote(id),
     handlePurgeNote: (id: string, noteTitle: string) => void handlePurgeNote(id, noteTitle),
@@ -901,6 +918,7 @@ export function MemoWorkbench({
       setSelectedFolderId={setSelectedFolderId}
       handleSelectNote={handleSelectNote}
       loadNote={sidebarHandlers.loadNote}
+      openNoteInNewTab={sidebarHandlers.openNoteInNewTab}
       renaming={renaming}
       setRenaming={setRenaming}
       commitRename={commitRename}
@@ -930,10 +948,29 @@ export function MemoWorkbench({
     />
   );
 
+  const historyButtons = (
+    <HistoryButtons
+      canGoBack={canStep(noteTabs.tabs, -1)}
+      canGoForward={canStep(noteTabs.tabs, 1)}
+      onStep={tabActions.step}
+    />
+  );
+  const tabBar = (
+    <WorkbenchTabs
+      state={noteTabs.tabs}
+      titleOf={(id) => (id === activeNoteId && activeNote?.id === id ? title : noteTitle(id))}
+      historyButtons={historyButtons}
+      onSelect={tabActions.select}
+      onClose={tabActions.close}
+      onNewTab={tabActions.open}
+    />
+  );
+
   const editorCard = (
     <WorkbenchEditorCard
       activeNote={activeNote}
       onNewNote={handleNewNote}
+      historyButtons={historyButtons}
       noteMenuOpen={noteMenuOpen}
       onCloseNoteMenu={() => setNoteMenuOpen(false)}
       saveState={saveState}
@@ -1126,8 +1163,9 @@ export function MemoWorkbench({
               {sidebarCard}
             </div>
           </div>
-          <div className="min-h-0 min-w-0 bg-white" inert={drawerOpen}>
-            {editorCard}
+          <div className="flex min-h-0 min-w-0 flex-col bg-white" inert={drawerOpen}>
+            {tabBar}
+            <div className="min-h-0 flex-1">{editorCard}</div>
           </div>
           {rightPanelCard}
         </div>
@@ -1141,6 +1179,7 @@ export function MemoWorkbench({
           onNewSubfolder={(id) => beginCreateFolder(id)}
           onRenameFolder={(id) => beginRename("folder", id)}
           onDeleteFolder={(id) => void handleDeleteFolder(id)}
+          onOpenNoteInNewTab={sidebarHandlers.openNoteInNewTab}
           onRenameNote={(id) => beginRename("note", id)}
           onDeleteNote={(id) => void handleNoteContextDelete(id)}
         />

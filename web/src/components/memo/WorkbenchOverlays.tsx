@@ -24,6 +24,8 @@ type ContextMenuProps = {
   onRenameFolder: (folderId: string) => void;
   /** 폴더 우클릭 → 폴더 삭제 */
   onDeleteFolder: (folderId: string) => void;
+  /** 노트 우클릭 → 새 탭에서 열기 */
+  onOpenNoteInNewTab: (noteId: string) => void;
   /** 노트 우클릭 → 이름 변경 */
   onRenameNote: (noteId: string) => void;
   /** 노트 우클릭 → 삭제 */
@@ -39,6 +41,7 @@ export function ContextMenu({
   onNewSubfolder,
   onRenameFolder,
   onDeleteFolder,
+  onOpenNoteInNewTab,
   onRenameNote,
   onDeleteNote,
 }: ContextMenuProps) {
@@ -131,6 +134,18 @@ export function ContextMenu({
         </>
       ) : (
         <>
+          <button
+            type="button"
+            className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+            onClick={() => {
+              const id = target.id;
+              onClose();
+              onOpenNoteInNewTab(id);
+            }}
+          >
+            새 탭에서 열기
+          </button>
+          <div className="my-1 h-px bg-ink-900/10" />
           <button
             type="button"
             className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
