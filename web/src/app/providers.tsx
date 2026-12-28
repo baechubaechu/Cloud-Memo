@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useContext, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
 import { clearLegacyNoteCaches } from "@/lib/privacyCache";
 
@@ -13,6 +14,10 @@ type AuthCtx = {
 const AuthContext = createContext<AuthCtx | null>(null);
 
 const STORAGE_KEY = "cloud_memo_token";
+// 토큰을 마지막으로 새로 받은 시각. 하루가 지나면 앱을 쓰는 동안 조용히 새로 받아서,
+// 자주 쓰는 기기는 다시 로그인할 일이 없게 한다. 오래 안 쓴 기기만 토큰이 만료된다.
+const RENEWED_AT_KEY = "cloud_memo_token_renewed_at";
+const RENEW_AFTER_MS = 24 * 60 * 60 * 1000;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setTokenState] = useState<string | null>(null);
@@ -49,14 +54,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!ready || !token) return;
+    let busy = false;
+    const renewIfDue = async () => {
+      if (busy || document.visibilityState === "hidden") return;
+      try {
+        const last = Number(window.localStorage.getItem(RENEWED_AT_KEY) || 0);
+        if (Date.now() - last < RENEW_AFTER_MS) return;
+        busy = true;
+        // 여러 탭이 동시에 받지 않도록 먼저 시각을 적는다.
+        window.localStorage.setItem(RENEWED_AT_KEY, String(Date.now()));
+        const fresh = (await api.renewToken(token)).access_token;
+        // 그 사이에 로그아웃했거나 다른 탭이 토큰을 바꿨으면 덮어쓰지 않는다.
+        if (window.localStorage.getItem(STORAGE_KEY) !== token) return;
+        window.localStorage.setItem(STORAGE_KEY, fresh);
+        setTokenState(fresh);
+      } catch {
+        // 오프라인이거나 토큰이 이미 무효. 다음에 다시 시도하고, 무효라면 앱의 401 처리가 로그인으로 보낸다.
+        try {
+          window.localStorage.removeItem(RENEWED_AT_KEY);
+        } catch {
+          /* noop */
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    void renewIfDue();
+    const timer = window.setInterval(() => void renewIfDue(), 60 * 60 * 1000);
+    const onVisible = () => void renewIfDue();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [ready, token]);
+
   const value = useMemo<AuthCtx>(
     () => ({
       token,
       ready,
       setToken: (t) => {
         try {
-          if (t) window.localStorage.setItem(STORAGE_KEY, t);
-          else window.localStorage.removeItem(STORAGE_KEY);
+          if (t) {
+            window.localStorage.setItem(STORAGE_KEY, t);
+            // 방금 로그인해서 받은 토큰이다.
+            window.localStorage.setItem(RENEWED_AT_KEY, String(Date.now()));
+          } else {
+            window.localStorage.removeItem(STORAGE_KEY);
+            window.localStorage.removeItem(RENEWED_AT_KEY);
+          }
         } catch {
           /* noop */
         }

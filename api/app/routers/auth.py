@@ -86,6 +86,15 @@ def token_alias(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depen
     return login_form(form, db)
 
 
+@router.post("/renew")
+def renew(me: CurrentUser):
+    """아직 유효한 토큰을 새 토큰으로 바꿔 준다 (만료가 다시 시작된다).
+
+    비밀번호를 바꾼 뒤의 옛 토큰은 여기까지 오지 못한다 — 인증에서 이미 걸러진다.
+    """
+    return _issue_token(me)
+
+
 @router.post("/logout")
 def logout(_: CurrentUser):
     """JWT is stateless — client just drops the token. Endpoint exists for completeness/future revocation."""

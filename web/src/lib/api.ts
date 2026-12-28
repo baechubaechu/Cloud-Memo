@@ -191,6 +191,11 @@ async function fetchJson(path: string, init: RequestInit = {}, token?: string) {
   return data;
 }
 
+/** 아직 유효한 토큰을 새 토큰으로 바꾼다 (로그인 기간이 다시 시작된다). */
+async function renewToken(token: string): Promise<{ access_token: string }> {
+  return fetchJson("/api/auth/renew", { method: "POST", headers: { Accept: "application/json" } }, token);
+}
+
 async function login(password: string) {
   // 단일 비밀번호 잠금 모드: username 필드는 서버 호환용 더미값.
   const body = new URLSearchParams({ username: "local", password, grant_type: "password" });
@@ -437,6 +442,7 @@ async function downloadMarkdownExport(token: string) {
 export const api = {
   API_URL,
   login,
+  renewToken,
   logout,
   me,
   listFolders,
