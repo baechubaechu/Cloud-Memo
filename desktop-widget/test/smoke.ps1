@@ -19,6 +19,21 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern IntPtr GetTopWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  /// 위에서부터의 창 순서 (보이는 창과 위젯의 표식 창).
+  public static string ZOrder() {
+    var all = new StringBuilder();
+    for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero; h = GetWindow(h, 2)) {
+      var c = new StringBuilder(64); GetClassName(h, c, 64); var t = new StringBuilder(64); GetWindowText(h, t, 64);
+      if (!IsWindowVisible(h) && !t.ToString().StartsWith("CloudMemo")) continue;
+      RECT r; GetWindowRect(h, out r);
+      all.AppendFormat("      {0} [{1}] {2},{3},{4},{5}{6}\n", c, t, r.L, r.T, r.R, r.B, (GetWindowLong(h, -20) & 8) != 0 ? " topmost" : "");
+    }
+    return all.ToString();
+  }
   public static IntPtr TopAt(int x, int y) { return GetAncestor(WindowFromPoint(new POINT { X = x, Y = y }), 2); }
 }
 "@
@@ -29,7 +44,7 @@ $data = Join-Path $Out "data"; New-Item -ItemType Directory -Force $data | Out-N
 Set-Content (Join-Path $data "settings.txt") "address=http://127.0.0.1:8099"
 $script:failed = 0
 
-function Check($name, $ok) { if ($ok) { Write-Host "ok    $name" } else { Write-Host "FAIL  $name"; $script:failed++ } }
+function Check($name, $ok) { if ($ok) { Write-Host "ok    $name" } else { Write-Host "FAIL  $name"; Write-Host ([W]::ZOrder()); $script:failed++ } }
 function WaitUntil([scriptblock]$test, $seconds = 30) {
   $end = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Milliseconds 200 }
@@ -39,7 +54,11 @@ function Shot($name) {
   $area = [Windows.Forms.SystemInformation]::VirtualScreen
   $image = New-Object Drawing.Bitmap $area.Width, $area.Height
   [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
-  $image.Save((Join-Path $Out "$name.png")); $image.Dispose()
+  $image.Save((Join-Path $Out "$name.png"))
+  $small = New-Object Drawing.Bitmap $image, ([int]($area.Width/2)), ([int]($area.Height/2)); $ms = New-Object IO.MemoryStream
+  $small.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg); $b = [Convert]::ToBase64String($ms.ToArray())
+  for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host "SHOT $name $($b.Substring($i, [Math]::Min(4000, $b.Length - $i)))" }
+  $image.Dispose()
 }
 function Widget { [W]::FindWindow([NullString]::Value, "Cloud Memo 위젯") }
 function Rect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r); $r }

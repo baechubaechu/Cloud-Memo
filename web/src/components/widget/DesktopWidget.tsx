@@ -256,7 +256,7 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
                 placeholder="할 일 추가"
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                className="min-w-0 flex-1 bg-transparent py-1.5 !text-[14px] outline-none placeholder:text-ink-900/60"
+                className="min-w-0 flex-1 bg-transparent py-1.5 !text-[14px] !outline-none placeholder:text-ink-900/60"
               />
             </form>
           ) : null}
