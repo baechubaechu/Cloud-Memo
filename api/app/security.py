@@ -28,21 +28,44 @@ def hash_password(plain: str) -> str:
     return bcrypt.hashpw(_password_bytes(plain), bcrypt.gensalt()).decode("utf-8")
 
 
-def create_access_token(subject: str, expires_delta: Optional[timedelta] = None) -> str:
+# 사용자 metadata 안의 토큰 세대. 비밀번호를 바꾸면 올려서, 그 전에 발급한 토큰을 모두 무효로 만든다.
+TOKEN_VERSION_KEY = "token_version"
+
+
+def token_version_of(meta: Optional[dict]) -> int:
+    try:
+        return int((meta or {}).get(TOKEN_VERSION_KEY, 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def create_access_token(subject: str, expires_delta: Optional[timedelta] = None, *, token_version: int = 0) -> str:
     exp_time = datetime.now(timezone.utc) + (
         expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
     )
-    payload = {"sub": subject, "exp": exp_time}
+    payload = {"sub": subject, "exp": exp_time, "tv": token_version}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
 
-def decode_token(token: str) -> Optional[str]:
+def decode_token_claims(token: str) -> Optional[tuple[str, int]]:
+    """(사용자 id, 토큰 세대). 서명·만료가 맞지 않으면 None. 세대가 없는 예전 토큰은 0 으로 본다."""
     try:
         data = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
     except jwt.PyJWTError:
         return None
     sub = data.get("sub")
-    return str(sub) if sub else None
+    if not sub:
+        return None
+    try:
+        version = int(data.get("tv", 0))
+    except (TypeError, ValueError):
+        return None
+    return str(sub), version
+
+
+def decode_token(token: str) -> Optional[str]:
+    claims = decode_token_claims(token)
+    return claims[0] if claims else None
 
 
 class TokenOut(BaseModel):

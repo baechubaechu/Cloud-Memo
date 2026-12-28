@@ -235,10 +235,17 @@ export function hydrateAttachmentsIn(
       a.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
+        // 새 탭으로 열지 않고 내려받는다. blob 주소는 이 앱과 같은 출처라서, HTML·SVG 첨부를
+        // 열면 그 안의 스크립트가 로그인 토큰과 노트에 접근할 수 있다.
         void getBlobUrlFor(view, "file", id).then((u) => {
           if (!u) return;
-          const w = window.open(u, "_blank", "noopener,noreferrer");
-          if (!w) window.location.assign(u);
+          const dl = document.createElement("a");
+          dl.href = u;
+          dl.download = label || "첨부 파일";
+          dl.rel = "noopener";
+          document.body.appendChild(dl);
+          dl.click();
+          dl.remove();
         });
       });
       node.replaceChildren(a);

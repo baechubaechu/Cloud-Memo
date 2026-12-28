@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api";
@@ -50,7 +49,15 @@ export default function LoginPage() {
       newToken = (await api.login(pw)).access_token;
     } catch (e: unknown) {
       if (e instanceof ApiError) {
-        setError(typeof e.payload === "string" ? e.payload : JSON.stringify(e.payload));
+        setError(
+          e.status === 401
+            ? "비밀번호가 맞지 않습니다."
+            : e.status === 429
+              ? e.message
+              : typeof e.payload === "string"
+                ? e.payload
+                : JSON.stringify(e.payload),
+        );
         return;
       }
       if (!(token && offlineStore.keepOnDevice())) {
@@ -159,7 +166,7 @@ export default function LoginPage() {
           <p className="text-xs uppercase tracking-[0.2em] text-ink-900/45">Cloud Memo</p>
           <h1 className="text-2xl font-semibold tracking-tight">{needsUnlock ? "잠금 해제" : "로그인"}</h1>
           <p className="text-sm text-ink-900/60">
-            초기 사용자는 Compose 환경 변수 <code className="font-mono text-xs">INITIAL_*</code> 로 부트스트랩됩니다.
+            {needsUnlock ? "이 기기에 보관한 노트를 열려면 비밀번호를 입력하세요." : "비밀번호를 입력하세요."}
           </p>
           {showDevBanner ? (
             <p className="text-xs text-amber-700">
@@ -208,9 +215,6 @@ export default function LoginPage() {
           >
             {busy ? "확인 중…" : "계속하기"}
           </button>
-          <Link href="/manifest.json" prefetch={false} className="block text-center text-xs text-sky-700 underline underline-offset-2">
-            매니페스트 열기
-          </Link>
         </form>
       </div>
     </div>
