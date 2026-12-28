@@ -173,12 +173,12 @@ try {
   $again = Rect (Widget)
   Check "widget remembers its place" ($again.L -eq $moved.L -and $again.T -eq $moved.T)
   Check "starts quietly with Windows" (-not [W]::IsWindowVisible((Memo)))
-  Start-Process $program; Check "memo window opens later" (WaitUntil { Seen "/ready-memo" } 30)
+  $second = Start-Process $program -PassThru; Check "memo window opens later" (WaitUntil { Seen "/ready-memo" } 30); [void]$second.WaitForExit(10000)
   $r = Rect (Memo)
   Check "memo window remembers its place" ($r.L -eq 60 -and $r.T -eq 40 -and ($r.R - $r.L) -eq 700)
 
   # 서버가 없을 때 켜도 서버가 돌아오면 이어진다.
-  [void](Quit); Stop-Server; Start-Sleep 1
+  Check "quits with the window open" (Quit); Stop-Server; Start-Sleep 1
   Clear-Content $log; Start-Process $program; Start-Sleep 6; Shot "7-offline"
   Check "server is really off" (-not (Seen "/memo"))
   Clear-Content $log; $server = Start-Server
