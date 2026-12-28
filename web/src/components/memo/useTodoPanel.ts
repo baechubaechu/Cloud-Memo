@@ -5,10 +5,10 @@ import { useCallback, useEffect, useState, type MutableRefObject } from "react";
 import { api, type NoteDetail } from "@/lib/api";
 import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
 import { offlineStore } from "@/lib/offlineStore";
-import { parseChecklistLine } from "./markdown";
+import { toggledTodoLine } from "./todoLines";
 import type { EditorSession } from "./useEditorSession";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
-import { extractTodoItems } from "./workbenchHelpers";
+import { EMPTY_TODO_TEXT, extractTodoItems } from "./workbenchHelpers";
 import type { TodoPanelItem } from "./workbenchTypes";
 
 type Options = {
@@ -74,21 +74,19 @@ export function useTodoPanel(options: Options) {
   }, [rightPanel]);
 
   const toggleTodoFromPanel = useCallback(
-    async (item: TodoPanelItem) => {
+    async (item: Pick<TodoPanelItem, "id" | "noteId" | "lineIndex" | "text">) => {
       try {
         const isActive = activeNoteId === item.noteId && !!activeNote;
         const note = isActive ? activeNote : await api.getNote(token, item.noteId);
         const sourceContent = isActive ? content : note.content;
         const lines = sourceContent.split("\n");
-        const rawLine = lines[item.lineIndex] ?? "";
-        const parsed = parseChecklistLine(rawLine);
-        if (!parsed) {
-          await refreshTodoItems();
+        const nextLine = toggledTodoLine(lines[item.lineIndex] ?? "", item.text === EMPTY_TODO_TEXT ? "" : item.text);
+        if (nextLine === null) {
+          // 그 사이 노트가 바뀌었다. 줄 번호를 믿을 수 없으니 고치지 않고 다시 읽는다.
+          if (rightPanel === "todos") await refreshTodoItems();
           return;
         }
-        const nextChar = parsed.checked ? " " : "x";
-        lines[item.lineIndex] =
-          rawLine.slice(0, parsed.stateOffset) + nextChar + rawLine.slice(parsed.stateOffset + 1);
+        lines[item.lineIndex] = nextLine;
         const nextContent = lines.join("\n");
         const nextTitle = isActive ? draftTitleRef.current : note.title;
         const base = isActive
@@ -118,7 +116,7 @@ export function useTodoPanel(options: Options) {
             x.id === item.id
               ? {
                   ...x,
-                  checked: !parsed.checked,
+                  checked: !x.checked,
                 }
               : x,
           ),
@@ -128,7 +126,7 @@ export function useTodoPanel(options: Options) {
         handleApiError(e);
       }
     },
-    [activeNote, activeNoteId, content, handleApiError, refreshTodoItems, reloadNotes, token],
+    [activeNote, activeNoteId, content, handleApiError, refreshTodoItems, reloadNotes, rightPanel, token],
   );
 
   return { todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel };

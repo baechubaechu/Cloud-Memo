@@ -65,11 +65,17 @@ class NoteCreate(BaseModel):
     template_timezone_offset: int = Field(default=0, ge=-840, le=840)
 
 
+# Ctrl/Cmd+Alt(+Shift)+글자·숫자, 또는 Shift·Ctrl·Alt 중 하나 이상과 Enter (web templateShortcuts.ts 와 같은 규칙).
+TEMPLATE_SHORTCUT = (
+    r"^(Mod\+Alt\+(Shift\+)?(Key[A-Z]|Digit[0-9])|(Mod\+(Alt\+)?(Shift\+)?|Alt\+(Shift\+)?|Shift\+)Enter)$"
+)
+
+
 class TemplateBody(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     title: str = Field(default="", max_length=512)
     content: str = Field(default="", max_length=1_000_000)
-    shortcut: Optional[str] = Field(default=None, pattern=r"^Mod\+Alt\+(Shift\+)?(Key[A-Z]|Digit[0-9])$")
+    shortcut: Optional[str] = Field(default=None, pattern=TEMPLATE_SHORTCUT)
     target_folder_id: Optional[uuid.UUID] = None
     # "오늘 노트 열기" 가 쓰는 템플릿. 사용자마다 한 개만 켜진다.
     daily: bool = False
