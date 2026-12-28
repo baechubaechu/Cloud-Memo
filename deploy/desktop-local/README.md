@@ -54,3 +54,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\backup.ps1   # data\backups �
 ## 데이터 위치
 
 `DATA_DIR` (기본 `./data`) — `postgres/`, `uploads/`
+
+`data/` 와 `.env` 는 Git 에 없다. 레포 폴더에 OneDrive 같은 동기화나 바탕화면 백업을 켜면 노트가 외부 저장소로 올라가므로 켜지 않는다.
+
+## 문제가 생기면
+
+- **레포 폴더를 옮긴 뒤**: `api/.venv` 에 옛 경로가 남는다. `python -m venv --clear api/.venv` 후
+  `api/.venv/Scripts/python.exe -m pip install -r api/requirements-dev.txt`. DB 컨테이너도 옛 폴더를 보고 있으니
+  `docker compose up -d --force-recreate memo-postgres`.
+- **Docker Desktop 이 안 뜰 때**: `wsl --shutdown` 후 다시 실행.
+- **API 를 고쳤는데 반영되지 않을 때**: `--reload` 가 옛 코드를 잡고 있는 경우가 있다. API 창을 닫고 다시 띄운다.

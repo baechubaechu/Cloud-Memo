@@ -1,12 +1,13 @@
 # VPS 배포
 
-본인이 임대한 Linux VPS에 **Docker Compose**로 전체 스택을 띄웁니다.  
+본인이 빌린 Linux 서버(VPS, AWS Lightsail·Hetzner·Oracle Cloud 같은 클라우드 VM)에 **Docker Compose**로 전체 스택을 띄웁니다.  
 데이터는 **당신의 디스크**에만 있으며, Cloud Memo 운영자의 클라우드가 아닙니다.
 
 ## 요구 사항
 
 - Docker + Docker Compose v2
-- (권장) 본인 도메인 → VPS A 레코드
+- (권장) 본인 도메인 → 서버 공인 IP 로 A 레코드
+- 클라우드 VM 은 방화벽에서 80, 443 인바운드 허용
 
 ## 빠른 시작
 
