@@ -59,13 +59,17 @@ internal sealed class App : ApplicationContext
     {
         if (_quitting || args.CloseReason != CloseReason.UserClosing) return;
         args.Cancel = true;
-        if (!_settings.ShowWidget)
+        // 닫으라는 메시지를 처리하는 도중에는 WebView2 를 부르지 못할 수 있어, 끝난 뒤에 한다.
+        _ui.BeginInvoke(new Action(() =>
         {
-            _ = Quit();
-            return;
-        }
-        _ = _main!.SaveNow();
-        _main.Hide();
+            if (!_settings.ShowWidget)
+            {
+                _ = Quit();
+                return;
+            }
+            _ = _main!.SaveNow();
+            _main.Hide();
+        }));
     }
 
     private void ShowWidget()

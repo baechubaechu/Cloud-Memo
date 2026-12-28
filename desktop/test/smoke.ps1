@@ -54,7 +54,7 @@ New-Item -ItemType Directory -Force $data | Out-Null
 Set-Content (Join-Path $data "settings.txt") "address=http://127.0.0.1:8099"
 $script:failed = 0
 
-function Check($name, $ok) { if ($ok) { Write-Host "ok    $name" } else { Write-Host "FAIL  $name"; Write-Host ([W]::ZOrder()); $script:failed++ } }
+function Check($name, $ok) { if ($ok) { Write-Host "ok    $name" } else { Write-Host "FAIL  $name"; Write-Host ([W]::ZOrder()); Get-Content $log -Tail 12 | ForEach-Object { Write-Host "      request $_" }; $script:failed++ } }
 function WaitUntil([scriptblock]$test, $seconds = 30) {
   $end = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $end) { if (& $test) { return $true }; Start-Sleep -Milliseconds 200 }
@@ -64,7 +64,11 @@ function Shot($name) {
   $area = [Windows.Forms.SystemInformation]::VirtualScreen
   $image = New-Object Drawing.Bitmap $area.Width, $area.Height
   [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
-  $image.Save((Join-Path $Out "$name.png")); $image.Dispose()
+  $image.Save((Join-Path $Out "$name.png"))
+  $small = New-Object Drawing.Bitmap $image, ([int]($area.Width/2)), ([int]($area.Height/2)); $ms = New-Object IO.MemoryStream
+  $small.Save($ms, [Drawing.Imaging.ImageFormat]::Jpeg); $b = [Convert]::ToBase64String($ms.ToArray())
+  for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host "SHOT $name $($b.Substring($i, [Math]::Min(4000, $b.Length - $i)))" }
+  $image.Dispose()
 }
 function Widget { [W]::FindWindow([NullString]::Value, "Cloud Memo 위젯") }
 function Memo { [W]::FindWindow([NullString]::Value, "Cloud Memo") }
@@ -174,7 +178,7 @@ try {
   [void](Quit); Stop-Process $server -Force; Start-Sleep 1
   Start-Process $program; Start-Sleep 6; Shot "7-offline"
   Clear-Content $log; $server = Start-Server
-  Check "reconnects by itself" (WaitUntil { (Seen "/ready-memo") -and (Seen "/ready-widget") } 40)
+  Check "reconnects by itself" (WaitUntil { (Seen "/ready-memo") -and (Seen "/ready-widget") } 40); Shot "8-back"
 
   # 켜 둔 채로 새 버전을 덮어쓴다. 사용자가 지운 바로 가기는 되살리지 않는다.
   Remove-Item $icon; Set-Content "$program.config" "old"; $before = (App).Id; Clear-Content $log
