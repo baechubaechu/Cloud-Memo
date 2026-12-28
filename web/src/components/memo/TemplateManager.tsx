@@ -192,6 +192,10 @@ export function TemplateManager({ token, setup, settings, folders, onSettings, o
                 <input type="checkbox" disabled={busy} checked={draft.daily} onChange={(event) => setDraft({ ...draft, daily: event.target.checked })} className="mt-1 accent-emerald-700" />
                 <span>오늘 노트로 사용<span className="block text-xs leading-5 text-ink-900/65">“오늘 노트 열기”가 이 템플릿과 폴더로 하루에 한 개씩 만들고, 이미 있으면 그 노트를 엽니다.</span></span>
               </label>
+              {draft.daily ? <label className="ml-6 flex items-start gap-2 text-sm">
+                <input type="checkbox" disabled={busy} checked={draft.daily_auto} onChange={(event) => setDraft({ ...draft, daily_auto: event.target.checked })} className="mt-1 accent-emerald-700" />
+                <span>매일 자동으로 만들기<span className="block text-xs leading-5 text-ink-900/65">날이 바뀔 때 앱이나 바탕화면 위젯이 켜져 있으면 바로, 아니면 그날 처음 켤 때 만듭니다. 입력창이나 클립보드를 쓰는 템플릿은 “오늘 노트 열기”를 누를 때 만듭니다.</span></span>
+              </label> : null}
               <div className="flex flex-wrap items-center gap-2 border-t border-ink-900/10 pt-3">
                 <button disabled={busy || !draft.name.trim()} type="submit" className="flex items-center gap-2 rounded bg-emerald-700 px-3 py-2 text-sm text-white disabled:opacity-40"><IconSave />저장</button>
                 <button type="button" disabled={busy || !selected || dirty || (!!draft.target_folder_id && !folders.some((folder) => folder.id === draft.target_folder_id))} onClick={() => {

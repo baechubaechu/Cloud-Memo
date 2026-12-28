@@ -52,6 +52,7 @@ def commit_settings(db, me, settings, saved=None):
         if saved.daily:
             other.daily = False
         other.auto_folder_ids = [f for f in other.auto_folder_ids if f not in saved.auto_folder_ids]
+    settings.daily_configured = settings.daily_configured or any(t.daily for t in settings.templates)
     save_settings(me, settings)
     touch_meta(db)
     db.commit()

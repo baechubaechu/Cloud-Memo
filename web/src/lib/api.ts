@@ -34,10 +34,16 @@ export type NoteTemplate = {
   auto_folder_ids: string[];
   /** "오늘 노트 열기" 가 쓰는 템플릿. 한 개만 켜진다. */
   daily: boolean;
+  /** 켜져 있는 앱이나 위젯이 날마다 오늘 노트를 만들어 둔다. */
+  daily_auto: boolean;
 };
 export type TemplateBody = Omit<NoteTemplate, "id">;
 export type TemplateSettings = {
   templates: NoteTemplate[];
+  /** 오늘 노트 템플릿을 한 번이라도 정했는지. */
+  daily_configured?: boolean;
+  /** 마지막으로 오늘 노트를 만든 날 (YYYY-MM-DD). */
+  daily_created_on?: string | null;
 };
 
 /** 앱 명령이나 노트에 정한 단축키. 템플릿의 단축키는 NoteTemplate.shortcut. */
@@ -380,6 +386,18 @@ async function searchNotes(token: string, q: string, opts: { trash?: boolean; ar
   return fetchJson(`/api/search?${sp}`, {}, token) as Promise<NoteListItem[]>;
 }
 
+/** 그날의 노트를 하나만 만든다. 이미 있으면 created 가 false 이고 그 노트의 id 가 온다. */
+async function createDailyNote(
+  token: string,
+  payload: { date: string; template_id: string; title: string; content: string; folder_id: string | null; auto: boolean },
+) {
+  return fetchJson(
+    "/api/notes/daily",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) },
+    token,
+  ) as Promise<{ created: boolean; note_id: string | null }>;
+}
+
 async function createNote(
   token: string,
   payload: { title?: string; content?: string; folder_id?: string | null; tag_ids?: string[] },
@@ -621,6 +639,7 @@ export const api = {
   listNotes,
   searchNotes,
   createNote,
+  createDailyNote,
   getNote,
   patchNote,
   deleteNote,

@@ -276,6 +276,10 @@ export function ConfirmDialog({ state, onResolve }: ConfirmDialogProps) {
 type StatusBannersProps = {
   /** 이름·경로 변경으로 링크를 고친 노트 수 (잠깐 떴다 사라진다). */
   linkNotice: { count: number } | null;
+  /** 오늘 노트를 이 폴더로 자동 설정했다고 알린다. */
+  dailySetupPlace: string | null;
+  onChangeDailySetup: () => void;
+  onDismissDailySetup: () => void;
   offline: boolean;
   /** 이 기기에 노트 사본을 보관 중인지 (오프라인 문구가 달라진다). */
   keepsDeviceCopy: boolean;
@@ -283,7 +287,7 @@ type StatusBannersProps = {
   onDismissWarning: () => void;
 };
 
-export function StatusBanners({ linkNotice, offline, keepsDeviceCopy, warning, onDismissWarning }: StatusBannersProps) {
+export function StatusBanners({ linkNotice, dailySetupPlace, onChangeDailySetup, onDismissDailySetup, offline, keepsDeviceCopy, warning, onDismissWarning }: StatusBannersProps) {
   return (
     <>
       {linkNotice ? (
@@ -298,6 +302,13 @@ export function StatusBanners({ linkNotice, offline, keepsDeviceCopy, warning, o
           {keepsDeviceCopy
             ? "오프라인 — 이 기기에 보관한 사본으로 작업 중입니다. 고친 내용은 연결되면 서버에 반영됩니다."
             : "오프라인 — 서버에 연결할 수 없습니다. 이 기기는 노트 보관이 꺼져 있어, 지금 열린 노트만 이어서 쓸 수 있고 연결되면 저장됩니다."}
+        </div>
+      ) : null}
+      {dailySetupPlace ? (
+        <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-[13px] text-emerald-900">
+          <span className="min-w-0 flex-1 basis-64 break-words">오늘 노트를 {dailySetupPlace} 폴더에 매일 자동으로 만들도록 설정했습니다.</span>
+          <button type="button" className="font-semibold underline underline-offset-2" onClick={onChangeDailySetup}>설정 바꾸기</button>
+          <button type="button" className="font-semibold" onClick={onDismissDailySetup}>닫기</button>
         </div>
       ) : null}
       {warning ? (

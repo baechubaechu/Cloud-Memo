@@ -7,6 +7,7 @@ import { ApiError, api, type CalendarDay, type CalendarEvent } from "@/lib/api";
 import { TODAY_LINK, noteLink } from "@/lib/appLinks";
 import { IconArrowLeft, IconArrowRight, IconCalendar, IconFile, IconPlus } from "../memo/Icons";
 import { WEEKDAYS, addMonths, dayToDate, eventTime, monthGrid, monthLabel, toDayKey } from "../memo/calendarDates";
+import { useDailyAuto } from "../memo/useDailyAuto";
 import { toggledTodoLine } from "../memo/todoLines";
 import { addTodo } from "./widgetTodos";
 
@@ -39,6 +40,8 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
   const cells = useMemo(() => monthGrid(month), [month]);
   const day = days?.get(today);
   const todos = day?.todos ?? [];
+  // 오늘 노트가 없으면 만들어 둔다. 만들면 서버의 변경 번호가 바뀌어 아래 폴링이 다시 읽는다.
+  useDailyAuto({ token, ready: !!days && configured && !day, signal: today });
   const left = todos.filter((todo) => !todo.checked).length;
 
   const fail = useCallback(

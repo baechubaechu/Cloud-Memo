@@ -3,6 +3,7 @@
 Path scheme:
     GET    /notes                                -- list (filters: folder_id, tag_id, favorite, archived, trash)
     POST   /notes                                -- create
+    POST   /notes/daily                          -- create the note of a day, at most one per day
     GET    /notes/{id}                           -- detail
     PATCH  /notes/{id}                           -- update (autosave + favorite + archive)
     DELETE /notes/{id}                           -- move to trash (?permanent=true: delete for good)
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import re
 import uuid as uuid_pkg
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
@@ -29,6 +30,8 @@ from app.models import Attachment, Folder, Note, NoteVersion, Tag
 from app.schemas import (
     AttachmentOut,
     BacklinkOut,
+    DailyNoteCreate,
+    DailyNoteResult,
     NoteCreate,
     NoteDetail,
     NoteListItem,
@@ -43,7 +46,8 @@ from app.services.note_ops import create_note_record
 from app.services.note_names import UNTITLED, choose_note_title, free_title, lock_note_names, name_key
 from app.services.sync import add_tombstone, merge_text_checked, remove_tombstone, touch_note
 from app.services.versions import maybe_snapshot_before_update
-from app.services.templates import load_settings
+from app.services.daily_notes import existing_daily_note
+from app.services.templates import load_settings, save_settings
 from app.services.template_variables import render_template
 from app.services.wikilinks import FolderRef, LinkIndex, NoteRef, encode_part, folder_path, rewrite_links
 
@@ -286,6 +290,32 @@ def create_note(body: NoteCreate, db: Db, me: CurrentUser):
     n = _load_with_relations(db, n.id, me.id)
     assert n is not None
     return _detail(n)
+
+
+@router.post("/daily", response_model=DailyNoteResult)
+def create_daily_note(body: DailyNoteCreate, db: Db, me: CurrentUser):
+    """그날의 노트를 하나만 만든다. 여러 기기가 동시에 불러도 잠금 아래에서 확인하므로 두 개가 되지 않는다."""
+    lock_note_names(db, me.id)
+    settings = load_settings(db, me)
+    template = next((t for t in settings.templates if t.id == body.template_id and t.daily), None)
+    if template is None:
+        raise HTTPException(status_code=409, detail="오늘 노트 템플릿이 그 사이 바뀌었습니다. 다시 시도해 주세요.")
+    # 기기 시간대에 따라 서버의 날짜와 하루까지 다를 수 있다.
+    is_today = abs((body.date - datetime.now(timezone.utc).date()).days) <= 1
+    if body.auto and not is_today:
+        raise HTTPException(status_code=400, detail="자동으로는 오늘 노트만 만들 수 있습니다.")
+    found = existing_daily_note(db, me, body.date, body.title, body.folder_id)
+    if found:
+        return DailyNoteResult(created=False, note_id=found.id)
+    last: Optional[date] = settings.daily_created_on
+    if body.auto and (not template.daily_auto or (last is not None and last >= body.date)):
+        return DailyNoteResult(created=False)
+    title = choose_note_title(db, me.id, body.folder_id, body.title)
+    note = create_note_record(db, me.id, title=title, content=body.content, folder_id=body.folder_id)
+    if is_today and (last is None or last < body.date):
+        save_settings(me, settings.model_copy(update={"daily_created_on": body.date}))
+    db.commit()
+    return DailyNoteResult(created=True, note_id=note.id)
 
 
 @router.get("/{note_id}", response_model=NoteDetail)

@@ -40,7 +40,7 @@ assert.ok(setup.draft.content.includes('tp.date.now("YYYY-MM-DD ddd", -i)'));
 setup = suggestDailySetup([], folders, hermes);
 assert.deepEqual([setup.draft.target_folder_id, setup.draft.title], ["d", "{{date}}"]);
 setup = suggestDailySetup([{ id: "t", name: "데일리", title: "", content: "내 양식", shortcut: "Shift+Enter", target_folder_id: null, daily: false }], folders, dated("d", "2026-12-28 월"));
-assert.equal(JSON.stringify({ ...setup, notice: undefined }), JSON.stringify({ id: "t", templateNoteId: null, draft: { name: "데일리", title: "{{date:YYYY-MM-DD ddd}}", content: "내 양식", shortcut: "Shift+Enter", target_folder_id: "d", daily: true } }));
+assert.equal(JSON.stringify({ ...setup, notice: undefined }), JSON.stringify({ id: "t", certain: false, templateNoteId: null, draft: { name: "데일리", title: "{{date:YYYY-MM-DD ddd}}", content: "내 양식", shortcut: "Shift+Enter", target_folder_id: "d", daily: true } }));
 // 월별 하위 폴더에 정리한 노트는 데일리 폴더의 것으로 세고, 그 안의 양식 노트를 찾는다.
 setup = suggestDailySetup([], [{ id: "b", name: "Brain" }, { id: "d", name: "00 Daily", parent_id: "b" }, { id: "m", name: "2026-11", parent_id: "d" }, { id: "h", name: "헤르메스" }],
   [...hermes, ...dated("m", "2026-11-02 월", "2026-11-03 화"), { id: "n", title: "Templates", folder_id: "d" }, { id: "x", title: "Templates", folder_id: "h" }]);

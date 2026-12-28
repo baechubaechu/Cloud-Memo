@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, load_only
 
 from app.models import Folder, Note, User
+from app.services.note_names import name_key
 from app.services.templates import load_settings
 
 # 2026-12-28, 2026.12.28, 2026년 12월 28일 / 20261228. 날짜 뒤에는 요일 같은 글이 붙어도 된다.
@@ -110,3 +111,20 @@ def daily_notes(db: Session, user: User, start: date, end: date) -> list[tuple[d
         if day not in best or rank < best[day][0]:
             best[day] = (rank, note)
     return [(day, best[day][1]) for day in sorted(best)]
+
+
+def existing_daily_note(db: Session, user: User, day: date, title: str, folder_id: uuid.UUID | None) -> Note | None:
+    """그날의 데일리 노트가 이미 있으면 그 노트. "2026-12-28 회의" 처럼 다른 글이 붙은 제목은 데일리로 보지 않는다."""
+    same_title = db.scalars(
+        select(Note).where(
+            Note.user_id == user.id, Note.folder_id == folder_id, Note.deleted_at.is_(None)
+        ).options(load_only(Note.id, Note.title))
+    )
+    for note in same_title:
+        if name_key(note.title) == name_key(title):
+            return note
+    for _, note in daily_notes(db, user, day, day) or []:
+        found = title_date(note.title)
+        if (found and found[1]) or name_key(note.title) == name_key(title):
+            return note
+    return None

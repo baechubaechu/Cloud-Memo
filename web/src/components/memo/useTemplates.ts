@@ -3,9 +3,11 @@
 // 있다. 문법 해석과 코드 실행은 ./templateSandbox. Workbench 에서 분리.
 
 import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import type { Folder, NoteDetail, NoteListItem, NoteTemplate, TemplateBody, TemplateSettings } from "@/lib/api";
+import type { Folder, NoteDetail, NoteTemplate, TemplateBody, TemplateSettings } from "@/lib/api";
 import { ApiError, api } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
+import { toDayKey } from "./calendarDates";
+import { ensureFolder, listAllNotes } from "./dailyAuto";
 import { dailyNoteTitle, dailyTemplate, findDailyNote, folderIds, nameKey, newNoteInput } from "./dailyNote";
 import { suggestDailySetup, type TemplateSetup } from "./dailySetup";
 import { folderTemplate, noteTemplateSetup, suggestedFolder } from "./folderTemplates";
@@ -34,6 +36,8 @@ type Options = {
   selectedTagId: string | undefined;
   folders: Folder[];
   linkCandidatesRef: MutableRefObject<LinkCandidate[]>;
+  /** 오늘 노트 템플릿을 자동으로 정해 본다. 정하지 못하면 null. */
+  setUpDaily: () => Promise<TemplateSettings | null>;
   setTemplateDialog: Dispatch<SetStateAction<true | TemplateSetup | null>>;
   setTemplatePrompt: Dispatch<SetStateAction<TemplatePromptState | null>>;
   loadNote: (id: string) => Promise<void>;
@@ -46,15 +50,6 @@ type Options = {
   setError: Dispatch<SetStateAction<string | null>>;
   handleApiError: (e: unknown) => void;
 };
-
-/** 살아 있는 노트 전부. 이름 중복은 아카이브한 노트까지 따진다. */
-async function listAllNotes(token: string): Promise<NoteListItem[]> {
-  const [live, archived] = await Promise.all([
-    api.listNotes(token, { archived: false }),
-    api.listNotes(token, { archived: true }),
-  ]);
-  return [...live, ...archived];
-}
 
 function numberedTitle(title: string, taken: Set<string>): string {
   const base = title || DEFAULT_NEW_NOTE_TITLE;
@@ -72,6 +67,7 @@ export function useTemplates(options: Options) {
     selectedTagId,
     folders,
     linkCandidatesRef,
+    setUpDaily,
     setTemplateDialog,
     setTemplatePrompt,
     loadNote,
@@ -157,21 +153,6 @@ export function useTemplates(options: Options) {
 
   // ---------- 새 노트 ----------
 
-  /** tp.file.move 로 적은 폴더를 찾고, 없으면 만든다. */
-  async function ensureFolder(names: string[]): Promise<{ id: string | null; path: string[] }> {
-    let parentId: string | null = null;
-    let created = false;
-    const path: string[] = [];
-    for (const name of names) {
-      const found = folders.find((folder) => (folder.parent_id ?? null) === parentId && nameKey(folder.name) === nameKey(name));
-      parentId = found ? found.id : (await api.createFolder(token, name, parentId)).id;
-      created ||= !found;
-      path.push(parentId);
-    }
-    if (created) await refreshMeta();
-    return { id: parentId, path };
-  }
-
   /** daily 를 주면 제목 양식 대신 그 제목을 쓰고, 템플릿의 "오늘" 을 그 날짜로 둔다. */
   async function createFrom(
     template: NoteTemplate, { daily, tagIds }: { daily?: { title: string; date: Date }; tagIds?: string[] } = {},
@@ -193,14 +174,26 @@ export function useTemplates(options: Options) {
     );
 
     const target = result.folder
-      ? await ensureFolder(result.folder)
-      : { id: template.target_folder_id, path: folderIds(template.target_folder_id, folders) };
-    const draft = await api.createNote(token, {
-      title: numberedTitle(result.title, titlesIn(target.id)),
-      content: result.content,
-      folder_id: target.id,
-      tag_ids: tagIds,
-    });
+      ? await ensureFolder(token, result.folder, folders)
+      : { id: template.target_folder_id, path: folderIds(template.target_folder_id, folders), created: false };
+    if (target.created) await refreshMeta();
+    let draft: NoteDetail;
+    if (daily) {
+      // 다른 기기나 위젯이 그 사이 만들었으면 또 만들지 않고 그 노트를 연다.
+      const { created, note_id } = await api.createDailyNote(token, {
+        date: toDayKey(daily.date), template_id: template.id, title: result.title, content: result.content,
+        folder_id: target.id, auto: false,
+      });
+      if (!created) return showDaily(note_id!, target.path);
+      draft = await api.getNote(token, note_id!);
+    } else {
+      draft = await api.createNote(token, {
+        title: numberedTitle(result.title, titlesIn(target.id)),
+        content: result.content,
+        folder_id: target.id,
+        tag_ids: tagIds,
+      });
+    }
     // 제목이 이미 정해진 데일리 노트는 바로 본문을 쓰게 한다.
     const bodyCursor = result.cursor ?? (daily ? result.content.length : undefined);
     await activateFreshDraft(draft, { bodyCursor });
@@ -210,28 +203,30 @@ export function useTemplates(options: Options) {
     return null;
   }
 
+  async function showDaily(noteId: string, path: string[]): Promise<null> {
+    await loadNote(noteId);
+    setTemplateDialog(null);
+    setExpandedFolders((previous) => new Set([...previous, ...path]));
+    return null;
+  }
+
   /**
    * 그 날짜의 데일리 노트가 있으면 열고, 없으면 '오늘 노트' 템플릿으로 만든다. 그런 템플릿이 아직
-   * 없으면 아무 폴더의 같은 날짜 노트를 여는 대신 설정부터 받는다.
+   * 없으면 아무 폴더의 같은 날짜 노트를 여는 대신 설정부터 한다 (분명하면 자동으로, 아니면 관리창에서).
    */
   async function openDaily(date: Date): Promise<string | null> {
-    const template = dailyTemplate(templateSettings);
+    const template = dailyTemplate(templateSettings) ?? dailyTemplate((await setUpDaily()) ?? { templates: [] });
     const notes = await listAllNotes(token);
     if (!template) {
-      const { templateNoteId, ...setup } = suggestDailySetup(templateSettings.templates, folders, notes);
+      const { templateNoteId, id, draft, notice } = suggestDailySetup(templateSettings.templates, folders, notes);
       const content = templateNoteId ? (await api.getNote(token, templateNoteId)).content : "";
-      if (content.trim()) setup.draft.content = content;
-      setTemplateDialog(setup);
+      setTemplateDialog({ id, notice, draft: content.trim() ? { ...draft, content } : draft });
       return null;
     }
     const title = await dailyNoteTitle(template, folders, date);
     const existing = findDailyNote(template, title, folders, notes);
     if (!existing) return createFrom(template, { daily: { title, date } });
-    await loadNote(existing.id);
-    setTemplateDialog(null);
-    const path = folderIds(existing.folder_id, folders);
-    setExpandedFolders((previous) => new Set([...previous, ...path]));
-    return null;
+    return showDaily(existing.id, folderIds(existing.folder_id, folders));
   }
 
   const handleOpenDailyNote = (date: Date) => guarded(() => openDaily(date));
