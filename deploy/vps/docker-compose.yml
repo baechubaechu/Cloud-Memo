@@ -1,7 +1,7 @@
 # VPS 프로필 — 레포 루트에서 실행:
 #   docker compose -f deploy/vps/docker-compose.yml --env-file deploy/vps/.env up -d --build
 #
-# 밖으로 여는 포트는 Caddy 의 80·443 뿐이다. DB·API·웹은 compose 내부 네트워크로만 통한다.
+# 밖으로 여는 포트는 memo-web(Caddy) 의 80·443 뿐이다. DB·API·웹은 compose 내부 네트워크로만 통한다.
 # (`ports:` 로 연 포트는 ufw 같은 호스트 방화벽을 우회해 인터넷에 그대로 열린다.)
 # DB 에 직접 붙어야 하면: docker compose -f deploy/vps/docker-compose.yml exec memo-postgres psql -U memo
 
@@ -53,14 +53,44 @@ services:
       memo-postgres:
         condition: service_healthy
 
+  memo-backup:
+    # 하루에 한 번 DB 덤프와 첨부 묶음을 DATA_DIR/backups 에 남긴다 (deploy/backup/backup.sh).
+    image: postgres:16-alpine
+    container_name: memo-backup
+    restart: unless-stopped
+    environment:
+      PGHOST: memo-postgres
+      PGUSER: ${POSTGRES_USER:-memo}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-memo}
+      PGDATABASE: ${POSTGRES_DB:-memo}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP_DB: ${BACKUP_KEEP_DB:-14}
+      BACKUP_KEEP_UPLOADS: ${BACKUP_KEEP_UPLOADS:-3}
+    volumes:
+      - ${DATA_DIR:-./data}/backups:/backups
+      - ${DATA_DIR:-./data}/uploads:/uploads:ro
+      - ../../deploy/backup/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+    depends_on:
+      memo-postgres:
+        condition: service_healthy
+
   memo-web:
+    # 화면(정적 파일)을 주고 /api/* 를 memo-api 로 넘기는 Caddy. 밖으로 여는 유일한 입구.
     build:
       context: ../../web
       dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
     container_name: memo-web
     restart: unless-stopped
+    ports:
+      - "${CADDY_HTTP_PORT:-80}:80"
+      - "${CADDY_HTTPS_PORT:-443}:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ../../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
     depends_on:
       - memo-api
 
@@ -76,23 +106,6 @@ services:
       POLL_SECONDS: ${WORKER_POLL_SECONDS:-30}
     depends_on:
       - memo-api
-
-  caddy:
-    image: caddy:2-alpine
-    container_name: memo-caddy
-    restart: unless-stopped
-    ports:
-      - "${CADDY_HTTP_PORT:-80}:80"
-      - "${CADDY_HTTPS_PORT:-443}:443"
-    environment:
-      DOMAIN: ${DOMAIN:-localhost}
-    volumes:
-      - ../../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      - memo-api
-      - memo-web
 
 volumes:
   caddy_data:

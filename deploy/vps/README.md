@@ -32,7 +32,8 @@ docker compose -f deploy/vps/docker-compose.yml --env-file deploy/vps/.env up -d
 
 ## 열리는 포트
 
-밖으로 여는 것은 Caddy 의 80·443 뿐입니다. DB(5432)·API(8000)·웹(3000)은 compose 내부 네트워크로만 통합니다.
+밖으로 여는 것은 `memo-web`(Caddy) 의 80·443 뿐입니다. 화면은 정적 파일로 Caddy 가 직접 주고, `/api/*` 만 API 로
+넘깁니다. DB(5432)·API(8000)는 compose 내부 네트워크로만 통합니다.
 DB 에 직접 붙으려면 `docker compose -f deploy/vps/docker-compose.yml exec memo-postgres psql -U memo` 를 씁니다.
 
 ## 접속
@@ -42,5 +43,6 @@ DB 에 직접 붙으려면 `docker compose -f deploy/vps/docker-compose.yml exec
 
 ## 백업
 
-- `DATA_DIR/postgres` + `DATA_DIR/uploads`
-- `pg_dump` 정기 실행 권장
+`memo-backup` 이 하루에 한 번 `DATA_DIR/backups` 에 DB 덤프(14개 보관)와 첨부 묶음(3개 보관)을 남깁니다.
+같은 서버의 백업은 실수는 막아도 서버·디스크 사고는 못 막으니, 이 폴더를 주기적으로 다른 곳에 복사해 두세요.
+복원 방법은 [`../README.md`](../README.md).

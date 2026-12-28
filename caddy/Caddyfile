@@ -1,9 +1,7 @@
-# Default site = whatever DOMAIN is set to (defaults to localhost).
-# Set DOMAIN=memo.example.com on the caddy service for automatic HTTPS via Let's Encrypt.
+# VPS·클라우드 VM·루트 compose 용. 밖으로 여는 유일한 입구다.
+# DOMAIN 이 진짜 도메인이면 Let's Encrypt 로 자동 HTTPS, localhost 면 로컬 인증서.
 {$DOMAIN:localhost} {
-    encode zstd gzip
-
-    # 공통 보안 헤더. (CSP는 Pretendard webfont를 jsdelivr에서 가져오므로 fonts/data 도메인 허용)
+    # 공통 보안 헤더.
     header {
         # 브라우저가 mime sniffing 으로 콘텐츠 타입을 추측하지 않도록.
         X-Content-Type-Options "nosniff"
@@ -13,20 +11,30 @@
         Referrer-Policy "strict-origin-when-cross-origin"
         # 권한 정책 — 마이크는 음성 녹음에 쓰므로 이 사이트에만 허용. 카메라/위치는 사용 안 함.
         Permissions-Policy "camera=(), microphone=(self), geolocation=(), interest-cohort=()"
-        # 호스트가 https 일 때만 HSTS 적용 (Caddy는 HTTPS 자동 활성화 시에만 의미가 있음)
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
-        # CSP — Next.js inline 스크립트 사용을 위해 'unsafe-inline' 허용. 이미지 data:/blob: 첨부 미리보기,
-        # 녹음·오디오 첨부 재생(blob:) 허용.
-        Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' https://cdn.jsdelivr.net data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        # CSP — 모든 것을 이 사이트에서만 받는다 (글꼴 포함, 제3자 없음). Next.js 의 inline 스크립트 때문에
+        # 'unsafe-inline' 허용. 이미지 data:/blob: 첨부 미리보기, 녹음·오디오 첨부 재생(blob:) 허용.
+        Content-Security-Policy "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         # 서버 이름 노출 제거.
         -Server
     }
+
+    encode zstd gzip
 
     handle /api/* {
         reverse_proxy memo-api:8000
     }
 
+    # 화면 — 빌드된 정적 파일.
     handle {
-        reverse_proxy memo-web:3000
+        root * /srv
+        # 파일 이름에 내용 해시가 들어간 빌드 산출물은 오래 캐시해도 안전하다.
+        @hashed path /_next/static/*
+        header @hashed Cache-Control "public, max-age=31536000, immutable"
+        # 서비스 워커와 페이지는 항상 새 것인지 확인하게 한다 (새 버전이 바로 반영되게).
+        @fresh not path /_next/static/*
+        header @fresh Cache-Control "no-cache"
+        try_files {path} {path}.html {path}/index.html /404.html
+        file_server
     }
 }

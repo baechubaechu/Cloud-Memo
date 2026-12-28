@@ -40,6 +40,17 @@ cd web && npm install && npm run dev
   믿을 수 있는 네트워크에서만, 기본 비밀번호(`1234`)를 바꾼 뒤에 연다.
 - PC를 끄면 다른 기기 동기화 중단 — **24h 싱크**는 [`hub`](../hub/) 또는 VPS 프로필 사용
 
+## 테스트·백업
+
+```bash
+bash scripts/test-live.sh        # 임시 DB 를 만들어 전체 테스트 (실제 노트는 건드리지 않음, Git Bash)
+cd web && npm run typecheck && npm run lint && npm test
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\backup.ps1   # data\backups 에 DB 덤프 + 첨부 묶음
+```
+
 ## 데이터 위치
 
 `DATA_DIR` (기본 `./data`) — `postgres/`, `uploads/`

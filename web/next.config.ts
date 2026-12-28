@@ -26,11 +26,10 @@ const withPWA = withPWAInit({
 });
 
 const nextConfig: NextConfig = {
-  output: "standalone",
+  // 화면은 전부 브라우저에서 돈다 (서버 기능을 쓰지 않는다). 빌드 결과는 `out/` 의 정적
+  // 파일이고, 배포에서는 Caddy 가 그 파일을 직접 주면서 `/api/*` 만 API 로 넘긴다.
+  output: "export",
   reactStrictMode: true,
-  async redirects() {
-    return [];
-  },
 };
 
 export default withPWA(nextConfig);

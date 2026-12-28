@@ -27,6 +27,19 @@ Cloud Memo는 **벤더 메모 SaaS가 아닙니다.** 데이터는 사용자가 
 
 - 인증: 단일 비밀번호 잠금 (JWT)
 - 데이터: `DATA_DIR` 아래 Postgres + `uploads/`
-- 백업: `pg_dump` + `uploads/` 스냅샷
+- 백업: compose 의 `memo-backup` 이 `DATA_DIR/backups` 에 매일 DB 덤프와 첨부 묶음을 남김 (로컬 Windows 는 `scripts/backup.ps1`)
+
+## 백업에서 복원
+
+```bash
+# DB (현재 내용을 덤프 시점으로 되돌린다)
+docker cp DATA_DIR/backups/db/memo-<시각>.dump memo-postgres:/tmp/r.dump
+docker exec memo-postgres pg_restore -U memo -d memo --clean --if-exists /tmp/r.dump
+# 첨부
+tar -xzf DATA_DIR/backups/uploads/uploads-<시각>.tar.gz -C DATA_DIR/uploads
+```
+
+백업 폴더는 원본과 같은 디스크에 있다. 디스크·기기 사고에 대비하려면 다른 기기로 복사해 둔다
+(예: `rsync -a DATA_DIR/backups/ 다른기기:/backup/cloud-memo/`).
 
 상세 제품·로드맵: [`docs/ROADMAP_PRODUCT.md`](../docs/ROADMAP_PRODUCT.md)

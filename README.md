@@ -17,10 +17,10 @@
 
 ## 스택
 
-- 프런트: Next.js 15 (App Router) + React 19 + Tailwind + CodeMirror 6 + PWA
+- 프런트: Next.js 15 (App Router, 정적 내보내기) + React 19 + Tailwind + CodeMirror 6 + PWA
 - 백엔드: FastAPI + SQLAlchemy 2 + Alembic + Pydantic v2
 - DB: PostgreSQL 16
-- 리버스 프록시: Caddy 2 (자동 HTTPS)
+- 웹 서버: Caddy 2 — 정적 화면을 직접 주고 `/api/*` 만 API 로 넘김 (자동 HTTPS). 실행 중 Node 서버 없음
 - 인증: 단일 비밀번호 잠금 해제 (JWT 토큰 기반 세션)
 
 ## 디렉터리 구조
@@ -30,7 +30,7 @@ cloud-memo/
 ├── deploy/                    # 배포 프로필 (VPS / hub / desktop-local / cloud)
 ├── docker-compose.yml         # 루트 compose (개발·호환)
 ├── .env.example
-├── caddy/Caddyfile            # /api/* → memo-api, 그 외 → memo-web (+ 보안 헤더)
+├── caddy/Caddyfile            # /api/* → memo-api, 그 외는 정적 화면 (+ 보안 헤더). 허브용은 Caddyfile.hub
 ├── api/                       # FastAPI
 ├── web/                       # Next.js
 ├── worker/                    # AI 워커 (placeholder)
@@ -87,7 +87,7 @@ docker compose up -d --build
 | `INITIAL_USER_PASSWORD` | 잠금 해제 비밀번호 (DB 비어있을 때 1회 부트스트랩) | `1234` |
 | `INITIAL_USER_EMAIL` | 내부 식별자(로그인엔 안 씀, 호환용) | `admin@localhost` |
 | `CORS_ORIGINS` | 허용 origin 콤마 목록. 와일드카드 금지 | localhost |
-| `NEXT_PUBLIC_API_URL` | 프런트 빌드 시 API 주소 | `http://localhost:8000` |
+| `NEXT_PUBLIC_API_URL` | 개발(next dev) 전용 — API 가 다른 포트일 때. 배포는 같은 주소의 `/api` 를 쓰므로 비워 둠 | (비움) |
 | `MAX_UPLOAD_MB` | 첨부파일 1개 최대 크기 | `25` |
 | `DOMAIN` | Caddy가 잡을 호스트명. 진짜 도메인이면 자동 HTTPS | `localhost` |
 
@@ -110,17 +110,15 @@ docker compose up -d --build
 - 노트 사본은 기본적으로 기기에 남기지 않는다. 로그인 화면에서 「이 기기에 노트 보관」 을
   켠 기기에서만 암호화해 저장하며(오프라인 사용), 그 기기는 열 때마다 비밀번호를 묻는다.
 
-비밀번호를 바꾸려면 환경변수 `INITIAL_USER_PASSWORD` 를 바꿔도 **이미 부트스트랩된 인스턴스에는 적용되지 않습니다.** 다음 중 하나를 사용하세요.
+비밀번호를 바꾸려면 환경변수 `INITIAL_USER_PASSWORD` 를 바꿔도 **이미 부트스트랩된 인스턴스에는 적용되지 않습니다.**
+아래 스크립트를 쓰세요. 바꾸면 이전에 로그인해 둔 모든 기기가 로그아웃됩니다.
 
 ```bash
-# 컨테이너 안에서 (운영)
-docker compose exec memo-api python -c "from app.database import SessionLocal; from app.models import User; from app.security import hash_password; from sqlalchemy import select; \
-db=SessionLocal(); u=db.execute(select(User)).scalar_one(); u.hashed_password=hash_password('새비번'); db.commit(); print('done')"
+bash ./scripts/change-password.sh --new-password "새비번"          # Linux / 배포 서버
 ```
 
 ```powershell
-# 로컬 venv (개발)
-cd api; .\.venv\Scripts\python -c "from app.database import SessionLocal; from app.models import User; from app.security import hash_password; from sqlalchemy import select; db=SessionLocal(); u=db.execute(select(User)).scalar_one(); u.hashed_password=hash_password('새비번'); db.commit()"
+powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windows (입력 창이 뜸)
 ```
 
 ## 데이터 저장 위치
@@ -133,13 +131,14 @@ cd api; .\.venv\Scripts\python -c "from app.database import SessionLocal; from a
 | Markdown export 임시 | 메모리 (.zip 스트리밍) |
 | Postgres 자체 | `data/postgres/` |
 
-백업하려면 **`data/` 통째로** 스냅샷 + `pg_dump`(권장) 둘 다 돌리세요.
+배포 프로필은 `memo-backup` 이 매일 `data/backups/` 에 DB 덤프와 첨부 묶음을 남깁니다. 로컬 Windows 는
+`scripts/backup.ps1`. 복원은 [`deploy/README.md`](./deploy/README.md). 백업 폴더는 다른 기기로도 복사해 두세요.
 
 ## 핵심 기능
 
 | 항목 | 상태 |
 |---|---|
-| 단일 비밀번호 잠금 | ✅ 토큰 기반 세션 |
+| 단일 비밀번호 잠금 | ✅ 토큰 기반 세션. 연속 5회 틀리면 잠금(최대 60초), 비밀번호 변경 시 모든 기기 로그아웃 |
 | 메모 CRUD | ✅ |
 | 자동 저장 (debounce 900ms) | ✅ |
 | 옵시디언 풍 라이브 마크다운 | ✅ 현재 줄은 원문, 그 외는 렌더 |
@@ -184,7 +183,7 @@ GET    /api/ai-jobs · POST · GET/{id} · PATCH/{id}
 - [ ] `INITIAL_USER_PASSWORD` 강한 비밀번호로 변경
 - [ ] `DOMAIN=memo.example.com` (도메인 보유 시 자동 HTTPS)
 - [ ] `CORS_ORIGINS` 에 와일드카드(`*`) 없이 실제 origin만
-- [ ] `data/` 정기 백업 (`pg_dump` + `data/uploads/` rsync)
+- [ ] `DATA_DIR/backups`(자동 백업) 를 다른 기기로 정기 복사
 - [ ] Next.js / FastAPI 보안 패치 정기 업데이트
 
 ## 라이선스

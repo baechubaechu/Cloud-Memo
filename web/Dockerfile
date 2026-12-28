@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1
+# 화면을 정적 파일로 빌드해서 Caddy 이미지에 담는다. 실행 중에는 Node 가 없다.
+# Caddyfile 은 compose 가 프로필에 맞는 것을 마운트한다 (caddy/Caddyfile, caddy/Caddyfile.hub).
 
 FROM node:22-alpine AS deps
 WORKDIR /app
@@ -8,24 +10,11 @@ RUN npm ci
 FROM deps AS builder
 WORKDIR /app
 COPY . .
-
-ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+# 비워 두면 화면과 같은 주소의 /api 를 쓴다 (기본). 다른 주소의 API 를 쓸 때만 지정.
+ARG NEXT_PUBLIC_API_URL=
 ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
-
 RUN npm run build
 
-FROM node:22-alpine AS runner
-WORKDIR /app
-ENV NODE_ENV=production
-
-RUN addgroup -S memo && adduser -S memo -G memo
-USER memo
-
-COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next/standalone ./
-COPY --from=builder /app/.next/static ./.next/static
-
-ENV PORT=3000
-EXPOSE 3000
-
-CMD ["node", "server.js"]
+FROM caddy:2-alpine
+COPY --from=builder /app/out /srv
+EXPOSE 80 443

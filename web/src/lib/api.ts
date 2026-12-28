@@ -1,4 +1,9 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000";
+// 배포에서는 화면과 API 가 같은 주소다 (Caddy 가 `/api/*` 를 API 로 넘긴다) — 그래서 빌드에
+// 주소를 넣지 않아도 되고, 같은 빌드가 어떤 주소로 접속하든 동작한다. 개발(next dev)에서는
+// API 가 다른 포트에 떠 있으므로 NEXT_PUBLIC_API_URL 로 알려 준다.
+const API_URL = (
+  process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "")
+).replace(/\/$/, "");
 
 export type Folder = {
   id: string;

@@ -132,7 +132,7 @@ export const cmEditorVisualTheme = EditorView.theme({
     boxShadow:
       "0 25px 50px -12px rgba(11, 16, 32, 0.18), 0 12px 24px -8px rgba(11, 16, 32, 0.1)",
     fontFamily:
-      '"Pretendard", var(--font-ui), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif',
+      '"Pretendard Variable", "Pretendard", var(--font-ui), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans KR", "Apple SD Gothic Neo", sans-serif',
     WebkitFontSmoothing: "antialiased",
     minWidth: "20rem",
     maxWidth: "min(36rem, 94vw)",

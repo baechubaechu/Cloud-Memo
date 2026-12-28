@@ -38,5 +38,5 @@ docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" up -d --build
 
 echo ""
 echo "[DONE] 허브 기동 완료"
-echo "  API : http://<허브-LAN-IP>:$(get_env API_PORT || echo 8000)"
-echo "  Web : http://<허브-LAN-IP>:$(get_env WEB_PORT || echo 3000)"
+echo "  같은 LAN : http://<허브-LAN-IP>:$(get_env WEB_PORT || echo 80)   (HTTP — 기기 보관·앱 설치·녹음은 안 됨)"
+echo "  HTTPS    : 허브에서 'tailscale serve --bg $(get_env WEB_PORT || echo 80)' 후 https://<기기이름>.<tailnet>.ts.net"

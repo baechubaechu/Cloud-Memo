@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
+// 글꼴은 앱에 포함해서 준다 (제3자 CDN 에 접속하지 않고, 오프라인에서도 같은 글꼴).
+import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import { AuthProvider } from "./providers";
 
