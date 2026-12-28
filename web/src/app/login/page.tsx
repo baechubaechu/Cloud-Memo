@@ -31,7 +31,7 @@ export default function LoginPage() {
   // 이 기기에 노트를 (암호화해서) 보관할지. 기본은 꺼짐.
   const [keep, setKeep] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  // 보관이 켜진 기기는 페이지를 새로 열 때마다 비밀번호로 보관소 잠금을 풀어야 한다.
+  // 보관이 켜져 있는데 기억해 둔 키로 열리지 않은 기기는 비밀번호로 보관소 잠금을 풀어야 한다.
   const needsUnlock = mounted && offlineStore.keepOnDevice() && !offlineStore.isUnlocked();
 
   useEffect(() => {
@@ -196,8 +196,8 @@ export default function LoginPage() {
             <span>
               <span className="font-medium text-ink-900/80">이 기기에 노트 보관 (오프라인 사용)</span>
               <span className="block text-xs text-ink-900/55">
-                내 기기에서만 켜세요. 노트 사본을 이 기기에 암호화해서 저장하고, 열 때마다 비밀번호를
-                묻습니다. 꺼 두면 이 기기에는 아무것도 남지 않습니다.
+                내 기기에서만 켜세요. 노트 사본을 이 기기에 암호화해서 저장합니다. 로그아웃하면 함께
+                지워지고, 꺼 두면 이 기기에는 아무것도 남지 않습니다.
               </span>
             </span>
           </label>

@@ -19,6 +19,8 @@ function environment() {
   const values = new Map();
   const connections = new Set();
   const rows = new Map();
+  // The remembered key lives in its own database, apart from the note copies.
+  const keyRows = new Map();
   const state = { failOpen: false, abortWrite: false, deleted: false, deleteRequest: null };
   function finishDelete() {
     if (state.deleteRequest && connections.size === 0) {
@@ -30,8 +32,27 @@ function environment() {
     }
   }
   const indexedDB = {
-    open() {
+    open(dbName) {
       const req = {};
+      if (dbName === "cloud-memo-vault-key") {
+        queueMicrotask(() => {
+          req.result = {
+            close() {},
+            transaction() {
+              const tx = {};
+              const done = (request) => queueMicrotask(() => { request.onsuccess?.(); tx.oncomplete?.(); });
+              tx.objectStore = () => ({
+                put(value, key) { keyRows.set(key, value); const r = {}; done(r); return r; },
+                delete(key) { keyRows.delete(key); const r = {}; done(r); return r; },
+                get(key) { const r = { result: keyRows.get(key) }; done(r); return r; },
+              });
+              return tx;
+            },
+          };
+          req.onsuccess();
+        });
+        return req;
+      }
       queueMicrotask(() => {
         if (state.failOpen) return req.onerror();
         const db = {
@@ -97,7 +118,7 @@ function environment() {
     });
     return { store: offlineStore, listeners };
   }
-  return { state, rows, connections, tab };
+  return { state, rows, keyRows, connections, tab };
 }
 
 const draft = { noteId: "review", title: "Title", content: "Unsent edit", baseRevision: 1, baseTitle: "Title", baseContent: "", updatedAt: 1 };
@@ -120,14 +141,34 @@ async function main() {
   const stored = env.rows.get("drafts:review");
   assert.equal(JSON.stringify(stored).includes(draft.content), false, "stored draft must be encrypted");
 
+  // A page opened later gets in with the remembered key, without the password.
+  const reopened = env.tab();
+  assert.equal(reopened.store.isUnlocked(), false);
+  assert.equal(await reopened.store.restore(), true, "the remembered key opens the vault");
+  assert.equal((await reopened.store.listDrafts())[0].content, draft.content);
+  assert.equal(env.keyRows.get("vault").extractable, false, "the remembered key must not be exportable");
+
   const second = env.tab();
   assert.equal(await second.store.unlock("test-password", false), "ok");
   await second.store.listDrafts();
-  assert.equal(env.connections.size, 2);
+  assert.equal(env.connections.size, 3);
   await first.store.setKeepOnDevice(false);
   assert.equal(env.state.deleted, true);
   assert.equal(env.connections.size, 0);
   assert.equal(second.store.isUnlocked(), false, "other tab must forget its key on database deletion");
+  assert.equal(env.keyRows.size, 0, "turning storage off forgets the remembered key");
+  assert.equal(await env.tab().store.restore(), false, "nothing to restore once storage is off");
+
+  // A remembered key that no longer matches the vault (password changed elsewhere) is not used.
+  const stale = environment();
+  const staleTab = stale.tab();
+  await staleTab.store.setKeepOnDevice(true);
+  assert.equal(await staleTab.store.unlock("old-password", true), "ok");
+  const oldKey = stale.keyRows.get("vault");
+  assert.equal(await staleTab.store.unlock("new-password", true), "ok");
+  assert.notEqual(stale.keyRows.get("vault"), oldKey, "a new vault remembers its own key");
+  stale.keyRows.set("vault", oldKey);
+  assert.equal(await stale.tab().store.restore(), false, "a key from an older vault must not open this one");
 
   const blocked = environment();
   const blockedTab = blocked.tab();

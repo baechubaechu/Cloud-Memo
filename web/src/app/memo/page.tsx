@@ -15,8 +15,8 @@ export default function MemoPage() {
   const { setToken } = auth;
   const router = useRouter();
 
-  // 이 기기에 노트를 보관하는 설정이면, 페이지를 새로 열 때마다 비밀번호로 보관소를
-  // 풀어야 한다 (암호화 키는 메모리에만 둔다).
+  // 이 기기에 노트를 보관하는 설정인데 보관소가 잠겨 있으면 비밀번호가 필요하다.
+  // 보통은 기억해 둔 키로 이미 열려 있다 (providers 가 먼저 연다). 키가 없는 기기만 여기에 걸린다.
   const locked = ready && !!token && offlineStore.keepOnDevice() && !offlineStore.isUnlocked();
 
   useEffect(() => {

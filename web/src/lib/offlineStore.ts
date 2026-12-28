@@ -4,9 +4,11 @@
  * 프라이버시 원칙
  *  - 기본은 꺼짐. 로그인할 때 "이 기기에 노트 보관" 을 켠 기기에서만 무언가를 남긴다.
  *    꺼진 기기에서는 이 모듈의 모든 동작이 아무 일도 하지 않는다 (남의 PC 에 노트가 남지 않는다).
- *  - 남기는 것은 전부 암호화한다 (AES-GCM 256). 키는 비밀번호에서 만들고(PBKDF2)
- *    **메모리에만** 둔다. 그래서 페이지를 새로 열면 비밀번호로 다시 잠금을 풀어야 하고,
- *    기기의 브라우저 폴더를 통째로 가져가도 비밀번호 없이는 읽을 수 없다.
+ *  - 남기는 것은 전부 암호화한다 (AES-GCM 256). 키는 비밀번호에서 만든다(PBKDF2).
+ *  - 키는 이 브라우저에 기억해 둔다 (꺼낼 수 없는 CryptoKey 를 별도 IndexedDB 에). 그래서 페이지를
+ *    새로 열어도 비밀번호를 다시 묻지 않는다. 대가로, 이 기기의 브라우저를 그대로 쓸 수 있는 사람은
+ *    사본을 읽을 수 있다 — 로그인 상태인 브라우저가 노트를 볼 수 있는 것과 같은 수준이다.
+ *    로그아웃하거나 보관을 끄면 키와 사본을 함께 지운다.
  *  - 데이터는 이 기기 밖으로 나가지 않는다. 오가는 곳은 사용자의 서버뿐이다.
  *
  * 저장소
@@ -43,6 +45,10 @@ const SALT_KEY = "cloud_memo_vault_salt";
 const CHECK_KEY = "cloud_memo_vault_check";
 const CHECK_TEXT = "cloud-memo-vault";
 const PBKDF2_ITERATIONS = 600_000;
+// 기억해 둔 키는 사본과 다른 DB 에 둔다 (사본 DB 는 버전을 올리면 통째로 비운다).
+const KEY_DB_NAME = "cloud-memo-vault-key";
+const KEY_STORE = "key";
+const KEY_ID = "vault";
 
 let vaultKey: CryptoKey | null = null;
 let dbPromise: Promise<IDBDatabase | null> | null = null;
@@ -132,6 +138,109 @@ async function unseal<T>(key: CryptoKey, sealed: Sealed | undefined): Promise<T 
   }
 }
 
+// ---------- 기억해 둔 키 ----------
+
+function openKeyDb(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") {
+      resolve(null);
+      return;
+    }
+    const timer = window.setTimeout(() => resolve(null), 3000);
+    try {
+      const req = indexedDB.open(KEY_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore(KEY_STORE);
+      };
+      req.onsuccess = () => {
+        window.clearTimeout(timer);
+        resolve(req.result);
+      };
+      req.onerror = () => {
+        window.clearTimeout(timer);
+        resolve(null);
+      };
+    } catch {
+      window.clearTimeout(timer);
+      resolve(null);
+    }
+  });
+}
+
+/** 키를 이 브라우저에 기억한다. 실패해도 괜찮다 (다음에 비밀번호를 한 번 더 물을 뿐이다). */
+async function rememberKey(key: CryptoKey): Promise<void> {
+  const db = await openKeyDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(KEY_STORE, "readwrite");
+      tx.objectStore(KEY_STORE).put(key, KEY_ID);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  db.close();
+}
+
+async function forgetKey(): Promise<void> {
+  const db = await openKeyDb();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(KEY_STORE, "readwrite");
+      tx.objectStore(KEY_STORE).delete(KEY_ID);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  db.close();
+}
+
+async function keyOpensVault(key: CryptoKey): Promise<boolean> {
+  const checkText = window.localStorage.getItem(CHECK_KEY);
+  if (!checkText) return false;
+  const parsed = JSON.parse(checkText) as { iv: string; data: string };
+  const got = await unseal<string>(key, {
+    iv: unb64(parsed.iv),
+    data: unb64(parsed.data).buffer as ArrayBuffer,
+  });
+  return got === CHECK_TEXT;
+}
+
+/**
+ * 기억해 둔 키로 보관소를 연다 (비밀번호 없이). 앱이 뜰 때 한 번 부른다.
+ * 키가 없거나 지금 보관소와 맞지 않으면 false — 그때는 비밀번호로 `unlock` 해야 한다.
+ */
+async function restore(): Promise<boolean> {
+  if (vaultKey) return true;
+  if (!isSupported() || !keepOnDevice()) return false;
+  try {
+    const db = await openKeyDb();
+    if (!db) return false;
+    const key = await new Promise<CryptoKey | undefined>((resolve) => {
+      try {
+        const req = db.transaction(KEY_STORE, "readonly").objectStore(KEY_STORE).get(KEY_ID);
+        req.onsuccess = () => resolve(req.result as CryptoKey | undefined);
+        req.onerror = () => resolve(undefined);
+      } catch {
+        resolve(undefined);
+      }
+    });
+    db.close();
+    if (!key || !(await keyOpensVault(key)) || !keepOnDevice()) return false;
+    vaultKey = key;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 비밀번호로 보관소 잠금을 푼다.
  * - `serverVerified`: 방금 서버가 이 비밀번호를 확인해 줬는가. 그런데도 기존 보관소가
@@ -152,6 +261,7 @@ async function unlock(password: string, serverVerified: boolean): Promise<"ok" |
       });
       if (got === CHECK_TEXT) {
         vaultKey = key;
+        await rememberKey(key);
         return "ok";
       }
       if (!serverVerified) return "wrong";
@@ -163,6 +273,7 @@ async function unlock(password: string, serverVerified: boolean): Promise<"ok" |
     window.localStorage.setItem(SALT_KEY, b64(salt));
     window.localStorage.setItem(CHECK_KEY, JSON.stringify({ iv: b64(check.iv), data: b64(check.data) }));
     vaultKey = key;
+    await rememberKey(key);
     return "ok";
   } catch {
     return "unsupported";
@@ -182,6 +293,7 @@ async function setKeepOnDevice(keep: boolean): Promise<void> {
 /** 사본·초안·키 재료를 이 기기에서 전부 지운다 (로그아웃, 보관 끄기). */
 async function wipeAll(): Promise<void> {
   await lockAndClose();
+  await forgetKey();
   try {
     window.localStorage.removeItem(SALT_KEY);
     window.localStorage.removeItem(CHECK_KEY);
@@ -429,6 +541,7 @@ export const offlineStore = {
   isUnlocked,
   isActive,
   unlock,
+  restore,
   wipeAll,
   purgeIfDisabled,
   putDraft,

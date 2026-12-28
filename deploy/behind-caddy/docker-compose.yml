@@ -1,0 +1,100 @@
+# 이미 80·443 을 쓰는 Caddy 가 있는 서버용 — 그 Caddy 뒤에 붙는다.
+#   docker compose -f deploy/behind-caddy/docker-compose.yml --env-file deploy/behind-caddy/.env up -d --build
+#
+# 이 구성은 밖으로 여는 포트가 없다. memo-web(Caddy, 평문 80)이 기존 Caddy 와 같은 Docker 네트워크
+# (EDGE_NETWORK)에 들어가고, 기존 Caddy 가 메모 주소로 온 요청을 memo-web:80 으로 넘긴다:
+#
+#   memo.example.org {
+#       encode zstd gzip
+#       reverse_proxy memo-web:80
+#   }
+#
+# 그 블록을 넣기 전까지는 인터넷에서 접속되지 않는다 — 노트를 옮기고 비밀번호를 바꾼 뒤에 넣는다.
+
+services:
+  memo-postgres:
+    image: postgres:16-alpine
+    container_name: memo-postgres
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-memo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-memo}
+    volumes:
+      - ${DATA_DIR:?set DATA_DIR}/postgres:/var/lib/postgresql/data
+    networks: [memo_internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-memo} -d ${POSTGRES_DB:-memo}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  memo-api:
+    build:
+      context: ../../api
+      dockerfile: Dockerfile
+    container_name: memo-api
+    restart: unless-stopped
+    mem_limit: 384m
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-memo}:${POSTGRES_PASSWORD}@memo-postgres:5432/${POSTGRES_DB:-memo}
+      APP_ENV: production
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      UPLOAD_DIR: /data/uploads
+      CORS_ORIGINS: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL}
+      # 프록시가 두 겹이라 API 는 바깥 주소를 스스로 알 수 없다 (OAuth 메타데이터에 쓰인다).
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL}
+      INITIAL_USER_EMAIL: ${INITIAL_USER_EMAIL:-admin@localhost}
+      INITIAL_USER_PASSWORD: ${INITIAL_USER_PASSWORD:?set INITIAL_USER_PASSWORD}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+    volumes:
+      - ${DATA_DIR}/uploads:/data/uploads
+    networks: [memo_internal]
+    depends_on:
+      memo-postgres:
+        condition: service_healthy
+
+  memo-backup:
+    # 하루에 한 번 DB 덤프와 첨부 묶음을 DATA_DIR/backups 에 남긴다 (deploy/backup/backup.sh).
+    image: postgres:16-alpine
+    container_name: memo-backup
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      PGHOST: memo-postgres
+      PGUSER: ${POSTGRES_USER:-memo}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-memo}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_KEEP_DB: ${BACKUP_KEEP_DB:-14}
+      BACKUP_KEEP_UPLOADS: ${BACKUP_KEEP_UPLOADS:-3}
+    volumes:
+      - ${DATA_DIR}/backups:/backups
+      - ${DATA_DIR}/uploads:/uploads:ro
+      - ../backup/backup.sh:/backup.sh:ro
+    entrypoint: ["sh", "/backup.sh"]
+    networks: [memo_internal]
+    depends_on:
+      memo-postgres:
+        condition: service_healthy
+
+  memo-web:
+    # 화면(정적 파일)을 주고 /api/* 를 memo-api 로 넘기는 Caddy. 포트를 열지 않고 기존 Caddy 의 네트워크에만 들어간다.
+    build:
+      context: ../../web
+      dockerfile: Dockerfile
+    container_name: memo-web
+    restart: unless-stopped
+    mem_limit: 128m
+    volumes:
+      - ../../caddy/Caddyfile.hub:/etc/caddy/Caddyfile:ro
+    networks: [memo_internal, edge]
+    depends_on:
+      - memo-api
+
+networks:
+  memo_internal:
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:?set EDGE_NETWORK}

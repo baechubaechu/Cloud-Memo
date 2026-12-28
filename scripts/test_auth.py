@@ -27,6 +27,14 @@ def main() -> None:
         assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 200
         assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}x"}).status_code == 401
 
+        # A valid token can be traded for a fresh one; a bad token cannot.
+        renewed = client.post("/api/auth/renew", headers={"Authorization": f"Bearer {token}"})
+        assert renewed.status_code == 200, renewed.text
+        fresh = renewed.json()["access_token"]
+        assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {fresh}"}).status_code == 200
+        assert client.post("/api/auth/renew", headers={"Authorization": f"Bearer {token}x"}).status_code == 401
+        assert client.post("/api/auth/renew").status_code == 401
+
         # Five wrong attempts are plain 401s; the fifth starts a one-second lock.
         for _ in range(5):
             assert login(client, "wrong").status_code == 401
@@ -43,7 +51,7 @@ def main() -> None:
         assert login(client, "wrong").status_code == 401
         assert login(client, "1234").status_code == 200
 
-    print("PASS: wrong passwords refused, lock after five failures with Retry-After, lock doubles, success resets")
+    print("PASS: token renewal, wrong passwords refused, lock after five failures with Retry-After, lock doubles, success resets")
 
 
 if __name__ == "__main__":

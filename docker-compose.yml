@@ -41,6 +41,8 @@ services:
       INITIAL_USER_EMAIL: ${INITIAL_USER_EMAIL:-admin@localhost}
       INITIAL_USER_PASSWORD: ${INITIAL_USER_PASSWORD:-1234}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      # 밖에서 보이는 주소. 비우면 요청의 Host 로 정한다 (프록시가 한 겹이면 비워도 된다).
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
     volumes:
       - ${DATA_DIR:-./data}/uploads:/data/uploads
       - ${DATA_DIR:-./data}/exports:/data/exports

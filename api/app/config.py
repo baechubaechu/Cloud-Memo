@@ -19,7 +19,9 @@ class Settings(BaseSettings):
     )
     jwt_secret: str = Field(default=INSECURE_JWT_SECRET, alias="JWT_SECRET")
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 60 * 24 * 14
+    # 앱을 쓰는 동안에는 클라이언트가 하루에 한 번 토큰을 새로 받아 이 기간이 다시 시작된다
+    # (POST /api/auth/renew). 그래서 이 값은 "안 쓰고 둔 기기가 로그인 상태로 남는 기간"이다.
+    access_token_expire_minutes: int = 60 * 24 * 7
 
     upload_dir: str = Field(default="./data/uploads", alias="UPLOAD_DIR")
     cors_origins: str = Field(default="http://localhost:3000", alias="CORS_ORIGINS")
