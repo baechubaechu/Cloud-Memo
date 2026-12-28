@@ -24,6 +24,7 @@ type Props = {
   newNoteDisabled: boolean;
   onNewNote: () => void;
   onOpenToday: () => void;
+  todayShortcut: string;
   mode: ListMode;
   onModeChange: (mode: ListMode) => void;
   onOpenTemplates: () => void;
@@ -34,7 +35,7 @@ type Props = {
 };
 
 export function WorkbenchRibbon(props: Props): ReactElement {
-  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenToday, onOpenPalette, onLogout } = props;
+  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenToday, todayShortcut, onOpenPalette, onLogout } = props;
   return (
     <div className="flex h-full w-11 flex-col items-center gap-1 overflow-y-auto border-r compact:w-[68px] compact:shrink-0 compact:gap-0 border-ink-900/10 bg-[#f4f4f3] py-2 text-ink-900/55">
       <button
@@ -59,7 +60,7 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       </button>
       <button
         type="button"
-        title="오늘 노트 열기"
+        title={todayShortcut ? `오늘 노트 열기 (${todayShortcut})` : "오늘 노트 열기"}
         aria-label="오늘 노트 열기"
         onClick={onOpenToday}
         className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}

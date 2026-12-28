@@ -4,15 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Folder, type NoteTemplate, type TemplateBody, type TemplateSettings } from "@/lib/api";
 import { IconFilePlus, IconPlus, IconSave, IconTrash, IconX } from "./Icons";
 import { folderLinkPath } from "./wikilinkPaths";
-import { DAILY_EXAMPLE, TEMPLATE_SNIPPETS } from "./templateExamples";
+import type { TemplateSetup } from "./dailySetup";
+import { TEMPLATE_SNIPPETS, dailyExample } from "./templateExamples";
 import type { TemplateResult } from "./templateSandbox";
 import { shortcutLabel, templateShortcut } from "./templateShortcuts";
 
 const emptyDraft: TemplateBody = { name: "", title: "", content: "", shortcut: null, target_folder_id: null, daily: false };
 const fieldClass = "w-full min-w-0 rounded border border-ink-900/20 bg-white px-2.5 py-2 text-sm outline-none focus:border-emerald-600";
 
-export function TemplateManager({ token, settings, folders, onSettings, onClose, onCreate, onInsert, onPreview, canInsert, confirm, confirmationOpen }: {
+export function TemplateManager({ token, setup, settings, folders, onSettings, onClose, onCreate, onInsert, onPreview, canInsert, confirm, confirmationOpen }: {
   token: string;
+  /** 오늘 노트를 처음 설정할 때 채워 둘 양식. */
+  setup: TemplateSetup | null;
   settings: TemplateSettings;
   folders: Folder[];
   onSettings: (settings: TemplateSettings) => void;
@@ -25,12 +28,12 @@ export function TemplateManager({ token, settings, folders, onSettings, onClose,
   confirm: (message: string) => Promise<boolean>;
   confirmationOpen: boolean;
 }) {
-  const [selected, setSelected] = useState<string | null>(settings.templates[0]?.id ?? null);
-  const [draft, setDraft] = useState<TemplateBody>(settings.templates[0] ?? emptyDraft);
-  const [savedDraft, setSavedDraft] = useState<TemplateBody>(settings.templates[0] ?? emptyDraft);
+  const [selected, setSelected] = useState<string | null>(setup ? setup.id : settings.templates[0]?.id ?? null);
+  const [draft, setDraft] = useState<TemplateBody>(setup?.draft ?? settings.templates[0] ?? emptyDraft);
+  const [savedDraft, setSavedDraft] = useState<TemplateBody>((setup ? settings.templates.find((item) => item.id === setup.id) : settings.templates[0]) ?? emptyDraft);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(setup ? "오늘 노트로 쓸 템플릿이 아직 없어 짐작한 값으로 채웠습니다. 제목 형식, 본문, 대상 폴더를 확인하고 저장해 주세요." : "");
   const [preview, setPreview] = useState<TemplateResult | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -126,7 +129,7 @@ export function TemplateManager({ token, settings, folders, onSettings, onClose,
                   </optgroup>)}
                 </select>
                 <button type="button" disabled={busy || (!draft.title && !draft.content)} onClick={() => void run(async () => { setPreview(await onPreview(draft)); return null; })} className="rounded border border-ink-900/20 px-3 py-2 text-sm disabled:opacity-40">미리보기</button>
-                {!selected && !dirty ? <button type="button" disabled={busy} onClick={() => setDraft({ ...draft, ...DAILY_EXAMPLE })} className="rounded border border-ink-900/20 px-3 py-2 text-sm">데일리 예시로 채우기</button> : null}
+                {!selected && !dirty ? <button type="button" disabled={busy} onClick={() => setDraft({ ...draft, ...dailyExample() })} className="rounded border border-ink-900/20 px-3 py-2 text-sm">데일리 예시로 채우기</button> : null}
               </div>
               <p className="text-xs leading-5 text-ink-900/65">옵시디언 Templater 문법(<code>{"<% tp.… %>"}</code>, <code>{"<%* 코드 %>"}</code>)과 <code>{"{{date:YYYY-MM-DD}}"}</code> 형식을 제목과 본문에 쓸 수 있습니다.</p>
               {preview ? <section aria-label="미리보기 결과" className="rounded border border-ink-900/15 bg-[#f8f8f7]">
@@ -137,9 +140,9 @@ export function TemplateManager({ token, settings, folders, onSettings, onClose,
                 <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-[inherit] text-sm leading-6">{preview.content}</pre>
               </section> : null}
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block text-xs font-medium">생성 단축키
+                <label className="block text-xs font-medium">{draft.daily ? "오늘 노트 열기 단축키" : "생성 단축키"}
                   <div className="mt-1 flex gap-1">
-                    <input readOnly disabled={busy} aria-label="생성 단축키" title="Ctrl/Cmd + Alt + 영문자 또는 숫자 (Shift 추가 가능)" value={shortcutLabel(draft.shortcut)} placeholder="단축키 없음" onKeyDown={(event) => {
+                    <input readOnly disabled={busy} aria-label="생성 단축키" title="Shift·Ctrl·Alt + Enter, 또는 Ctrl/Cmd + Alt + 영문자나 숫자" value={shortcutLabel(draft.shortcut)} placeholder="누르면 정해집니다 (예: Shift+Enter)" onKeyDown={(event) => {
                       if (event.nativeEvent.isComposing || event.nativeEvent.getModifierState("AltGraph")) return;
                       if (event.key === "Backspace" || event.key === "Delete") { event.preventDefault(); setDraft({ ...draft, shortcut: null }); return; }
                       const shortcut = templateShortcut(event.nativeEvent);

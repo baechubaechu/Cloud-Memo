@@ -43,6 +43,7 @@ import { WorkbenchSidebar } from "./WorkbenchSidebar";
 import { WorkbenchRightPanel } from "./WorkbenchRightPanel";
 import { WorkbenchEditorCard } from "./WorkbenchEditor";
 import { buildAppCommands } from "./workbenchCommands";
+import type { TemplateSetup } from "./dailySetup";
 import { TemplateManager } from "./TemplateManager";
 import { TemplatePrompt, type TemplatePromptState } from "./TemplatePrompt";
 import { AgentManager } from "./AgentManager";
@@ -109,7 +110,7 @@ export function MemoWorkbench({
   const [notes, setNotes] = useState<NoteListItem[]>([]);
   const [linkNotes, setLinkNotes] = useState<LinkNote[]>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
-  const [templateDialog, setTemplateDialog] = useState<boolean | null>(null);
+  const [templateDialog, setTemplateDialog] = useState<true | TemplateSetup | null>(null);
   // 실행 중인 템플릿이 띄운 입력창.
   const [templatePrompt, setTemplatePrompt] = useState<TemplatePromptState | null>(null);
   const [agentDialog, setAgentDialog] = useState(false);
@@ -755,6 +756,7 @@ export function MemoWorkbench({
   // ---------- 템플릿 ----------
   const {
     handleOpenTodayNote,
+    todayShortcut,
     handleTemplateNote,
     handleTemplateInsert,
     previewTemplate,
@@ -795,6 +797,7 @@ export function MemoWorkbench({
     searchInputRef,
     handleNewNote,
     handleOpenTodayNote,
+    todayShortcut,
     openNewTab: tabActions.open,
     closeCurrentTab: tabActions.closeCurrent,
     handleExport,
@@ -856,6 +859,7 @@ export function MemoWorkbench({
         setDrawerOpen(false);
         setAgentDialog(true);
       }}
+      todayShortcut={todayShortcut}
       onOpenToday={() => {
         setDrawerOpen(false);
         void handleOpenTodayNote();
@@ -1098,7 +1102,7 @@ export function MemoWorkbench({
       />
 
       {templateDialog ? <TemplateManager
-        token={token} settings={templateSettings} folders={folders}
+        token={token} setup={templateDialog === true ? null : templateDialog} settings={templateSettings} folders={folders}
         onSettings={(settings) => { setTemplateSettings(settings); void offlineStore.setKv("templates", settings); }}
         onClose={() => setTemplateDialog(null)} onCreate={handleTemplateNote}
         canInsert={!!activeNote && !activeNote.deleted_at} onInsert={handleTemplateInsert} onPreview={previewTemplate}
