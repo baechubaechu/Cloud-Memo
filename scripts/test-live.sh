@@ -56,6 +56,7 @@ export PYTHONIOENCODING=utf-8
 export JWT_SECRET="test-secret-test-secret-test-secret-0000"
 export INITIAL_USER_EMAIL="admin@local" INITIAL_USER_PASSWORD="1234"
 export UPLOAD_DIR="$LOG_DIR/uploads"
+export GOOGLE_ICAL_TEST_BASE="http://127.0.0.1:8765"
 
 (cd api && "$PY" -m alembic upgrade head >"$LOG_DIR/alembic.log" 2>&1 && "$PY" -m app.bootstrap >/dev/null)
 (cd api && exec "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$LOG_DIR/api.log" 2>&1) &
@@ -71,7 +72,7 @@ run() {
 }
 
 cd scripts
-for t in test_trash_and_conflict smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_agent_api test_obsidian_import test_auth; do
+for t in test_trash_and_conflict smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_agent_api test_obsidian_import test_calendar test_auth; do
   run "$t" "$PY" "$t.py"
 done
 # These import the app without a database server.

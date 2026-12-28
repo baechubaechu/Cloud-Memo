@@ -171,6 +171,28 @@ export function IconCalendar(p: IconProps) {
   );
 }
 
+/** 월간 달력. IconCalendar(오늘 노트)와 구분된다. */
+export function IconCalendarMonth(p: IconProps) {
+  return (
+    <Base {...p}>
+      <rect x="4" y="5" width="16" height="15" rx="2" />
+      <path d="M4 10h16" />
+      <path d="M8 3v4" />
+      <path d="M16 3v4" />
+      <path d="M8 13.5h.01M12 13.5h.01M16 13.5h.01M8 17h.01M12 17h.01" />
+    </Base>
+  );
+}
+
+export function IconRefresh(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M20 12a8 8 0 1 1-2.3-5.7L20 8.5" />
+      <path d="M20 4v4.5h-4.5" />
+    </Base>
+  );
+}
+
 export function IconX(p: IconProps) {
   return (
     <Base {...p}>

@@ -14,6 +14,13 @@
 ### Inter (SIL OFL 1.1) / JetBrains Mono (SIL OFL 1.1)
 - Google Fonts 통해 제공.
 
+## 파이썬 의존성 (api/) 중 캘린더용
+
+| 패키지 | 라이선스 |
+| --- | --- |
+| icalendar | BSD-2-Clause |
+| recurring-ical-events, x-wr-timezone | LGPL-3.0-or-later (수정 없이 pip 로 설치) |
+
 ## 자바스크립트/타입스크립트 의존성 (web/)
 
 | 패키지 | 라이선스 |

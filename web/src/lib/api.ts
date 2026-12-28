@@ -146,6 +146,45 @@ export type AgentWrite = {
   undone_at: string | null;
 };
 
+/** 데일리 노트가 있는 날 하루. */
+export type CalendarDay = {
+  date: string;
+  note: { id: string; title: string };
+  todos: {
+    line_index: number;
+    text: string;
+    checked: boolean;
+    /** false 면 "Todos" 제목 아래의 일반 글머리표. */
+    checkbox: boolean;
+  }[];
+};
+
+/** configured 가 false 면 "오늘 노트" 템플릿이 아직 없어 데일리 노트를 알 수 없다. */
+export type CalendarDays = { configured: boolean; days: CalendarDay[] };
+
+export type CalendarEvent = {
+  id: string;
+  source_id: string;
+  title: string;
+  /** 종일 일정은 날짜(end 포함), 나머지는 요청한 시간대의 ISO 시각. */
+  start: string;
+  end: string;
+  /** 달력에서 차지하는 첫날과 마지막 날 (둘 다 포함). */
+  first_day: string;
+  last_day: string;
+  all_day: boolean;
+  location: string;
+  color: string;
+};
+
+export type CalendarEvents = {
+  events: CalendarEvent[];
+  errors: { source_id: string; name: string; message: string }[];
+};
+
+/** 연결한 구글 캘린더. 비공개 주소는 서버에만 있다. */
+export type CalendarSource = { id: string; name: string; color: string };
+
 export type ListNotesQuery = {
   folderId?: string;
   tagId?: string;
@@ -425,6 +464,41 @@ async function undoAgentWrite(token: string, id: string) {
   return fetchJson(`/api/agent-writes/${id}/undo`, { method: "POST" }, token) as Promise<AgentWrite>;
 }
 
+/** start, end 는 `YYYY-MM-DD` 이고 둘 다 포함한다. */
+async function calendarDays(token: string, start: string, end: string) {
+  return fetchJson(`/api/calendar/days?${new URLSearchParams({ start, end })}`, {}, token) as Promise<CalendarDays>;
+}
+
+async function calendarEvents(token: string, opts: { start: string; end: string; tz: string; refresh?: boolean }) {
+  const sp = new URLSearchParams({ start: opts.start, end: opts.end, tz: opts.tz });
+  if (opts.refresh) sp.set("refresh", "true");
+  return fetchJson(`/api/calendar/events?${sp}`, {}, token) as Promise<CalendarEvents>;
+}
+
+async function listCalendarSources(token: string) {
+  return fetchJson("/api/calendar/sources", {}, token) as Promise<CalendarSource[]>;
+}
+
+async function addCalendarSource(token: string, url: string) {
+  return fetchJson(
+    "/api/calendar/sources",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }) },
+    token,
+  ) as Promise<CalendarSource[]>;
+}
+
+async function updateCalendarSource(token: string, id: string, body: { name?: string; color?: string }) {
+  return fetchJson(
+    `/api/calendar/sources/${id}`,
+    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    token,
+  ) as Promise<CalendarSource[]>;
+}
+
+async function removeCalendarSource(token: string, id: string) {
+  return fetchJson(`/api/calendar/sources/${id}`, { method: "DELETE" }, token) as Promise<CalendarSource[]>;
+}
+
 async function downloadMarkdownExport(token: string) {
   const resp = await fetch(`${API_URL}/api/export/markdown`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -477,5 +551,11 @@ export const api = {
   revokeAgentConnection,
   listAgentWrites,
   undoAgentWrite,
+  calendarDays,
+  calendarEvents,
+  listCalendarSources,
+  addCalendarSource,
+  updateCalendarSource,
+  removeCalendarSource,
   downloadMarkdownExport,
 };
