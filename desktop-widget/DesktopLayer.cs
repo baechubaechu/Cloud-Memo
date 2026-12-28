@@ -54,7 +54,10 @@ internal sealed class DesktopLayer : IDisposable
     private void Update()
     {
         var raised = IsDesktopRaised();
-        if (raised == _raised) return;
+        // 바탕화면을 올리는 도중에 Windows 가 '항상 위'를 다시 풀기도 해서, 풀렸으면 또 올린다.
+        var topmost = (Native.GetWindowLong(_widget.Handle, Native.GWL_EXSTYLE) & Native.WS_EX_TOPMOST) != 0;
+        System.IO.File.AppendAllText(System.IO.Path.GetTempPath() + "widget-trace.log", $"{DateTime.Now:HH:mm:ss.fff} raised={raised} was={_raised} topmost={topmost}\n"); // TRACE
+        if (raised == _raised && topmost == (raised || _alwaysOnTop)) return;
         _raised = raised;
         Apply();
     }

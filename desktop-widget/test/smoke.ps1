@@ -137,5 +137,6 @@ try {
 } finally {
   foreach ($process in $widget, $cover, $server) { if ($process -and -not $process.HasExited) { Stop-Process $process -Force } }
 }
+Get-Content (Join-Path $env:TEMP "widget-trace.log") | ForEach-Object { "TRACE $_" }
 if ($script:failed) { Write-Host "$script:failed check(s) failed"; exit 1 }
 Write-Host "ALL CHECKS PASSED"
