@@ -4,15 +4,57 @@
 
 :root {
   color-scheme: light;
+  /* 본문과 제목에서 드래그로 고른 글의 배경 */
+  --memo-selection: #cfd0e8;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
 }
 
+/* 어두운 화면. 밝은 화면의 값은 tailwind.config.ts 와 각 스타일에 기본값으로 있고, 여기서는 덮어쓸 값만 정한다.
+   (초록·빨강 같은 색조의 어두운 값은 tailwind.config.ts 가 만든다.) data-theme 은 src/lib/theme.ts 가 붙인다. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink-900: 226 228 233;
+  --paper: 27 28 31;
+  --surface: 35 36 40;
+  --panel: 31 32 36;
+  --inset: 42 43 48;
+  --sidebar: 24 25 28;
+  --ribbon: 20 21 24;
+  --border: 58 60 66;
+  --tint: 255 255 255;
+  --solid: 72 80 98;
+  --solid-hover: 88 97 117;
+  --scrim: 0.35;
+  --memo-selection: #3d4468;
+  --caret: #ffffff;
+  --menu-hover: rgb(255 255 255 / 0.05);
+  --menu-active: rgb(255 255 255 / 0.12);
+  /* 고치는 줄의 기호와 코드 색 (editorTheme.ts 의 editorHighlight) */
+  --code-404740: #8b909b;
+  --code-708: #c792ea;
+  --code-219: #8ab4f8;
+  --code-164: #8fd19e;
+  --code-a11: #f2a49b;
+  --code-e40: #f7a072;
+  --code-00f: #82b1ff;
+  --code-30a: #b7a6f5;
+  --code-085: #6fd3b0;
+  --code-167: #7fd0dc;
+  --code-256: #8cc7cf;
+  --code-00c: #9cc0ff;
+  --code-940: #c9a26d;
+  --code-f00: #ff7b72;
+  /* 펜 그림: 기본 검은 펜은 밝게, 형광펜은 어두운 바탕에서 보이게 섞는다. 저장된 색은 바꾸지 않는다. */
+  --pen-black: #e2e4e9;
+  --pen-highlight-blend: screen;
+}
+
 html,
 body {
-  @apply bg-[#fbfaf8] text-ink-900 antialiased;
+  @apply bg-paper text-ink-900 antialiased;
   font-family:
     "Pretendard Variable",
     "Pretendard",
@@ -75,10 +117,10 @@ body {
 
 /* 본문 CodeMirror `.memo-selection` 과 동일한 드래그 선택색 (editorTheme.ts) */
 .memo-title-input::selection {
-  background-color: #cfd0e8;
+  background-color: var(--memo-selection);
 }
 .memo-title-input::-moz-selection {
-  background-color: #cfd0e8;
+  background-color: var(--memo-selection);
 }
 
 /* 안전 영역 유틸리티 (Tailwind에 직접 박는 것보다 의미 명확) */
@@ -98,7 +140,7 @@ body {
 /* 앱 패널용 연한 스크롤바 (본문/사이드바 공통) */
 .scrollbar-subtle {
   scrollbar-width: thin;
-  scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
+  scrollbar-color: rgb(var(--ink-900, 15 23 42) / 0.22) transparent;
 }
 
 .scrollbar-subtle::-webkit-scrollbar {
@@ -111,14 +153,14 @@ body {
 }
 
 .scrollbar-subtle::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.2);
+  background: rgb(var(--ink-900, 15 23 42) / 0.2);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
 .scrollbar-subtle::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.28);
+  background: rgb(var(--ink-900, 15 23 42) / 0.28);
   border: 2px solid transparent;
   background-clip: content-box;
 }

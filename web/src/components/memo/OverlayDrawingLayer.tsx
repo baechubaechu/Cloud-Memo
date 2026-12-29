@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from "react";
 
 import type { OverlayStroke, OverlayStrokeTool } from "@/lib/api";
 
@@ -250,12 +250,14 @@ export const OverlayDrawingLayer = forwardRef<OverlayDrawingLayerHandle, Props>(
               key={s.id}
               d={pathFromStroke(s, scaleX)}
               fill="none"
-              stroke={s.color}
               strokeWidth={s.width}
               strokeLinecap="round"
               strokeLinejoin="round"
               opacity={s.opacity ?? 1}
-              style={s.tool === "highlighter" ? { mixBlendMode: "multiply" } : undefined}
+              style={{
+                stroke: penColor(s.color),
+                mixBlendMode: s.tool === "highlighter" ? HIGHLIGHT_BLEND : undefined,
+              }}
             />
           ))}
         </svg>
@@ -263,6 +265,14 @@ export const OverlayDrawingLayer = forwardRef<OverlayDrawingLayerHandle, Props>(
     );
   },
 );
+
+// 어두운 화면에서는 multiply 로 섞은 형광펜이 보이지 않는다 (globals.css).
+const HIGHLIGHT_BLEND = "var(--pen-highlight-blend, multiply)" as CSSProperties["mixBlendMode"];
+
+/** 화면에 그릴 펜 색. 기본 검은 펜만 어두운 화면에서 밝게 보인다. 저장된 색은 그대로다. */
+export function penColor(color: string): string {
+  return color === "#1f2937" ? "var(--pen-black, #1f2937)" : color;
+}
 
 function round(n: number): number {
   return Math.round(n * 10) / 10;

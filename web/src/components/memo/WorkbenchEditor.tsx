@@ -37,6 +37,7 @@ import {
 } from "./Icons";
 import {
   OverlayDrawingLayer,
+  penColor,
   type OverlayDrawingLayerHandle,
   type OverlayDrawingTool,
 } from "./OverlayDrawingLayer";
@@ -229,7 +230,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
   if (!activeNote) {
     return (
       <section className="flex h-full min-h-0 flex-col">
-        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ink-900/10 bg-[#fafaf9] px-3 text-[12px] text-ink-900/65 touch:h-12 compact:hidden">
+        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ink-900/10 bg-panel px-3 text-[12px] text-ink-900/65 touch:h-12 compact:hidden">
           {historyButtons}
           <span>새 탭</span>
         </div>
@@ -254,7 +255,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
         <div className="absolute inset-0 z-[31] hidden compact:block" aria-hidden="true" onClick={onCloseNoteMenu} />
       ) : null}
       <div
-        className={`flex h-9 items-center gap-2 border-b touch:h-12 border-ink-900/10 bg-[#fafaf9] px-3 text-[12px] text-ink-900/65 ${
+        className={`flex h-9 items-center gap-2 border-b touch:h-12 border-ink-900/10 bg-panel px-3 text-[12px] text-ink-900/65 ${
           noteMenuOpen
             ? "compact:absolute compact:right-2 compact:top-2 compact:z-[32] compact:grid compact:h-auto compact:max-h-[calc(100%-16px)] compact:w-[min(340px,calc(100%-16px))] compact:grid-cols-2 compact:gap-1 compact:overflow-y-auto compact:rounded-xl compact:border compact:bg-white compact:p-2 compact:text-[14px] compact:shadow-xl"
             : "compact:hidden"
@@ -447,7 +448,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
       </div>
 
       <div
-        className={`touch-targets flex items-center gap-1 border-b border-ink-900/10 bg-[#fafaf9] px-3 py-1.5 compact:flex-wrap compact:px-2 ${
+        className={`touch-targets flex items-center gap-1 border-b border-ink-900/10 bg-panel px-3 py-1.5 compact:flex-wrap compact:px-2 ${
           drawingMode ? "" : "compact:hidden"
         }`}
       >
@@ -508,7 +509,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                 className={`h-5 w-5 rounded-full border touch:mx-0.5 touch:!min-h-8 touch:!min-w-8 ${
                   drawingColor === c ? "border-ink-900 ring-2 ring-indigo-300" : "border-ink-900/20"
                 }`}
-                style={{ backgroundColor: c }}
+                style={{ backgroundColor: penColor(c) }}
               />
             ))}
             <span className="mx-1 h-4 w-px bg-ink-900/15" />

@@ -1,6 +1,6 @@
 import { EditorView } from "@codemirror/view";
 
-const LINE = "rgba(15, 23, 42, 0.14)";
+const LINE = "rgb(var(--ink-900, 15 23 42) / 0.14)";
 const MONO = 'ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", "Pretendard Variable", monospace';
 
 /**
@@ -11,13 +11,13 @@ export const editorBlockTheme = EditorView.theme({
   ".memo-block": {
     position: "relative",
     whiteSpace: "normal",
-    color: "#101727",
+    color: "rgb(var(--ink-900, 16 23 39))",
     cursor: "text",
     userSelect: "none",
   },
-  ".memo-block.is-selected": { backgroundColor: "#cfd0e8", borderRadius: "2px" },
-  ".memo-block a[href]": { color: "#0369a1", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "pointer" },
-  ".memo-block a.memo-wikilink": { color: "#4338ca" },
+  ".memo-block.is-selected": { backgroundColor: "var(--memo-selection)", borderRadius: "2px" },
+  ".memo-block a[href]": { color: "rgb(var(--text-sky-700, 3 105 161))", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "pointer" },
+  ".memo-block a.memo-wikilink": { color: "rgb(var(--text-indigo-700, 67 56 202))" },
 
   ".memo-table-scroll": { overflowX: "auto", padding: "4px 0" },
   ".memo-block table": { borderCollapse: "collapse", fontSize: "15px", lineHeight: "1.55" },
@@ -29,7 +29,7 @@ export const editorBlockTheme = EditorView.theme({
     wordBreak: "keep-all",
     overflowWrap: "break-word",
   },
-  ".memo-block th": { fontWeight: "600", backgroundColor: "rgba(15, 23, 42, 0.035)" },
+  ".memo-block th": { fontWeight: "600", backgroundColor: "rgb(var(--ink-900, 15 23 42) / 0.035)" },
 
   ".memo-rule": { height: "1lh", display: "flex", alignItems: "center" },
   ".memo-rule::before": { content: '""', width: "100%", borderTop: `1px solid ${LINE}` },
@@ -38,7 +38,7 @@ export const editorBlockTheme = EditorView.theme({
     fontFamily: MONO,
     fontSize: "0.875em",
     lineHeight: "inherit",
-    backgroundColor: "rgba(15, 23, 42, 0.04)",
+    backgroundColor: "rgb(var(--ink-900, 15 23 42) / 0.04)",
     borderRadius: "6px",
     padding: "0 12px 1lh",
   },
@@ -46,7 +46,7 @@ export const editorBlockTheme = EditorView.theme({
     height: "1lh",
     textAlign: "right",
     fontSize: "12px",
-    color: "rgba(15, 23, 42, 0.45)",
+    color: "rgb(var(--ink-900, 15 23 42) / 0.45)",
     userSelect: "none",
   },
   ".memo-code-line": { whiteSpace: "break-spaces", overflowWrap: "anywhere" },
@@ -54,21 +54,21 @@ export const editorBlockTheme = EditorView.theme({
     fontFamily: MONO,
     fontSize: "0.875em",
     padding: "0 12px !important",
-    backgroundColor: "rgba(15, 23, 42, 0.04)",
+    backgroundColor: "rgb(var(--ink-900, 15 23 42) / 0.04)",
   },
 
   ".memo-properties": { paddingBottom: "1lh", fontSize: "14px" },
-  ".memo-properties-title": { height: "1lh", fontSize: "12px", fontWeight: "600", color: "rgba(15, 23, 42, 0.45)" },
+  ".memo-properties-title": { height: "1lh", fontSize: "12px", fontWeight: "600", color: "rgb(var(--ink-900, 15 23 42) / 0.45)" },
   ".memo-property": { display: "flex", gap: "12px" },
   ".memo-property-key": {
     flex: "0 0 8em",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-    color: "rgba(15, 23, 42, 0.55)",
+    color: "rgb(var(--ink-900, 15 23 42) / 0.55)",
   },
   ".memo-property-value": { flex: "1", minWidth: "0", overflowWrap: "anywhere" },
-  ".memo-property-chip": { backgroundColor: "rgba(15, 23, 42, 0.06)", borderRadius: "4px", padding: "1px 6px" },
+  ".memo-property-chip": { backgroundColor: "rgb(var(--ink-900, 15 23 42) / 0.06)", borderRadius: "4px", padding: "1px 6px" },
 
   ".memo-block-html": { cursor: "auto", userSelect: "text", outline: "none" },
   ".memo-block-html summary": { cursor: "pointer", padding: "4px 2.5em 4px 0" },
@@ -91,10 +91,10 @@ export const editorBlockTheme = EditorView.theme({
     fontSize: "12px",
     lineHeight: "26px",
     borderRadius: "5px",
-    color: "rgba(15, 23, 42, 0.5)",
+    color: "rgb(var(--ink-900, 15 23 42) / 0.5)",
     opacity: "0",
   },
-  ".memo-block-edit:hover": { backgroundColor: "rgba(15, 23, 42, 0.07)" },
+  ".memo-block-edit:hover": { backgroundColor: "rgb(var(--ink-900, 15 23 42) / 0.07)" },
   ".memo-block:hover > .memo-block-edit, .memo-block-edit:focus-visible": { opacity: "1" },
   "@media (hover: none)": { ".memo-block-edit": { opacity: "1", padding: "0 12px" } },
 });

@@ -4,6 +4,7 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
 import { AuthProvider } from "./providers";
+import { THEME_SCRIPT } from "@/lib/themeScript";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-ui", display: "swap" });
 const jetbrains = JetBrains_Mono({
@@ -44,6 +45,9 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="ko" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className={`${inter.variable} ${jetbrains.variable} min-h-dvh bg-paper`}>
         <AuthProvider>{children}</AuthProvider>
       </body>
