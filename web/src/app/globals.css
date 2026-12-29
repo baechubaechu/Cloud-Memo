@@ -6,6 +6,8 @@
   color-scheme: light;
   /* 본문과 제목에서 드래그로 고른 글의 배경 */
   --memo-selection: #cfd0e8;
+  /* 검색에서 찾은 단어의 배경 */
+  --memo-found: #fde68a;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -29,6 +31,7 @@
   --solid-hover: 88 97 117;
   --scrim: 0.35;
   --memo-selection: #3d4468;
+  --memo-found: #6b5310;
   --caret: #ffffff;
   --menu-hover: rgb(255 255 255 / 0.05);
   --menu-active: rgb(255 255 255 / 0.12);

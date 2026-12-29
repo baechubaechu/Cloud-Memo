@@ -1,3 +1,4 @@
+import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { redo, undo } from "@codemirror/commands";
 import { Prec } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
@@ -185,6 +186,14 @@ export const editorNavAndDeleteKeymap = Prec.high(
   ]),
 );
 
+/** 목록 이어 쓰기. 기본 키맵은 두 번째 빈 항목에서 Enter 를 쳐도 목록을 벗어나지 않고 줄만 띄워서 설정을 바꿔 쓴다. */
+export const editorListKeymap = Prec.high(
+  keymap.of([
+    { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
+    { key: "Backspace", run: deleteMarkupBackward },
+  ]),
+);
+
 export const editorQuoteEnterKeymap = Prec.highest(
   keymap.of([
     {
@@ -224,35 +233,5 @@ export const editorUndoRedoKeymap = Prec.highest(
     { key: "Mod-z", run: undo },
     { key: "Mod-y", run: redo },
     { key: "Mod-Shift-z", run: redo },
-  ]),
-);
-
-export const editorChecklistAutoTrigger = Prec.high(
-  keymap.of([
-    {
-      key: "Space",
-      run(view) {
-        const { state } = view;
-        const sel = state.selection.main;
-        if (!sel.empty) return false;
-        const line = state.doc.lineAt(sel.head);
-        const m = line.text.match(/^(\s*)\[\]$/);
-        if (!m) return false;
-
-        const indent = m[1] ?? "";
-        const cursorInEmptyBox = sel.head === line.from + indent.length + 1;
-        const cursorAfterEmptyBox = sel.head === line.to;
-        if (!cursorInEmptyBox && !cursorAfterEmptyBox) return false;
-
-        const prefix = `${indent}- [ ] `;
-        view.dispatch({
-          changes: { from: line.from, to: line.to, insert: prefix },
-          selection: { anchor: line.from + prefix.length },
-          scrollIntoView: true,
-          userEvent: "input.checklist.create",
-        });
-        return true;
-      },
-    },
   ]),
 );

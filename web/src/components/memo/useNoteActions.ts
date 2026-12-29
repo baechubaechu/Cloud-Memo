@@ -4,6 +4,7 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from "react";
 import type { NoteDetail, NoteVersion, Tag } from "@/lib/api";
 import { api } from "@/lib/offlineApi";
+import { revealLine } from "./editorReveal";
 import type { EditorSession } from "./useEditorSession";
 import { REASON_LABEL } from "./utils";
 
@@ -155,18 +156,15 @@ export function useNoteActions(options: Options) {
     }
   }
 
-  /** 노트를 열고 해당 줄(0부터)로 캐럿을 옮긴다 — 백링크·할 일 패널에서 쓴다. */
-  async function openNoteAtLine(noteId: string, lineIndex: number): Promise<void> {
-    if (activeNoteIdRef.current !== noteId) await loadNote(noteId);
+  /** 노트를 열고 해당 줄(0부터)로 캐럿을 옮긴다 — 백링크·할 일 패널, 목차, 검색 결과(needle: 찾은 단어)에서 쓴다. */
+  async function openNoteAtLine(noteId: string, lineIndex: number, options: { needle?: string; top?: boolean } = {}): Promise<void> {
+    const reopening = activeNoteIdRef.current === noteId;
+    if (!reopening) await loadNote(noteId);
     // 노트가 바뀌면 에디터가 새로 만들어진다. 화면에 올라온 뒤에 옮긴다.
     window.setTimeout(() => {
       const view = editorViewRef.current;
-      if (!view || activeNoteIdRef.current !== noteId) return;
-      const doc = view.state.doc;
-      const line = doc.line(Math.min(Math.max(1, lineIndex + 1), doc.lines));
-      view.dispatch({ selection: { anchor: line.to }, scrollIntoView: true });
-      view.focus();
-    }, 120);
+      if (view && activeNoteIdRef.current === noteId) revealLine(view, lineIndex, options);
+    }, reopening ? 0 : 120);
   }
 
   return {

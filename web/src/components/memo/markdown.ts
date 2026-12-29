@@ -108,6 +108,9 @@ function renderAttachmentPlaceholderHtml(m: AttachmentMarker): string {
   return `<span class="memo-attachment memo-attachment-file" data-att-id="${idAttr}" data-att-kind="file" data-att-label="${safeLabel}"><span class="memo-attachment-fallback">\u{1F4CE} ${safeLabel || "파일"}</span></span>`;
 }
 
+/** `*기울임*`. `3*4*5` 나 `*.ts` 같은 글은 건드리지 않는다. 앞 글자를 함께 잡는다. */
+const ITALIC = /(^|[^\w*\\])\*((?![\s*])[^*\n]*[^\s*])\*(?![\w*])/g;
+
 export function renderInlineMarkdown(s: string): string {
   // 위키링크는 자리표시자로 빼 두었다가 마지막에 넣는다. 그대로 두면 아래의 굵게·코드
   // 변환이 링크 태그의 속성 안까지 들어가 HTML 이 깨지고 엉뚱한 노트로 이동한다.
@@ -128,6 +131,7 @@ export function renderInlineMarkdown(s: string): string {
     `<a class="text-sky-700 underline underline-offset-2" href="$2" target="_blank" rel="noreferrer">$1</a>`,
   );
   out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  out = out.replace(ITALIC, "$1<em>$2</em>");
   out = out.replace(/`([^`]+)`/g, '<code class="rounded bg-black/5 px-1 py-0.5 font-mono text-[0.9em]">$1</code>');
   return out.replace(/\uE000(\d+)\uE001/g, (_m, index: string) => links[Number(index)] ?? "");
 }
@@ -289,7 +293,9 @@ function inlineVisibleChars(text: string, base: number): VisibleChar[] {
     const next: VisibleChar[] = [];
     let from = 0;
     for (const m of joined.matchAll(re)) {
-      next.push(...out.slice(from, m.index), ...out.slice(m.index + open, m.index + open + m[1].length));
+      const inner = m[m.length - 1];
+      const start = m.index + (m.length > 2 ? m[1].length : 0);
+      next.push(...out.slice(from, start), ...out.slice(start + open, start + open + inner.length));
       from = m.index + m[0].length;
     }
     next.push(...out.slice(from));
@@ -297,6 +303,7 @@ function inlineVisibleChars(text: string, base: number): VisibleChar[] {
   };
   unwrap(/\[([^\]]+)\]\((?:https?:\/\/[^\s)]+)\)/g, 1);
   unwrap(/\*\*([^*]+)\*\*/g, 2);
+  unwrap(ITALIC, 1);
   unwrap(/`([^`]+)`/g, 1);
   return out;
 }

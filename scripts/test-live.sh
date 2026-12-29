@@ -78,7 +78,7 @@ for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test
   run "$t" "$PY" "$t.py"
 done
 # These import the app without a database server.
-for t in test_backlinks test_template_variables test_wikilink_paths; do
+for t in test_backlinks test_template_variables test_wikilink_paths test_search_snippets; do
   run "$t" env -u DATABASE_URL "$PY" "$t.py"
 done
 for t in test_*.cjs; do run "$t" node "$t"; done

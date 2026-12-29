@@ -6,7 +6,7 @@ ILIKE-based across:
 - tag names
 - attachment file names
 
-Results: same shape as /notes list (NoteListItem). Trash and archive
+Results: the /notes list shape plus the body lines that matched (SearchHit). Trash and archive
 are excluded by default — pass `trash=true` or `archived=true` to include.
 """
 from __future__ import annotations
@@ -21,15 +21,15 @@ from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Attachment, Note, Tag
 from app.routers.notes import list_item
-from app.schemas import NoteListItem
-from app.services.search_query import split_query as _split_query
+from app.schemas import SearchHit, SearchMatch
+from app.services.search_query import find_matches, like_pattern, split_query
 
 router = APIRouter(tags=["search"])
 
 Db = Annotated[Session, Depends(get_db)]
 
 
-@router.get("/search", response_model=list[NoteListItem])
+@router.get("/search", response_model=list[SearchHit])
 def search(
     db: Db,
     me: CurrentUser,
@@ -38,10 +38,10 @@ def search(
     archived: Optional[bool] = False,
     limit: int = Query(default=100, ge=1, le=500),
 ):
-    tag_tokens, text_q = _split_query(q.strip())
+    tag_tokens, text_q = split_query(q.strip())
     stmt = (
         select(Note)
-        .options(selectinload(Note.tags), defer(Note.content), defer(Note.overlay_strokes))
+        .options(selectinload(Note.tags), defer(Note.overlay_strokes), *([] if text_q else [defer(Note.content)]))
         .where(Note.user_id == me.id)
     )
     stmt = stmt.where(Note.deleted_at.isnot(None) if trash else Note.deleted_at.is_(None))
@@ -52,35 +52,40 @@ def search(
             stmt = stmt.where(Note.is_archived.is_(False))
 
     if text_q:
-        like = f"%{text_q}%"
+        like = like_pattern(text_q)
         attachment_match = (
             select(Attachment.note_id)
             .where(Attachment.deleted_at.is_(None))
-            .where(Attachment.original_filename.ilike(like))
+            .where(Attachment.original_filename.ilike(like, escape="\\"))
         )
         text_tag_match = (
-            select(Note.id).join(Note.tags).where(Tag.deleted_at.is_(None)).where(Tag.name.ilike(like))
+            select(Note.id).join(Note.tags).where(Tag.deleted_at.is_(None)).where(Tag.name.ilike(like, escape="\\"))
         )
         stmt = stmt.where(
             or_(
-                Note.title.ilike(like),
-                Note.content.ilike(like),
+                Note.title.ilike(like, escape="\\"),
+                Note.content.ilike(like, escape="\\"),
                 Note.id.in_(attachment_match),
                 Note.id.in_(text_tag_match),
             )
         )
 
     for tok in tag_tokens:
-        tag_like = f"%{tok}%"
+        tag_like = like_pattern(tok)
         one_tag_match = (
             select(Note.id)
             .join(Note.tags)
             .where(Tag.deleted_at.is_(None))
-            .where(Tag.name.ilike(tag_like))
+            .where(Tag.name.ilike(tag_like, escape="\\"))
         )
         stmt = stmt.where(Note.id.in_(one_tag_match))
 
     stmt = stmt.order_by(Note.updated_at.desc()).limit(limit)
 
     rows = list(db.execute(stmt).unique().scalars().all())
-    return [list_item(n) for n in rows]
+    hits = []
+    for note in rows:
+        found, count = find_matches(note.content, text_q) if text_q else ([], 0)
+        matches = [SearchMatch(line_index=index, text=text) for index, text in found]
+        hits.append(SearchHit(**list_item(note).model_dump(), matches=matches, match_count=count))
+    return hits

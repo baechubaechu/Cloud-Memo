@@ -33,11 +33,13 @@ export { editorMouseHandlers } from "./editorMouseHandlers";
 
 export {
   editorNavAndDeleteKeymap,
+  editorListKeymap,
   editorQuoteEnterKeymap,
   editorUndoRedoKeymap,
-  editorChecklistAutoTrigger,
 } from "./editorKeymaps";
 
+export { editorFormatExtension } from "./editorFormat";
+export { editorRevealExtension } from "./editorReveal";
 export { cmEditorVisualTheme, editorHighlight } from "./editorTheme";
 export { editorBlockTheme } from "./editorBlockTheme";
 

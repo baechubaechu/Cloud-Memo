@@ -3,7 +3,7 @@
 // ./useSidebarTree 와 Workbench 가 들고 있고, 이 컴포넌트는 props 로만 받는다
 // (= 단방향 표시 컴포넌트).
 
-import { memo, type ReactElement, type RefObject } from "react";
+import { memo, useState, type ReactElement, type RefObject } from "react";
 import {
   IconChevronDown,
   IconChevronRight,
@@ -19,6 +19,8 @@ import {
   IconStar,
   IconX,
 } from "./Icons";
+import { SearchHighlight } from "./SearchHighlight";
+import { searchText, type SearchMatch } from "./searchText";
 import { compareName, formatBytes, formatDateTime } from "./utils";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, dndHasMime } from "./utils";
 import type { Folder, NoteListItem, StorageUsage, Tag } from "@/lib/api";
@@ -74,6 +76,8 @@ export type WorkbenchSidebarProps = {
     opts: { shiftKey: boolean; toggleKey: boolean },
   ) => void;
   loadNote: (id: string) => void;
+  /** 검색에서 찾은 줄(0부터)로 간다. */
+  openMatch: (id: string, lineIndex: number) => void;
   openNoteInNewTab: (id: string) => void;
 
   // ---- 인라인 이름 변경 ----
@@ -163,6 +167,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     setSelectedFolderId,
     handleSelectNote,
     loadNote,
+    openMatch,
     openNoteInNewTab,
     renaming,
     setRenaming,
@@ -192,6 +197,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     handleExport,
   } = props;
 
+  const needle = searchText(debouncedQuery);
   const renderNoteRow = (n: NoteListItem): ReactElement => {
     const isActive = n.id === activeNoteId;
     const isSelected = selectedNoteIds.has(n.id);
@@ -326,7 +332,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               className="h-5 min-w-0 flex-1 rounded border touch:h-9 border-sky-400 bg-white px-1 text-[13px] outline-none"
             />
           ) : (
-            <span className="line-clamp-1 flex-1 text-[14px]">{n.title || "무제 노트"}</span>
+            <span className="line-clamp-1 flex-1 text-[14px]">
+              <SearchHighlight text={n.title || "무제 노트"} needle={needle} />
+            </span>
           )}
           {!isRenaming && n.is_favorite ? (
             <span className="shrink-0 text-ink-900/55">
@@ -349,6 +357,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             </button>
           )}
         </div>
+        {needle && n.matches?.length ? (
+          <SearchMatches key={needle} note={n} matches={n.matches} needle={needle} onOpen={openMatch} />
+        ) : null}
       </li>
     );
   };
@@ -906,3 +917,44 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     </aside>
   );
 });
+
+const FIRST_MATCHES = 3;
+
+/** 검색한 노트 아래에, 본문에서 찾은 문장들. */
+function SearchMatches({ note, matches, needle, onOpen }: {
+  note: NoteListItem;
+  matches: SearchMatch[];
+  needle: string;
+  onOpen: (id: string, lineIndex: number) => void;
+}): ReactElement {
+  const [all, setAll] = useState(false);
+  const shown = all ? matches : matches.slice(0, FIRST_MATCHES);
+  const more = matches.length - shown.length;
+  const unlisted = (note.match_count ?? matches.length) - matches.length;
+  return (
+    <ul aria-label={`${note.title || "무제 노트"}에서 찾은 문장`} className="mb-1.5 ml-[30px] border-l border-ink-900/10">
+      {shown.map((match) => (
+        <li key={match.line_index}>
+          <button
+            type="button"
+            onClick={() => onOpen(note.id, match.line_index)}
+            className="block w-full rounded-r py-1 pl-2 pr-1 text-left hover:bg-black/5 touch:min-h-11"
+          >
+            <span className="line-clamp-2 break-words text-[12px] leading-[18px] text-ink-900/70 touch:text-[14px] touch:leading-5">
+              <SearchHighlight text={match.text} needle={needle} />
+            </span>
+          </button>
+        </li>
+      ))}
+      {more > 0 ? (
+        <li>
+          <button type="button" onClick={() => setAll(true)} className="rounded-r px-2 py-1 text-[12px] text-ink-900/55 hover:bg-black/5 hover:text-ink-900 touch:min-h-11">
+            {more}곳 더 보기
+          </button>
+        </li>
+      ) : unlisted > 0 ? (
+        <li className="px-2 py-1 text-[12px] text-ink-900/55">이 밖에 {unlisted}곳이 더 있습니다.</li>
+      ) : null}
+    </ul>
+  );
+}

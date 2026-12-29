@@ -1,4 +1,5 @@
 import { saveFile } from "@/lib/saveFile";
+import type { SearchMatch } from "@/components/memo/searchText";
 import { authHeaders, folderUnlockToken } from "./folderUnlock";
 
 // 배포에서는 화면과 API 가 같은 주소다 (Caddy 가 `/api/*` 를 API 로 넘긴다) — 그래서 빌드에
@@ -92,6 +93,9 @@ export type NoteListItem = {
   change_seq: number;
   /** 잠근 폴더 안의 노트. 기기에 사본을 두지 않는다. */
   in_locked: boolean;
+  /** 검색 결과에만 있다: 본문에서 찾은 줄들과 그 전체 개수. */
+  matches?: SearchMatch[];
+  match_count?: number;
 };
 
 export type OverlayStrokeTool = "pen" | "highlighter";

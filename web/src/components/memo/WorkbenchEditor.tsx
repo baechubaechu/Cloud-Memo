@@ -28,6 +28,7 @@ import {
   IconList,
   IconMic,
   IconMusic,
+  IconOutline,
   IconPaperclip,
   IconRedo,
   IconStar,
@@ -396,6 +397,18 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           </label>
 
           <span className="mx-1 h-4 w-px bg-ink-900/10 compact:hidden" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => setRightPanel(rightPanel === "outline" ? null : "outline")}
+            title="목차"
+            aria-label="목차 토글"
+            className={`${TOOL} ${
+              rightPanel === "outline" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
+            }`}
+          >
+            <IconOutline size={15} />
+            <span className={TOOL_LABEL}>목차</span>
+          </button>
           <button
             type="button"
             onClick={() => setRightPanel(rightPanel === "files" ? null : "files")}

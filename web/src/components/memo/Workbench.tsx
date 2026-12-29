@@ -47,16 +47,20 @@ import { clearStoredTabs, useNoteTabs } from "./useNoteTabs";
 import { useTabActions } from "./useTabActions";
 import { WorkbenchRibbon } from "./WorkbenchRibbon";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
-import { WorkbenchRightPanel } from "./WorkbenchRightPanel";
+import { WorkbenchRightPanel, type RightPanelKind } from "./WorkbenchRightPanel";
 import { WorkbenchEditorCard } from "./WorkbenchEditor";
 import { buildAppCommands } from "./workbenchCommands";
 import type { TemplateSetup } from "./dailySetup";
+import { QuickOpen } from "./QuickOpen";
+import { clearRecent, rememberRecent } from "./quickOpen";
+import { runFormat } from "./editorFormat";
+import { searchText } from "./searchText";
 import { ShortcutManager } from "./ShortcutManager";
 import { TemplateManager } from "./TemplateManager";
 import { TemplatePrompt, type TemplatePromptState } from "./TemplatePrompt";
 import { AgentManager } from "./AgentManager";
 import { useAttachments } from "./useAttachments";
-import { insertTextAtCursor } from "./editorInsert";
+import { insertTextAtCursor, templateInsertRange } from "./editorInsert";
 import { useSlashMenu } from "./useSlashMenu";
 import { useBacklinks } from "./useBacklinks";
 import { FolderLockDialog, type FolderLockDialogState } from "./FolderLockDialog";
@@ -78,7 +82,7 @@ import { useTemplates } from "./useTemplates";
 import { useEditorExtensions } from "./useEditorExtensions";
 import { useNoteActions } from "./useNoteActions";
 import { useStableHandlers } from "./useStableHandlers";
-import { buildLinkCandidates, folderLinkPath, type LinkNote } from "./wikilinkPaths";
+import { buildLinkCandidates, folderLinkPath, folderNames, linkCreationLocation, type LinkNote } from "./wikilinkPaths";
 
 export function MemoWorkbench({
   token,
@@ -125,7 +129,7 @@ export function MemoWorkbench({
   const [folders, setFolders] = useState<Folder[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [notes, setNotes] = useState<NoteListItem[]>([]);
-  const [linkNotes, setLinkNotes] = useState<LinkNote[]>([]);
+  const [linkNotes, setLinkNotes] = useState<Array<LinkNote & { updated_at: string }>>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
   const [templateDialog, setTemplateDialog] = useState<true | TemplateSetup | null>(null);
   // 오늘 노트를 자동으로 설정했을 때 알릴 폴더 이름.
@@ -175,6 +179,11 @@ export function MemoWorkbench({
   } = session;
   useEffect(() => setTitleWarning(null), [activeNoteId]);
 
+  useEffect(() => {
+    if (activeNote && !activeNote.deleted_at && !activeNote.in_locked) rememberRecent(activeNote.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeNote?.id]);
+
   // ---------- 탭 ----------
   const noteTabs = useNoteTabs();
   const { pruneDeleted } = noteTabs;
@@ -197,7 +206,7 @@ export function MemoWorkbench({
   const noteMenuOpen = compact && noteMenuRequested;
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   // 데스크탑 우측 토글 패널: 평소엔 닫혀있고 버튼으로 파일/버전/할 일 중 하나 표시
-  const [rightPanel, setRightPanel] = useState<"files" | "versions" | "todos" | "backlinks" | null>(null);
+  const [rightPanel, setRightPanel] = useState<RightPanelKind | null>(null);
   // 노트가 바뀌면 그 위를 덮고 있던 것을 치워 본문이 바로 보이게 한다.
   useEffect(() => {
     setNoteMenuOpen(false);
@@ -230,8 +239,24 @@ export function MemoWorkbench({
   const [drawingWidth, setDrawingWidth] = useState(2.5);
   const overlayHandleRef = useRef<OverlayDrawingLayerHandle | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const modalOpen = !!templateDialog || !!shortcutDialog || agentDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
+  const [quickOpen, setQuickOpen] = useState(false);
+  const modalOpen = quickOpen || !!templateDialog || !!shortcutDialog || agentDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
   const palette = useCommandPalette({ suspended: modalOpen });
+  // Ctrl+O. 다른 창이 떠 있어도 브라우저의 파일 열기 창은 막는다.
+  const closePalette = palette.close;
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.code !== "KeyO" || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (modalOpen || ev.repeat) return;
+      closePalette();
+      setQuickOpen(true);
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalOpen]);
   // 위키링크 자동완성은 ./wikilinkExtension 의 CodeMirror autocomplete 확장이
   // 직접 들고 있다. 메뉴 상태 / 키보드 선택 / DOM 좌표 추적 모두 CodeMirror 가
   // 관리하므로 React state 는 두지 않는다.
@@ -459,7 +484,7 @@ export function MemoWorkbench({
         ),
       );
       setLinkNotes((prev) =>
-        prev.map((n) => (n.id === updated.id ? { ...n, title: updated.title, folder_id: updated.folder_id } : n)),
+        prev.map((n) => (n.id === updated.id ? { ...n, title: updated.title, folder_id: updated.folder_id, updated_at: updated.updated_at } : n)),
       );
     },
     [debouncedQuery, reloadNotes],
@@ -824,6 +849,7 @@ export function MemoWorkbench({
       /* noop */
     }
     clearStoredTabs();
+    clearRecent();
     onUnauthorized();
     router.replace("/login");
   };
@@ -982,6 +1008,28 @@ export function MemoWorkbench({
   const pickableNotes = () =>
     linkNotes.map((note) => ({ id: note.id, title: note.title, path: folderLinkPath(note.folder_id, folders) || "최상위" }));
 
+  // ---------- 이름으로 노트 열기 ----------
+  const quickNotes = useMemo(
+    () => (quickOpen
+      ? linkNotes.map(({ id, title: name, folder_id, updated_at }) => ({ id, title: name, updated_at, path: folderNames(folder_id, folders).join(" / ") || "최상위" }))
+      : []),
+    [quickOpen, linkNotes, folders],
+  );
+  const createByName = async (name: string) => {
+    setQuickOpen(false);
+    setCalendarOpen(false);
+    // `폴더/이름` 으로 적으면 그 폴더에 만든다. 그런 폴더가 없으면 적은 그대로가 이름이다.
+    const place = name.includes("/") ? linkCreationLocation(name, folders) : null;
+    try {
+      setError(null);
+      const { note, failure } = await createLinkedNote(place?.title ?? name, place?.folderId ?? null);
+      await activateFreshDraft(note, { bodyCursor: note.content.length });
+      if (failure) setError(failure);
+    } catch (e) {
+      handleApiError(e);
+    }
+  };
+
   const online = metaStatus === "ready" && !offline;
 
   // ---------- 못 보낸 변경 ----------
@@ -1043,6 +1091,17 @@ export function MemoWorkbench({
     handleOpenTodayNote,
     openCalendar,
     openShortcuts: () => setShortcutDialog({ noteId: null }),
+    openQuickOpen: () => setQuickOpen(true),
+    canWrite: !!activeNote && !activeNote.deleted_at && !calendarOpen,
+    format: (command) => {
+      const view = editorViewRef.current;
+      if (!view) return;
+      // 본문에 커서를 둔 적이 없으면 첨부를 넣을 때처럼 끝에 넣는다.
+      const { from, to } = templateInsertRange(view);
+      view.dispatch({ selection: { anchor: from, head: to } });
+      runFormat(view, command);
+      view.focus();
+    },
     openNewTab: tabActions.open,
     closeCurrentTab: tabActions.closeCurrent,
     handleExport,
@@ -1137,6 +1196,10 @@ export function MemoWorkbench({
       }}
       calendarOpen={calendarOpen}
       onToggleCalendar={() => (calendarOpen && !drawerOpen ? setCalendarOpen(false) : openCalendar())}
+      onOpenQuick={() => {
+        setDrawerOpen(false);
+        setQuickOpen(true);
+      }}
       onOpenPalette={() => {
         setDrawerOpen(false);
         palette.show();
@@ -1159,6 +1222,12 @@ export function MemoWorkbench({
       setDrawerOpen(false);
       if (panelOverlay) setRightPanel(null);
       void showNote(id);
+    },
+    openMatch: (id: string, lineIndex: number) => {
+      setDrawerOpen(false);
+      if (panelOverlay) setRightPanel(null);
+      setCalendarOpen(false);
+      void openNoteAtLine(id, lineIndex, { needle: searchText(debouncedQuery) });
     },
     openNoteInNewTab: (id: string) => {
       setDrawerOpen(false);
@@ -1207,6 +1276,7 @@ export function MemoWorkbench({
       setSelectedFolderId={setSelectedFolderId}
       handleSelectNote={handleSelectNote}
       loadNote={sidebarHandlers.loadNote}
+      openMatch={sidebarHandlers.openMatch}
       openNoteInNewTab={sidebarHandlers.openNoteInNewTab}
       renaming={renaming}
       setRenaming={setRenaming}
@@ -1338,6 +1408,11 @@ export function MemoWorkbench({
     activeNote && !activeNote.deleted_at && rightPanel && !calendarOpen ? (
       <WorkbenchRightPanel
         activeNote={activeNote}
+        content={content}
+        goToHeading={(line) => {
+          if (panelOverlay) setRightPanel(null);
+          void openNoteAtLine(activeNote.id, line, { top: true });
+        }}
         rightPanel={rightPanel}
         setRightPanel={setRightPanel}
         token={token}
@@ -1400,6 +1475,22 @@ export function MemoWorkbench({
         onClose={palette.close}
         onRun={palette.run}
       />
+
+      {quickOpen ? (
+        <QuickOpen
+          notes={quickNotes}
+          currentId={activeNoteId}
+          onOpen={(id, newTab) => {
+            setQuickOpen(false);
+            setDrawerOpen(false);
+            setCalendarOpen(false);
+            if (newTab) tabActions.openNote(id);
+            else void showNote(id);
+          }}
+          onCreate={(name) => void createByName(name)}
+          onClose={() => setQuickOpen(false)}
+        />
+      ) : null}
 
       {templateDialog ? <TemplateManager
         token={token} setup={templateDialog === true ? null : templateDialog} settings={templateSettings} folders={folders} notes={pickableNotes()}
