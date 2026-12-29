@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 홈 화면 위젯의 색. 폰이 어두운 테마면 values-night 의 값이 쓰인다 (웹 화면의 어두운 색과 같다). -->
+<resources>
+    <color name="widget_paper">#FBFAF8</color>
+    <color name="widget_ink">#101727</color>
+    <color name="widget_faint">#6B7280</color>
+    <color name="widget_accent">#0F7B5C</color>
+</resources>

@@ -169,11 +169,11 @@ public class TodayWidget extends AppWidgetProvider {
         int shown = more ? Math.max(0, left - 1) : todos.size();
         for (int i = 0; i < shown; i++) {
             WidgetData.Todo todo = todos.get(i);
-            RemoteViews row = new RemoteViews(name, R.layout.widget_todo);
+            // 색은 배치 파일에 둔다. 폰의 밝고 어두운 테마가 바뀌면 홈 화면이 그 색을 다시 읽는다.
+            RemoteViews row = new RemoteViews(name, todo.checked ? R.layout.widget_todo_done : R.layout.widget_todo);
             row.setImageViewResource(R.id.widget_todo_box, todo.checked ? R.drawable.widget_box_checked : R.drawable.widget_box);
             row.setContentDescription(R.id.widget_todo_box, (todo.checked ? "안 한 것으로: " : "한 것으로: ") + todo.text);
             row.setTextViewText(R.id.widget_todo_text, todo.text);
-            row.setTextColor(R.id.widget_todo_text, context.getColor(todo.checked ? R.color.faint : R.color.ink));
             row.setInt(R.id.widget_todo_text, "setPaintFlags", Paint.ANTI_ALIAS_FLAG | (todo.checked ? Paint.STRIKE_THRU_TEXT_FLAG : 0));
             Intent toggle = new Intent(context, TodayWidget.class).setAction(TOGGLE)
                     .setData(Uri.parse("cloudmemo:toggle/" + data.noteId + "/" + todo.line))

@@ -368,6 +368,13 @@ async function main() {
   check("다른 줄은 그대로", (await noteNow()).includes("## 메모\n- 할 일 아님"), await noteNow());
   await sleep(1500);
   shot("widget-checked");
+  // 폰이 어두운 테마일 때의 모습.
+  adb("shell", "cmd", "uimode", "night", "yes");
+  await sleep(2500);
+  check("어두운 테마에서도 위젯이 보임", ui().includes(`${tag}우유`), "");
+  shot("widget-dark");
+  adb("shell", "cmd", "uimode", "night", "no");
+  await sleep(2500);
 
   const before = (await get("/api/notes")).length;
   await tap("content-desc", "새 노트");
