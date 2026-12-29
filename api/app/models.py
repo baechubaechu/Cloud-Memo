@@ -196,6 +196,8 @@ class AgentToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     # 쓸 수 있는 폴더 id 목록 (그 하위 폴더 포함). 최상위(폴더 없음)에는 쓸 수 없다.
     allowed_folder_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    # 켜면 (잠긴 폴더를 뺀) 모든 노트를 읽을 수 있다. 쓰기는 여전히 allowed_folder_ids 안에서만.
+    read_all: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

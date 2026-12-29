@@ -262,6 +262,8 @@ def agent_delete_folder(folder_id: str, db: Db, agent: Agent, idempotency_key: I
 class AgentTokenCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     folder_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    # 켜면 잠긴 폴더를 뺀 모든 노트를 읽을 수 있다 (쓰기는 folder_ids 안에서만).
+    read_all: bool = False
 
 
 def _token_out(token: AgentToken) -> dict:
@@ -269,6 +271,7 @@ def _token_out(token: AgentToken) -> dict:
         "id": str(token.id),
         "name": token.name,
         "folder_ids": [str(f) for f in (token.allowed_folder_ids or [])],
+        "read_all": bool(token.read_all),
         "created_at": token.created_at.isoformat() if token.created_at else None,
         "last_used_at": token.last_used_at.isoformat() if token.last_used_at else None,
         "revoked_at": token.revoked_at.isoformat() if token.revoked_at else None,
@@ -297,6 +300,7 @@ def create_token(body: AgentTokenCreate, db: Db, me: CurrentUser):
         name=name,
         token_hash=agent_service.hash_secret(secret),
         allowed_folder_ids=[str(f) for f in dict.fromkeys(body.folder_ids)],
+        read_all=body.read_all,
     )
     db.add(token)
     db.commit()
@@ -307,6 +311,7 @@ def create_token(body: AgentTokenCreate, db: Db, me: CurrentUser):
 class AgentTokenUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=128)
     folder_ids: Optional[list[uuid.UUID]] = Field(default=None, min_length=1, max_length=50)
+    read_all: Optional[bool] = None
 
 
 @router.patch("/agent-tokens/{token_id}")
@@ -329,6 +334,8 @@ def update_token(token_id: str, body: AgentTokenUpdate, db: Db, me: CurrentUser)
             if folder is None or folder.user_id != me.id or folder.deleted_at is not None:
                 raise HTTPException(status_code=404, detail="허용할 폴더를 찾을 수 없습니다.")
         token.allowed_folder_ids = [str(f) for f in dict.fromkeys(body.folder_ids)]
+    if body.read_all is not None:
+        token.read_all = body.read_all
     db.commit()
     db.refresh(token)
     return _token_out(token)

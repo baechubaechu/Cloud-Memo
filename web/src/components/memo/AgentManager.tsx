@@ -55,7 +55,9 @@ export function AgentManager({
   // 방금 만든 연결의 토큰. 서버에는 해시만 남으므로 이 창을 닫으면 다시 볼 수 없다.
   const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null);
   // 허용 폴더를 바꾸는 중인 연결과, 고르는 중인 폴더들.
-  const [editing, setEditing] = useState<{ id: string; folderIds: Set<string> } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; folderIds: Set<string>; readAll: boolean } | null>(null);
+  // 새 연결에 "모든 노트 읽기" 를 줄지.
+  const [readAll, setReadAll] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const confirmationRef = useRef(confirmationOpen);
   confirmationRef.current = confirmationOpen;
@@ -108,7 +110,12 @@ export function AgentManager({
     setError(null);
     setNotice("");
     try {
-      const created = await api.createAgentConnection(token, { name: name.trim(), folder_ids: Array.from(folderIds) });
+      const created = await api.createAgentConnection(token, {
+        name: name.trim(),
+        folder_ids: Array.from(folderIds),
+        read_all: readAll,
+      });
+      setReadAll(false);
       setFresh({ name: created.name, token: created.token });
       setName("");
       setFolderIds(new Set());
@@ -126,9 +133,12 @@ export function AgentManager({
     setError(null);
     setNotice("");
     try {
-      await api.updateAgentConnection(token, editing.id, { folder_ids: Array.from(editing.folderIds) });
+      await api.updateAgentConnection(token, editing.id, {
+        folder_ids: Array.from(editing.folderIds),
+        read_all: editing.readAll,
+      });
       setEditing(null);
-      setNotice("허용 폴더를 바꿨습니다. AI 앱에서 다시 연결할 필요는 없습니다.");
+      setNotice("권한을 바꿨습니다. AI 앱에서 다시 연결할 필요는 없습니다.");
       await reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -235,7 +245,7 @@ export function AgentManager({
               <p className="text-[13px] leading-6 text-ink-900/65">
                 AI 는 허용한 폴더와 그 하위 폴더 안에서는 직접 쓰는 것과 같은 일을 할 수 있습니다: 읽기, 새 노트, 이어
                 쓰기, 고치기, 이름 변경, 옮기기, 휴지통으로 보내기, 폴더 관리. 그 밖의 폴더는 보이지 않고, 완전 삭제는
-                못 합니다. AI 마다 연결을 따로 만들면 누가 썼는지 구분되고 하나만 끊을 수 있습니다.
+                못 합니다. 「모든 노트 읽기」 를 켠 연결은 다른 폴더도 읽을 수 있지만 바꾸지는 못합니다. AI 마다 연결을 따로 만들면 누가 썼는지 구분되고 하나만 끊을 수 있습니다.
               </p>
 
               {fresh ? (
@@ -283,6 +293,9 @@ export function AgentManager({
                           <p className="mt-1 break-words text-ink-900/65">
                             쓸 수 있는 폴더: {connection.folder_ids.map(folderName).join(", ") || "없음"}
                           </p>
+                          <p className="mt-1 text-ink-900/65">
+                            읽기: {connection.read_all ? "모든 노트 (잠긴 폴더 제외)" : "쓸 수 있는 폴더만"}
+                          </p>
                           <p className="mt-1 text-[12px] text-ink-900/45">
                             만든 날 {formatDateTime(connection.created_at)} · 마지막 사용{" "}
                             {connection.last_used_at ? formatDateTime(connection.last_used_at) : "없음"}
@@ -297,7 +310,7 @@ export function AgentManager({
                                 setEditing(
                                   editing?.id === connection.id
                                     ? null
-                                    : { id: connection.id, folderIds: new Set(connection.folder_ids) },
+                                    : { id: connection.id, folderIds: new Set(connection.folder_ids), readAll: connection.read_all },
                                 )
                               }
                               className="rounded border border-ink-900/20 px-2 py-1 text-[12px] hover:bg-black/5 disabled:opacity-40"
@@ -329,13 +342,29 @@ export function AgentManager({
                                     const next = new Set(editing.folderIds);
                                     if (event.target.checked) next.add(folder.id);
                                     else next.delete(folder.id);
-                                    setEditing({ id: editing.id, folderIds: next });
+                                    setEditing({ ...editing, folderIds: next });
                                   }}
                                 />
                                 <span className="min-w-0 break-words">{folder.path}</span>
                               </label>
                             ))}
                           </div>
+                          <label className="flex items-start gap-2 text-[13px]">
+                            <input
+                              type="checkbox"
+                              className="mt-0.5"
+                              disabled={busy}
+                              checked={editing.readAll}
+                              onChange={(event) => setEditing({ ...editing, readAll: event.target.checked })}
+                            />
+                            <span>
+                              모든 노트 읽기
+                              <span className="block text-[12px] text-ink-900/55">
+                                위에서 고르지 않은 폴더와 최상위 노트도 읽을 수 있게 합니다. 고치거나 지울 수는 없습니다.
+                                잠긴 폴더는 읽지 못합니다.
+                              </span>
+                            </span>
+                          </label>
                           <p className="text-[12px] text-ink-900/55">
                             저장하면 바로 적용됩니다. AI 는 고른 폴더 안의 기존 노트도 읽고 고칠 수 있게 됩니다.
                           </p>
@@ -414,6 +443,22 @@ export function AgentManager({
                     </div>
                   )}
                 </fieldset>
+                <label className="flex items-start gap-2 text-[13px]">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    disabled={busy}
+                    checked={readAll}
+                    onChange={(event) => setReadAll(event.target.checked)}
+                  />
+                  <span>
+                    모든 노트 읽기
+                    <span className="block text-[12px] text-ink-900/55">
+                      위에서 고르지 않은 폴더와 최상위 노트도 읽을 수 있게 합니다. 고치거나 지울 수는 없습니다. 잠긴
+                      폴더는 읽지 못합니다.
+                    </span>
+                  </span>
+                </label>
                 <button
                   type="submit"
                   disabled={busy || !name.trim() || folderIds.size === 0}

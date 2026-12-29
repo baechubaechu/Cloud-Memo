@@ -2,11 +2,13 @@
 
 Covers reading a whole note, editing with a revision check, setting and clearing tags, renaming (links follow), moving
 between allowed folders, trashing, and creating, renaming, moving and deleting folders, through
-both the HTTPS API and the MCP tools. Also what stays closed: other folders, the folder the
+both the HTTPS API and the MCP tools. Also read-all connections (read everywhere, write only in their
+folders) and locked folders (hidden from every connection). Also what stays closed: other folders, the folder the
 connection was given (cannot be moved or deleted), permanent deletion, a retried request.
 
 Requires a running API on a throwaway database (scripts/test-live.sh).
 """
+import os
 import uuid
 
 import httpx
@@ -200,6 +202,85 @@ def main() -> None:
             narrowed = user.patch(f"/api/agent-tokens/{connections[0]}", json={"folder_ids": [root]})
             assert narrowed.status_code == 200, narrowed.text
             assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).status_code == 404
+
+            # ---- read-all: reads everywhere, still writes only in its folders ----
+            loose = user_note("loose", "top level note", None)
+            assert call("GET", f"/api/agent/v1/notes/{loose['id']}", key=None).status_code == 404
+            on = user.patch(f"/api/agent-tokens/{connections[0]}", json={"read_all": True})
+            assert on.status_code == 200 and on.json()["read_all"] is True and on.json()["folder_ids"] == [root], on.text
+            seen = call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None)
+            assert seen.status_code == 200 and seen.json()["content"] == "do not touch" and seen.json()["writable"] is False, seen.text
+            top = call("GET", f"/api/agent/v1/notes/{loose['id']}", key=None).json()
+            assert top["content"] == "top level note" and top["folder"] == "/" and top["writable"] is False, top
+            assert call("GET", f"/api/agent/v1/notes/{mine['id']}", key=None).json()["writable"] is True
+            hits = call("GET", "/api/agent/v1/notes?q=do%20not%20touch", key=None).json()
+            assert [n["id"] for n in hits] == [secret["id"]] and hits[0]["writable"] is False, hits
+            assert [n["id"] for n in call("GET", "/api/agent/v1/notes?q=top%20level%20note", key=None).json()] == [loose["id"]]
+            flags = {f["id"]: f["writable"] for f in call("GET", "/api/agent/v1/folders", key=None).json()}
+            assert flags[root] is True and flags[sub] is True and flags[other] is False, flags
+            # Readable is not writable: every change outside its folders is refused and nothing moves.
+            for method, path, body in (
+                ("PATCH", f"/api/agent/v1/notes/{secret['id']}", {"content": "x", "expected_revision": secret["revision"]}),
+                ("POST", f"/api/agent/v1/notes/{secret['id']}/append", {"content": "x"}),
+                ("DELETE", f"/api/agent/v1/notes/{secret['id']}", None),
+                ("PATCH", f"/api/agent/v1/notes/{loose['id']}", {"title": "x", "expected_revision": loose["revision"]}),
+            ):
+                r = call(method, path, body)
+                assert r.status_code == 403, (method, path, r.status_code, r.text)
+            assert call("POST", "/api/agent/v1/notes", {"title": "x", "content": "x", "folder_id": other}).status_code == 403
+            assert call("POST", "/api/agent/v1/folders", {"name": "x", "parent_id": other}).status_code == 404
+            assert call("PATCH", f"/api/agent/v1/folders/{other}", {"name": "x"}).status_code == 404
+            rev = call("GET", f"/api/agent/v1/notes/{mine['id']}", key=None).json()["revision"]
+            assert call("PATCH", f"/api/agent/v1/notes/{mine['id']}", {"folder_id": other, "expected_revision": rev}).status_code == 404
+            assert user.get(f"/api/notes/{secret['id']}").json()["content"] == "do not touch"
+            assert user.get(f"/api/notes/{loose['id']}").json()["title"] == loose["title"]
+            off = user.patch(f"/api/agent-tokens/{connections[0]}", json={"read_all": False})
+            assert off.status_code == 200 and off.json()["read_all"] is False, off.text
+            assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).status_code == 404
+            assert call("GET", f"/api/agent/v1/notes/{loose['id']}", key=None).status_code == 404
+
+            # ---- a locked folder is hidden from every AI connection, subfolders included ----
+            # (Locking is set by the app's own feature; here the mark is written straight to the database.)
+            database_url = os.environ.get("DATABASE_URL")
+            if database_url:
+                from sqlalchemy import create_engine, text
+
+                engine = create_engine(database_url)
+
+                def set_lock(folder_id: str, locked: bool) -> None:
+                    with engine.begin() as conn:
+                        conn.execute(
+                            text("update folders set metadata_json = metadata_json || cast(:patch as jsonb) where id = :id"),
+                            {"patch": '{"locked": true}' if locked else '{"locked": false}', "id": folder_id},
+                        )
+
+                deep = user_note("deep", "inside the locked subfolder", sub)
+                user.patch(f"/api/agent-tokens/{connections[0]}", json={"read_all": True})
+                assert call("GET", f"/api/agent/v1/notes/{deep['id']}", key=None).status_code == 200
+                # Lock a folder outside the connection's folders: read-all no longer reaches it.
+                set_lock(other, True)
+                assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).status_code == 404
+                assert call("GET", "/api/agent/v1/notes?q=do%20not%20touch", key=None).json() == []
+                assert other not in {f["id"] for f in call("GET", "/api/agent/v1/folders", key=None).json()}
+                set_lock(other, False)
+                assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).status_code == 200
+                # Lock the connection's own folder: everything under it disappears, writes included.
+                set_lock(root, True)
+                assert call("GET", "/api/agent/v1/folders", key=None).status_code == 200
+                visible = {f["id"] for f in call("GET", "/api/agent/v1/folders", key=None).json()}
+                assert root not in visible and sub not in visible, visible
+                for note in (mine, deep):
+                    assert call("GET", f"/api/agent/v1/notes/{note['id']}", key=None).status_code == 404
+                assert call("GET", "/api/agent/v1/notes?q=inside%20the%20locked", key=None).json() == []
+                assert call("POST", "/api/agent/v1/notes", {"title": "x", "content": "x", "folder_id": sub}).status_code == 403
+                assert call("POST", f"/api/agent/v1/notes/{deep['id']}/append", {"content": "x"}).status_code == 404
+                assert call("DELETE", f"/api/agent/v1/notes/{deep['id']}").status_code == 404
+                assert call("POST", "/api/agent/v1/folders", {"name": "x", "parent_id": sub}).status_code == 404
+                assert user.get(f"/api/notes/{deep['id']}").json()["content"] == "inside the locked subfolder"
+                set_lock(root, False)
+                assert call("GET", f"/api/agent/v1/notes/{deep['id']}", key=None).status_code == 200
+                user.patch(f"/api/agent-tokens/{connections[0]}", json={"read_all": False})
+                engine.dispose()
 
             # ---- the same through MCP ----
             def tool(name: str, arguments: dict) -> dict:

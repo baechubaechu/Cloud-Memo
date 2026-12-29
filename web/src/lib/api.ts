@@ -147,6 +147,8 @@ export type AgentConnection = {
   id: string;
   name: string;
   folder_ids: string[];
+  /** 켜져 있으면 잠긴 폴더를 뺀 모든 노트를 읽을 수 있다 (쓰기는 folder_ids 안에서만). */
+  read_all: boolean;
   created_at: string | null;
   last_used_at: string | null;
   revoked_at: string | null;
@@ -531,7 +533,7 @@ async function listAgentConnections(token: string) {
   return fetchJson("/api/agent-tokens", {}, token) as Promise<AgentConnection[]>;
 }
 
-async function createAgentConnection(token: string, body: { name: string; folder_ids: string[] }) {
+async function createAgentConnection(token: string, body: { name: string; folder_ids: string[]; read_all?: boolean }) {
   return fetchJson(
     "/api/agent-tokens",
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
@@ -539,7 +541,11 @@ async function createAgentConnection(token: string, body: { name: string; folder
   ) as Promise<AgentConnection & { token: string }>;
 }
 
-async function updateAgentConnection(token: string, id: string, body: { name?: string; folder_ids?: string[] }) {
+async function updateAgentConnection(
+  token: string,
+  id: string,
+  body: { name?: string; folder_ids?: string[]; read_all?: boolean },
+) {
   return fetchJson(
     `/api/agent-tokens/${id}`,
     { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },

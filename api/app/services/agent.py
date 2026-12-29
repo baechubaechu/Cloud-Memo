@@ -134,13 +134,43 @@ def record_auth_failure(db: Session, action: str = "auth") -> None:
 # ---------- 허용 폴더 ----------
 
 
+# 폴더 metadata 의 이 키가 참이면 잠긴 폴더다 (앱에서 비밀번호로 여는 폴더). 잠긴 폴더와 그 하위 폴더는
+# 어떤 AI 연결에도 보이지 않는다 — 허용 폴더로 지정돼 있어도, "모든 노트 읽기" 가 켜져 있어도.
+FOLDER_LOCK_KEY = "locked"
+
+
+def _locked_folder_ids(folders: list[Folder]) -> set[uuid.UUID]:
+    children: dict[Optional[uuid.UUID], list[Folder]] = {}
+    for folder in folders:
+        children.setdefault(folder.parent_id, []).append(folder)
+    locked: set[uuid.UUID] = set()
+    stack = [folder.id for folder in folders if (folder.meta or {}).get(FOLDER_LOCK_KEY)]
+    while stack:
+        folder_id = stack.pop()
+        if folder_id in locked:
+            continue
+        locked.add(folder_id)
+        stack.extend(child.id for child in children.get(folder_id, []))
+    return locked
+
+
+def readable_folders(db: Session, token: AgentToken) -> dict[uuid.UUID, Folder]:
+    """이 연결이 읽을 수 있는 폴더. "모든 노트 읽기" 가 켜져 있으면 잠기지 않은 폴더 전부, 아니면 쓸 수 있는 폴더와 같다."""
+    if not token.read_all:
+        return allowed_folders(db, token)
+    folders = list(db.scalars(select(Folder).where(Folder.user_id == token.user_id, Folder.deleted_at.is_(None))))
+    locked = _locked_folder_ids(folders)
+    return {folder.id: folder for folder in folders if folder.id not in locked}
+
+
 def allowed_folders(db: Session, token: AgentToken) -> dict[uuid.UUID, Folder]:
-    """이 연결이 쓸 수 있는 폴더 — 지정한 폴더와 그 하위 폴더 전부."""
+    """이 연결이 쓸 수 있는 폴더 — 지정한 폴더와 그 하위 폴더 전부 (잠긴 폴더는 뺀다)."""
     folders = list(db.scalars(select(Folder).where(Folder.user_id == token.user_id, Folder.deleted_at.is_(None))))
     children: dict[Optional[uuid.UUID], list[Folder]] = {}
     for folder in folders:
         children.setdefault(folder.parent_id, []).append(folder)
-    by_id = {folder.id: folder for folder in folders}
+    locked = _locked_folder_ids(folders)
+    by_id = {folder.id: folder for folder in folders if folder.id not in locked}
     out: dict[uuid.UUID, Folder] = {}
     stack: list[uuid.UUID] = []
     for raw in token.allowed_folder_ids or []:
@@ -180,15 +210,19 @@ def _all_folders(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, Folder]:
 def find_notes(
     db: Session, token: AgentToken, *, query: str = "", folder_id: Optional[uuid.UUID] = None, limit: int = 20
 ) -> list[dict]:
-    """허용된 폴더 안에서 제목이나 본문으로 찾는다. 목록에는 끝부분만 싣는다 (전체는 read_note)."""
+    """읽을 수 있는 폴더 안에서 제목이나 본문으로 찾는다. 목록에는 끝부분만 싣는다 (전체는 read_note)."""
     scope = allowed_folders(db, token)
+    readable = readable_folders(db, token)
     if folder_id is not None:
-        if folder_id not in scope:
+        if folder_id not in readable:
             raise HTTPException(status_code=403, detail="이 연결에 허용되지 않은 폴더입니다.")
-        scope_ids = [folder_id]
+        where_folder = Note.folder_id == folder_id
+    elif token.read_all:
+        # 폴더에 들지 않은(최상위) 노트도 읽는다.
+        where_folder = or_(Note.folder_id.is_(None), Note.folder_id.in_(list(readable)))
+    elif readable:
+        where_folder = Note.folder_id.in_(list(readable))
     else:
-        scope_ids = list(scope)
-    if not scope_ids:
         return []
     stmt = (
         select(Note)
@@ -196,7 +230,7 @@ def find_notes(
         .where(
             Note.user_id == token.user_id,
             Note.deleted_at.is_(None),
-            Note.folder_id.in_(scope_ids),
+            where_folder,
         )
     )
     text = query.strip()
@@ -214,6 +248,7 @@ def find_notes(
                 "title": note.title,
                 "folder_id": str(note.folder_id) if note.folder_id else None,
                 "folder": folder_path(folder, scope, everything) if folder else "/",
+                "writable": note.folder_id in scope,
                 "revision": note.revision,
                 "updated_at": note.updated_at.isoformat() if note.updated_at else None,
                 "tags": _tag_names(note),
@@ -224,9 +259,13 @@ def find_notes(
 
 
 def list_allowed_folders(db: Session, token: AgentToken) -> list[dict]:
+    """읽을 수 있는 폴더 목록. writable 이 거짓인 폴더는 읽기만 된다."""
     scope = allowed_folders(db, token)
     everything = _all_folders(db, token.user_id)
-    rows = [{"id": str(f.id), "path": folder_path(f, scope, everything)} for f in scope.values()]
+    rows = [
+        {"id": str(f.id), "path": folder_path(f, scope, everything), "writable": f.id in scope}
+        for f in readable_folders(db, token).values()
+    ]
     return sorted(rows, key=lambda row: row["path"])
 
 
@@ -364,12 +403,7 @@ def append_to_note(db: Session, token: AgentToken, *, key: str, note_id: uuid.UU
     replay = _replay(db, token, key, payload_hash)
     if replay is not None:
         return replay
-    note = db.execute(
-        select(Note).where(Note.id == note_id, Note.user_id == token.user_id, Note.deleted_at.is_(None))
-    ).scalar_one_or_none()
-    # 허용되지 않은 폴더의 노트는 있는지 없는지도 알려 주지 않는다.
-    if note is None or note.folder_id is None or note.folder_id not in allowed_folders(db, token):
-        raise HTTPException(status_code=404, detail="노트를 찾을 수 없거나 이 연결에 허용되지 않은 폴더에 있습니다.")
+    note = _note_in_scope(db, token, note_id, allowed_folders(db, token))
 
     inserted = append_text(db, note, content)
     write = AgentWrite(
@@ -404,13 +438,32 @@ def _root_ids(token: AgentToken) -> set[uuid.UUID]:
     return {uuid.UUID(str(raw)) for raw in (token.allowed_folder_ids or []) if _is_uuid(raw)}
 
 
-def _note_in_scope(db: Session, token: AgentToken, note_id: uuid.UUID, scope: dict[uuid.UUID, Folder]) -> Note:
+NOT_FOUND = "노트를 찾을 수 없거나 이 연결에 허용되지 않은 폴더에 있습니다."
+
+
+def _note_readable(db: Session, token: AgentToken, note_id: uuid.UUID) -> Note:
+    """읽을 수 있는 노트. 볼 수 없는 노트는 있는지 없는지도 알려 주지 않는다."""
     note = db.execute(
         select(Note).where(Note.id == note_id, Note.user_id == token.user_id, Note.deleted_at.is_(None))
     ).scalar_one_or_none()
-    # 허용되지 않은 폴더의 노트는 있는지 없는지도 알려 주지 않는다.
-    if note is None or note.folder_id is None or note.folder_id not in scope:
-        raise HTTPException(status_code=404, detail="노트를 찾을 수 없거나 이 연결에 허용되지 않은 폴더에 있습니다.")
+    if note is None:
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    if note.folder_id is None:
+        visible = bool(token.read_all)
+    else:
+        visible = note.folder_id in readable_folders(db, token)
+    if not visible:
+        raise HTTPException(status_code=404, detail=NOT_FOUND)
+    return note
+
+
+def _note_in_scope(db: Session, token: AgentToken, note_id: uuid.UUID, scope: dict[uuid.UUID, Folder]) -> Note:
+    """바꿀 수 있는 노트. 읽기만 되는 노트면 그렇다고 알려 준다 (이미 읽을 수 있으니 숨길 것이 없다)."""
+    note = _note_readable(db, token, note_id)
+    if note.folder_id is None or note.folder_id not in scope:
+        raise HTTPException(
+            status_code=403, detail="이 노트는 읽기만 할 수 있습니다. 이 연결이 쓸 수 있는 폴더 밖에 있습니다."
+        )
     return note
 
 
@@ -423,14 +476,15 @@ def _folder_in_scope(folder_id: uuid.UUID, scope: dict[uuid.UUID, Folder]) -> Fo
 
 def read_note(db: Session, token: AgentToken, note_id: uuid.UUID) -> dict:
     scope = allowed_folders(db, token)
-    note = _note_in_scope(db, token, note_id, scope)
+    note = _note_readable(db, token, note_id)
     everything = _all_folders(db, token.user_id)
     return {
         "id": str(note.id),
         "title": note.title,
         "content": note.content or "",
-        "folder_id": str(note.folder_id),
-        "folder": folder_path(everything[note.folder_id], scope, everything),
+        "folder_id": str(note.folder_id) if note.folder_id else None,
+        "folder": folder_path(everything[note.folder_id], scope, everything) if note.folder_id else "/",
+        "writable": note.folder_id in scope,
         "revision": note.revision,
         "tags": _tag_names(note),
         "created_at": note.created_at.isoformat() if note.created_at else None,

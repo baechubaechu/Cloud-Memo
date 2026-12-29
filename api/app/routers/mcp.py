@@ -35,8 +35,10 @@ SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 INSTRUCTIONS = (
     "Cloud Memo: the user's personal notes. Inside the folders this connection was given (and their "
     "subfolders) you can find and read notes, create notes, append to them, edit them, rename them, move them "
-    "between those folders, send them to the trash, and create, rename, move and delete folders. Nothing "
-    "outside those folders is visible. Every change needs a request_id that is unique per intended change; "
+    "between those folders, send them to the trash, and create, rename, move and delete folders. Some "
+    "connections may also read notes outside those folders: find_notes and read_note mark each note and folder "
+    "with writable true or false, and a note with writable false can be read but not changed. Anything not "
+    "listed is not visible. Every change needs a request_id that is unique per intended change; "
     "if you retry the same change, reuse the same request_id so it is not applied twice. To add to an existing "
     "note, call find_notes first and prefer append_to_note; do not create a second note with the same title. "
     "To edit, call read_note and pass its revision as expected_revision; if the note changed in between you "
