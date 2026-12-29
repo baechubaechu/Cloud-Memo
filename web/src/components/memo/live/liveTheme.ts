@@ -130,7 +130,7 @@ export const liveTheme = EditorView.theme({
   ".memo-live-table": { userSelect: "auto" },
   ".memo-live-table th, .memo-live-table td": { minWidth: "3em", height: "34px" },
   ".memo-live-table .is-editing": { boxShadow: "inset 0 0 0 2px var(--memo-focus, #6366f1)" },
-  ".memo-live-table .cm-editor": { fontWeight: "inherit" },
+  ".memo-live-table .cm-editor": { fontWeight: "inherit", outline: "none !important" },
   ".memo-live-table .cm-editor .cm-scroller": {
     fontSize: "inherit !important",
     lineHeight: "inherit !important",
