@@ -1012,6 +1012,18 @@ export function MemoWorkbench({
     },
     openToday: () => void handleOpenTodayNote(),
     saveNow: () => flushAutosaveRef.current(),
+    closeTop: () => {
+      if (modalOpen || palette.open) {
+        // 창과 명령 찾기는 저마다 Esc 로 닫히게 되어 있다.
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+        return true;
+      }
+      if (noteMenuOpen) setNoteMenuOpen(false);
+      else if (drawerOpen) setDrawerOpen(false);
+      else if (panelOverlay && rightPanel) setRightPanel(null);
+      else return false;
+      return true;
+    },
   });
 
   const baseCommands = buildAppCommands({

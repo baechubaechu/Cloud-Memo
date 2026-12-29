@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePicker;
     private PermissionRequest microphoneRequest;
     private Downloads downloads;
+    private boolean backAsked;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -240,6 +241,24 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (web == null || problem != null || backAsked) {
+            leave();
+            return;
+        }
+        // 화면에 열린 창이나 서랍이 있으면 그것부터 닫는다. 화면이 답하지 않으면 그냥 나간다.
+        backAsked = true;
+        Runnable giveUp = this::leave;
+        root.postDelayed(giveUp, 700);
+        web.evaluateJavascript("!!(window.cloudMemoHost && window.cloudMemoHost.back && window.cloudMemoHost.back())", closed -> {
+            if (!backAsked) return;
+            root.removeCallbacks(giveUp);
+            if ("true".equals(closed)) backAsked = false;
+            else leave();
+        });
+    }
+
+    private void leave() {
+        backAsked = false;
         if (web != null && problem == null && web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }

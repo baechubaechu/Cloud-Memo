@@ -1,7 +1,8 @@
 // 앱 바깥에서 온 부탁을 받는다.
 // - 주소(/memo?note=, ?today=1): 처음 열 때 한 번. 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
 //   노트는 폴더와 템플릿 설정을 읽은 뒤에 연다. 새로고침할 때 또 열지 않게 주소는 지운다.
-// - window.cloudMemoHost: Windows 앱(desktop/)이 떠 있는 화면을 새로 열지 않고 노트를 옮기거나 저장시킨다.
+// - window.cloudMemoHost: Windows 앱(desktop/)과 안드로이드 앱(android/)이 떠 있는 화면을 새로 열지 않고 노트를 옮기거나
+//   저장시킨다. 안드로이드 앱은 뒤로 가기 단추를 눌렀을 때 back() 으로 열린 창부터 닫게 한다.
 
 import { useEffect, useRef } from "react";
 import { parseMemoLink } from "@/lib/appLinks";
@@ -13,9 +14,11 @@ type Options = {
   openNote: (id: string) => void;
   openToday: () => void;
   saveNow: () => void;
+  /** 맨 위에 열린 것(창, 메뉴, 서랍)을 하나 닫는다. 닫을 것이 없었으면 false. */
+  closeTop: () => boolean;
 };
 
-type AppHost = { open: (search: string) => boolean; save: () => boolean };
+type AppHost = { open: (search: string) => boolean; save: () => boolean; back: () => boolean };
 
 declare global {
   interface Window {
@@ -54,6 +57,7 @@ export function useAppLinks({ ready, ...options }: Options) {
         handlers.saveNow();
         return true;
       },
+      back: () => handlers.closeTop(),
     };
     return () => {
       delete window.cloudMemoHost;

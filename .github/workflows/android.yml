@@ -5,6 +5,7 @@ on:
     paths:
       - "android/**"
       - "web/src/lib/saveFile.ts"
+      - "web/src/components/memo/useAppLinks.ts"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 

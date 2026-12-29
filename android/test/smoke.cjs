@@ -53,11 +53,18 @@ function serverDown() {
 let socket = null;
 let waiting = new Map();
 let nextId = 0;
-function send(method, params = {}) {
+async function send(method, params = {}) {
+  // 앱을 껐다 켜면 통로가 끊긴다. 그때는 새 화면에 다시 붙는다.
+  if (!socket || socket.readyState !== WebSocket.OPEN) await attach();
+  const mine = socket;
   return new Promise((resolve, reject) => {
     const id = ++nextId;
-    waiting.set(id, [resolve, reject]);
-    socket.send(JSON.stringify({ id, method, params }));
+    const timer = setTimeout(() => {
+      waiting.delete(id);
+      reject(new Error(`화면이 답하지 않음: ${method}`));
+    }, 30000);
+    waiting.set(id, [(value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); }]);
+    mine.send(JSON.stringify({ id, method, params }));
   });
 }
 /** 화면에서 코드를 돌린다. `body` 는 async 함수의 본문. */
@@ -89,8 +96,14 @@ async function attach() {
     const list = await (await fetch("http://127.0.0.1:9222/json")).json();
     return list.find((entry) => entry.type === "page" && entry.url.startsWith("http://localhost:3000"));
   });
-  socket = new WebSocket(target.webSocketDebuggerUrl);
-  waiting = new Map();
+  const fresh = new WebSocket(target.webSocketDebuggerUrl);
+  const pending = new Map();
+  fresh.onclose = () => {
+    for (const entry of pending.values()) entry[1](new Error("화면과 연결이 끊김"));
+    pending.clear();
+  };
+  socket = fresh;
+  waiting = pending;
   socket.onmessage = (event) => {
     const message = JSON.parse(event.data);
     const entry = waiting.get(message.id);
@@ -114,6 +127,7 @@ async function restart() {
   launch();
   await attach();
 }
+const focused = () => adb("shell", "dumpsys", "window").split("\n").filter((line) => /mCurrentFocus|mFocusedApp/.test(line)).join(" ").trim();
 let shots = 0;
 function shot(name) {
   shots += 1;
@@ -187,6 +201,15 @@ async function main() {
   await sleep(12000); // 노트 사본과 첨부를 미리 받는 시간
   shot("memo");
 
+  // 뒤로 가기 단추는 열린 서랍부터 닫는다.
+  const drawer = `[...document.querySelectorAll("div[aria-hidden=true]")].some((el) => el.className.includes("bg-black/30"))`;
+  await page(`named("노트 목록 열기").click()`);
+  await sleep(700);
+  const opened = await page(`return ${drawer}`);
+  adb("shell", "input", "keyevent", "4");
+  await sleep(1500);
+  check("뒤로 가기 단추가 열린 서랍만 닫음", opened && focused().includes(PACKAGE) && (await page(`return ${drawer}`)) === false, `${opened} ${focused()}`);
+
   // 2. 파일 내려받기: 앱이 「내려받기」 폴더에 적는다.
   await page(`withText("${tag}사진").click()`);
   await until("첨부 링크", () => page(`return !!document.querySelector(".memo-attachment-file-link")`));
@@ -201,7 +224,7 @@ async function main() {
   // 3. 바깥 링크는 이 창이 아니라 브라우저로 간다.
   await page(`setTimeout(() => location.assign("https://example.org/"), 0)`);
   await sleep(4000);
-  const focus = adb("shell", "dumpsys", "window").split("\n").filter((line) => /mCurrentFocus|mFocusedApp/.test(line)).join(" ").trim();
+  const focus = focused();
   launch();
   await sleep(1500);
   const still = await page(`return location.href`).catch((error) => String(error));
@@ -253,10 +276,20 @@ async function main() {
   console.log("오늘 노트 바로 가기 뒤:", JSON.stringify(await page(`return [location.href, document.querySelector("main input")?.value]`).catch(String)));
   shot("today");
 
+  const crashes = adb("logcat", "-d", "-b", "crash").split("\n").filter((line) => line.includes(PACKAGE) || /FATAL EXCEPTION/.test(line));
+  check("앱이 죽은 적 없음", crashes.length === 0, crashes.slice(0, 5).join(" / "));
+
   for (const entry of await get("/api/notes")) {
     if (entry.title.startsWith(tag)) await fetch(`${API}/api/notes/${entry.id}`, { method: "DELETE", headers: auth });
   }
 }
+
+// 기다리던 답이 영영 오지 않아도 조용히 "성공"으로 끝나지 않게 한다.
+let finished = false;
+const alive = setInterval(() => { }, 1000);
+process.on("exit", (code) => {
+  if (!finished && code === 0) process.exitCode = 1;
+});
 
 main()
   .catch(async (error) => {
@@ -266,11 +299,14 @@ main()
       shot("failed");
       console.log("화면:", JSON.stringify(await page(`return [location.href, document.body.innerText.slice(0, 400)]`).catch(String)));
       console.log(adb("logcat", "-d", "-t", "200", "chromium:V", "AndroidRuntime:E", "*:S"));
+      console.log(adb("logcat", "-d", "-b", "crash", "-t", "80"));
     } catch { /* 폰이 없으면 그림도 없다 */ }
   })
   .finally(() => {
     if (socket) socket.close();
     if (server) server.kill();
+    clearInterval(alive);
+    finished = true;
     console.log(failures ? `${failures} FAILED` : "ALL PASSED");
     process.exit(failures ? 1 : 0);
   });
