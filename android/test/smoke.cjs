@@ -119,7 +119,14 @@ async function attach() {
 }
 
 function launch(...extra) {
-  adb("shell", "am", "start", "-W", "-n", ACTIVITY, ...extra);
+  const said = adb("shell", "am", "start", "-W", "-n", ACTIVITY, ...extra);
+  if (!/Status: ok/.test(said)) console.log("am start:", said.trim());
+}
+/** 앱과 시스템이 남긴 기록 중 앱이 왜 꺼졌는지 알려 줄 줄만. */
+function systemLog() {
+  const lines = adb("logcat", "-d", "-t", "3000").split("\n");
+  return lines.filter((line) => /cloudmemo|FATAL|lowmemorykiller|lmkd|Killing|has died|Force stopping|chromium|AndroidRuntime| F DEBUG/.test(line))
+    .slice(-120).map((line) => line.slice(0, 260)).join("\n");
 }
 async function restart() {
   adb("shell", "am", "force-stop", PACKAGE);
@@ -221,21 +228,14 @@ async function main() {
   }, 40).catch((error) => String(error));
   check("내려받은 파일이 원본과 같음", saved === crypto.createHash("sha256").update(BIG).digest("hex"), saved.slice(0, 80));
 
-  // 3. 바깥 링크는 이 창이 아니라 브라우저로 간다.
-  await page(`setTimeout(() => location.assign("https://example.org/"), 0)`);
-  await sleep(4000);
-  const focus = focused();
-  launch();
-  await sleep(1500);
-  const still = await page(`return location.href`).catch((error) => String(error));
-  check("바깥 링크를 눌러도 앱에는 메모 화면이 남음", still.startsWith("http://localhost:3000/memo"), `${still} | ${focus}`);
-  check("바깥 링크가 다른 앱에서 열림", !focus.includes(PACKAGE), focus);
-
-  // 4. 서버를 끄고 앱을 껐다 켠다.
+  // 3. 서버를 끄고 앱을 껐다 켠다.
   serverDown();
   await restart();
   await until("연결 없이 연 노트 목록", () => page(`return document.body.textContent.includes("${tag}사진")`), 40)
-    .then(() => check("연결 없이 앱이 열리고 노트 목록이 보임", true), (error) => check("연결 없이 앱이 열리고 노트 목록이 보임", false, String(error)));
+    .then(() => check("연결 없이 앱이 열리고 노트 목록이 보임", true), (error) => {
+      check("연결 없이 앱이 열리고 노트 목록이 보임", false, String(error));
+      console.log(systemLog());
+    });
   shot("offline-list");
   await page(`withText("${tag}사진").click()`);
   const widths = await until("사진", () => page(`
@@ -244,7 +244,7 @@ async function main() {
   check("한 번도 안 연 노트의 사진이 연결 없이 보임", Array.isArray(widths) && widths[0] === 5, JSON.stringify(widths));
   shot("offline-note");
 
-  // 5. 연결 없이 새 노트를 쓴다.
+  // 4. 연결 없이 새 노트를 쓴다.
   await page(`named("새 노트").click()`);
   await sleep(1500);
   await page(`document.querySelector("main input").focus()`);
@@ -256,12 +256,12 @@ async function main() {
   check("연결 없이 새 노트를 씀", typed[0] === `${tag}폰` && typed[1].includes("앱에서 연결 없이 쓴 글"), JSON.stringify(typed));
   shot("offline-new");
 
-  // 6. 그대로 껐다 켜도 남아 있다.
+  // 5. 그대로 껐다 켜도 남아 있다.
   await restart();
   await until("다시 연 노트 목록", () => page(`return document.body.textContent.includes("${tag}폰")`), 40)
     .then(() => check("껐다 켜도 쓴 노트가 남음", true), (error) => check("껐다 켜도 쓴 노트가 남음", false, String(error)));
 
-  // 7. 다시 연결되면 서버로 간다.
+  // 6. 다시 연결되면 서버로 간다.
   await serverUp();
   const arrived = await until("서버에 온 노트", async () => {
     const found = (await get("/api/notes")).find((entry) => entry.title === `${tag}폰`);
@@ -269,6 +269,16 @@ async function main() {
   }, 90).catch((error) => String(error));
   check("다시 연결되면 서버에 올라감", arrived?.content?.includes("앱에서 연결 없이 쓴 글"), JSON.stringify(arrived).slice(0, 200));
   shot("online-again");
+
+  // 7. 바깥 링크는 이 창이 아니라 브라우저로 간다.
+  await page(`setTimeout(() => location.assign("https://example.org/"), 0)`);
+  await sleep(4000);
+  const focus = focused();
+  launch();
+  await sleep(1500);
+  const still = await page(`return location.href`).catch((error) => String(error));
+  check("바깥 링크를 눌러도 앱에는 메모 화면이 남음", still.startsWith("http://localhost:3000/memo"), `${still} | ${focus}`);
+  check("바깥 링크가 다른 앱에서 열림", !focus.includes(PACKAGE), focus);
 
   // 8. 아이콘의 「오늘 노트」 바로 가기. 무엇이 열리는지는 템플릿 설정에 달려 있어 화면만 남긴다.
   launch("-a", "android.intent.action.VIEW", "-d", "cloudmemo:today");
@@ -298,8 +308,7 @@ main()
     try {
       shot("failed");
       console.log("화면:", JSON.stringify(await page(`return [location.href, document.body.innerText.slice(0, 400)]`).catch(String)));
-      console.log(adb("logcat", "-d", "-t", "200", "chromium:V", "AndroidRuntime:E", "*:S"));
-      console.log(adb("logcat", "-d", "-b", "crash", "-t", "80"));
+      console.log(systemLog());
     } catch { /* 폰이 없으면 그림도 없다 */ }
   })
   .finally(() => {
