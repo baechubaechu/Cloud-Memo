@@ -16,7 +16,11 @@ import android.widget.TextView;
  * 먼저 `adb shell appwidget grantbind --package app.cloudmemo.android --user 0` 로 허락해 둔다.
  */
 public class WidgetHostActivity extends Activity {
-    private AppWidgetHost host;
+    /**
+     * 화면을 다시 띄워도 하나만 쓰고 듣기를 멈추지 않는다. 화면마다 따로 두면, 늦게 닫히는 앞 화면이
+     * 듣기를 멈추면서 새 화면까지 위젯이 바뀐 것을 못 받는다.
+     */
+    private static AppWidgetHost host;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -25,7 +29,10 @@ public class WidgetHostActivity extends Activity {
         root.setBackgroundColor(Color.rgb(70, 90, 120));
         setContentView(root);
 
-        host = new AppWidgetHost(this, 7);
+        if (host == null) {
+            host = new AppWidgetHost(getApplicationContext(), 7);
+            host.startListening();
+        }
         AppWidgetManager manager = AppWidgetManager.getInstance(this);
         int id = getPreferences(MODE_PRIVATE).getInt("widget", -1);
         if (id < 0 || manager.getAppWidgetInfo(id) == null) {
@@ -49,17 +56,5 @@ public class WidgetHostActivity extends Activity {
         options.putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height);
         manager.updateAppWidgetOptions(id, options);
         root.addView(view, new FrameLayout.LayoutParams(Math.round(width * density), Math.round(height * density), Gravity.CENTER));
-    }
-
-    @Override
-    protected void onStart() {
-        super.onStart();
-        host.startListening();
-    }
-
-    @Override
-    protected void onStop() {
-        host.stopListening();
-        super.onStop();
     }
 }
