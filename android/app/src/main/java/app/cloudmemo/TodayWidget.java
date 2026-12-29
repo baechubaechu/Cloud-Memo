@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.graphics.Paint;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.RemoteViews;
 
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 홈 화면 위젯 「오늘」: 오늘의 일정과 오늘 노트의 할 일. 할 일은 여기서 바로 체크하고, 날짜를 누르면 오늘 노트가,
@@ -52,6 +55,7 @@ public class TodayWidget extends AppWidgetProvider {
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
+        if (BuildConfig.DEBUG) android.util.Log.i("CloudMemo", "widget got " + action);
         if (REFRESH.equals(action)) {
             inBackground(() -> draw(context));
         } else if (TOGGLE.equals(action)) {
@@ -71,14 +75,22 @@ public class TodayWidget extends AppWidgetProvider {
         }
     }
 
-    /** 방송을 받은 동안에는 오래 걸리는 일을 할 수 없어, 끝날 때까지 살려 두라고 하고 다른 스레드에서 한다. */
+    /**
+     * 방송을 받은 동안에는 오래 걸리는 일을 할 수 없어, 끝날 때까지 살려 두라고 하고 다른 스레드에서 한다.
+     * 그래도 10초 안에 끝났다고 알려야 안드로이드가 앱을 멈춘 것으로 보지 않는다. 서버가 느리면 8초에 먼저 알리고 일은 마저 한다.
+     */
     private void inBackground(Runnable work) {
         PendingResult result = goAsync();
+        AtomicBoolean told = new AtomicBoolean();
+        Runnable tell = () -> {
+            if (told.compareAndSet(false, true)) result.finish();
+        };
+        new Handler(Looper.getMainLooper()).postDelayed(tell, 8000);
         WORK.execute(() -> {
             try {
                 work.run();
             } finally {
-                result.finish();
+                tell.run();
             }
         });
     }
@@ -98,6 +110,7 @@ public class TodayWidget extends AppWidgetProvider {
         int[] ids = ids(context);
         if (ids.length == 0) return;
         WidgetData data = WidgetData.load(context);
+        if (BuildConfig.DEBUG) android.util.Log.i("CloudMemo", "widget draw: " + data.state + " x" + ids.length);
         if (data.state == WidgetData.State.EXPIRED) Session.setToken(context, null);
         for (int id : ids) {
             if (data.state == WidgetData.State.OFFLINE) {

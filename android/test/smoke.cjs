@@ -388,6 +388,8 @@ async function main() {
 
   showWidget();
   serverDown();
+  await until("꺼진 시험 서버", () => fetch("http://127.0.0.1:3000/api/health").then(() => false, () => true), 15);
+  await sleep(3000); // 앱에서 나오며 시작한 새로 읽기가 끝날 틈
   await tap("content-desc", "새로 고침");
   const offline = await until("연결 안 됨 표시", () => {
     const xml = ui();
@@ -407,6 +409,7 @@ async function main() {
   // 10. 한 번도 연 적 없는 기기가 연결 없이 켜지면 안내 화면이 나오고, 연결된 뒤 「다시 열기」로 열린다.
   serverDown();
   adb("shell", "pm", "clear", PACKAGE);
+  await sleep(3000); // 지우는 일이 끝나기 전에 켜면 안드로이드가 방금 켠 앱까지 끈다
   launch();
   const panel = await until("열지 못했다는 안내", () => {
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");

@@ -139,8 +139,9 @@ final class WidgetData {
         call(address, token, "PATCH", "/api/notes/" + noteId, body.toString());
     }
 
-    private static final Pattern BOX = Pattern.compile("^(\\s*[-*]\\s+\\[)([ xX])(\\](?:\\s+(.*))?)$");
-    private static final Pattern BULLET = Pattern.compile("^([-*]\\s+)(.*)$");
+    // DOTALL: 윈도우에서 온 노트는 줄 끝에 \r 이 남아 있다. 그것까지 그대로 둔다.
+    private static final Pattern BOX = Pattern.compile("^(\\s*[-*]\\s+\\[)([ xX])(\\](?:\\s+(.*))?)$", Pattern.DOTALL);
+    private static final Pattern BULLET = Pattern.compile("^([-*]\\s+)(.*)$", Pattern.DOTALL);
 
     /** 체크를 뒤집은 본문. 그 줄이 그 할 일이 아니면 null. 규칙은 web/src/components/memo/todoLines.ts 와 같다. */
     static String toggled(String content, int line, String text) {
@@ -162,8 +163,8 @@ final class WidgetData {
     private static String call(String address, String token, String method, String path, String json) throws IOException {
         HttpURLConnection call = (HttpURLConnection) new URL(address + path).openConnection();
         try {
-            call.setConnectTimeout(8000);
-            call.setReadTimeout(12000);
+            call.setConnectTimeout(6000);
+            call.setReadTimeout(10000);
             call.setInstanceFollowRedirects(false);
             call.setRequestMethod(method);
             call.setRequestProperty("Authorization", "Bearer " + token);
