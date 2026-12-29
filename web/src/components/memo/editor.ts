@@ -32,6 +32,7 @@ export { editorMediaInputHandlers } from "./editorMediaInput";
 export { editorMouseHandlers } from "./editorMouseHandlers";
 
 export {
+  editorEditKeymap,
   editorNavAndDeleteKeymap,
   editorListKeymap,
   editorQuoteEnterKeymap,

@@ -61,6 +61,7 @@ import { TemplatePrompt, type TemplatePromptState } from "./TemplatePrompt";
 import { AgentManager } from "./AgentManager";
 import { useAttachments } from "./useAttachments";
 import { insertTextAtCursor, templateInsertRange } from "./editorInsert";
+import { useLiveEditor } from "./useLiveEditor";
 import { useSlashMenu } from "./useSlashMenu";
 import { useBacklinks } from "./useBacklinks";
 import { FolderLockDialog, type FolderLockDialogState } from "./FolderLockDialog";
@@ -1074,6 +1075,7 @@ export function MemoWorkbench({
     },
   });
 
+  const { liveEditor, toggleLiveEditor } = useLiveEditor();
   const baseCommands = buildAppCommands({
     activeNoteId,
     drawingMode,
@@ -1105,6 +1107,8 @@ export function MemoWorkbench({
     openNewTab: tabActions.open,
     closeCurrentTab: tabActions.closeCurrent,
     handleExport,
+    liveEditor,
+    toggleLiveEditor,
   });
 
   // ---------- 단축키 ----------
@@ -1158,6 +1162,7 @@ export function MemoWorkbench({
     createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
+    live: liveEditor,
     setError,
     handleApiError,
   });
@@ -1393,6 +1398,8 @@ export function MemoWorkbench({
         if (view) updateSlashMenuFromView(view);
       }}
       codeMirrorExtensions={codeMirrorExtensions}
+      liveEditor={liveEditor}
+      onToggleLiveEditor={toggleLiveEditor}
       onEditorMount={(view) => {
         editorViewRef.current = view;
       }}

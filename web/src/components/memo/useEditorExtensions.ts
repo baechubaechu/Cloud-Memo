@@ -19,6 +19,7 @@ import {
   editorListKeymap,
   editorMediaInputHandlers,
   editorMouseHandlers,
+  editorEditKeymap,
   editorNavAndDeleteKeymap,
   editorQuoteEnterKeymap,
   editorRevealExtension,
@@ -26,6 +27,7 @@ import {
   hybridMarkdownField,
   memoEditorContextExtension,
 } from "./editor";
+import { liveEditor } from "./live";
 import { openTab, type TabsUpdate } from "./noteTabs";
 import type { EditorSession } from "./useEditorSession";
 import { wikilinkAutocompleteExtension } from "./wikilinkExtension";
@@ -46,6 +48,8 @@ type Options = {
   /** 붙여넣거나 끌어 놓은 파일을 올리고 캐럿 위치에 넣는다. */
   uploadAndInsert: (file: File) => Promise<void>;
   slashMenuExtension: Extension;
+  /** 새 에디터를 켰는지 (useLiveEditor.ts). */
+  live: boolean;
   setError: Dispatch<SetStateAction<string | null>>;
   handleApiError: (e: unknown) => void;
 };
@@ -63,6 +67,7 @@ export function useEditorExtensions(options: Options) {
     createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
+    live,
     setError,
     handleApiError,
   } = options;
@@ -171,12 +176,11 @@ export function useEditorExtensions(options: Options) {
       memoEditorContextExt,
       editorListKeymap,
       markdown({ addKeymap: false, base: markdownLanguage, codeLanguages: languages }),
-      hybridMarkdownField,
+      live ? liveEditor([memoEditorContextExt, wikilinkExt, editorFormatExtension]) : hybridMarkdownField,
       EditorView.lineWrapping,
       cmEditorVisualTheme,
       editorBlockTheme,
-      editorHighlight,
-      editorMouseHandlers,
+      live ? [] : [editorHighlight, editorMouseHandlers],
       editorMediaInputHandlers,
       editorCursorTracker,
       editorCursorBackupSync,
@@ -184,11 +188,11 @@ export function useEditorExtensions(options: Options) {
       editorRevealExtension,
       editorUndoRedoKeymap,
       editorQuoteEnterKeymap,
-      editorNavAndDeleteKeymap,
+      live ? editorEditKeymap : editorNavAndDeleteKeymap,
       slashMenuExtension,
       wikilinkExt,
     ],
-    [memoEditorContextExt, slashMenuExtension, wikilinkExt],
+    [live, memoEditorContextExt, slashMenuExtension, wikilinkExt],
   );
 
   return { navigateToWikilink, codeMirrorExtensions };

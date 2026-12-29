@@ -25,7 +25,7 @@ const setEditing = StateEffect.define<boolean>();
  * 본문을 쓰는 중인지. 노트를 막 열면 커서가 맨 앞에 있어서, 이것이 없으면 첫머리의 속성이나 표가
  * 늘 원문으로 보인다. 다른 창에 다녀오거나 본문 안의 접는 블록을 누를 때는 그대로 둔다.
  */
-const editingField = StateField.define<boolean>({
+export const editingField = StateField.define<boolean>({
   create: () => false,
   update(value, tr) {
     for (const effect of tr.effects) if (effect.is(setEditing)) return effect.value;
@@ -33,14 +33,14 @@ const editingField = StateField.define<boolean>({
   },
 });
 
-const editingFocus = EditorView.focusChangeEffect.of((_state, focusing) =>
+export const editingFocus = EditorView.focusChangeEffect.of((_state, focusing) =>
   !focusing && document.activeElement?.closest(".cm-content") ? null : setEditing.of(focusing),
 );
 
 /** 커서만 움직일 때는 본문이 같으므로 다시 찾지 않는다. */
 const blockCache = new WeakMap<Text, MarkdownBlock[]>();
 
-function blocksOf(doc: Text): MarkdownBlock[] {
+export function blocksOf(doc: Text): MarkdownBlock[] {
   let blocks = blockCache.get(doc);
   if (!blocks) {
     blocks = findMarkdownBlocks(doc.toString().split("\n"));

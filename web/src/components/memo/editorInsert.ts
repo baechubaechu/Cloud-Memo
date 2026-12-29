@@ -11,6 +11,7 @@
 //      "이미지 위치가 항상 최상단" 처럼 보였음.
 
 import type { EditorView } from "@codemirror/view";
+import { drawnBlockAt } from "./live/liveBlocks";
 import { getLastDocCursor, isLastDocCursorExplicit } from "./editorGlobals";
 
 function chooseInsertPos(view: EditorView, at?: number): number {
@@ -21,6 +22,11 @@ function chooseInsertPos(view: EditorView, at?: number): number {
   else if (isLastDocCursorExplicit()) chosen = getLastDocCursor();
   else chosen = doc.length;
   return Math.min(Math.max(0, chosen), doc.length);
+}
+
+/** 그려진 표나 접는 블록 한가운데면 그 블록 끝. 줄을 나누는 글을 안에 넣으면 블록이 깨진다. */
+function outsideBlock(view: EditorView, pos: number): number {
+  return drawnBlockAt(view.state, pos)?.to ?? pos;
 }
 
 function insertAt(view: EditorView, pos: number, insertText: string): void {
@@ -35,7 +41,7 @@ function insertAt(view: EditorView, pos: number, insertText: string): void {
 /** 캐럿 위치에 첨부 마커를 한 줄로 넣는다 (줄 중간이면 앞에서 줄을 바꾼다). */
 export function insertMarkerAtCursor(view: EditorView | null, marker: string, at?: number): boolean {
   if (!view) return false;
-  const pos = chooseInsertPos(view, at);
+  const pos = outsideBlock(view, chooseInsertPos(view, at));
   const atLineStart = pos === view.state.doc.lineAt(pos).from;
   insertAt(view, pos, `${atLineStart ? "" : "\n"}${marker}\n`);
   return true;
@@ -44,7 +50,9 @@ export function insertMarkerAtCursor(view: EditorView | null, marker: string, at
 /** 캐럿 위치에 텍스트를 그대로 넣는다. */
 export function insertTextAtCursor(view: EditorView | null, insertText: string): boolean {
   if (!view) return false;
-  insertAt(view, chooseInsertPos(view), insertText);
+  const pos = chooseInsertPos(view);
+  const end = insertText.includes("\n") ? outsideBlock(view, pos) : pos;
+  insertAt(view, end, end === pos ? insertText : `\n${insertText}`);
   return true;
 }
 
@@ -59,10 +67,12 @@ export function templateInsertRange(view: EditorView): { from: number; to: numbe
 /** from~to 를 템플릿 결과로 바꾸고, 템플릿이 정한 자리(없으면 끝)에 캐럿을 둔다. */
 export function insertTemplateText(view: EditorView, from: number, to: number, text: string, cursor: number | null): void {
   const length = view.state.doc.length;
-  const start = Math.min(from, length);
+  const asked = Math.min(from, length);
+  const start = text.includes("\n") && from === to ? outsideBlock(view, asked) : asked;
+  const lead = start === asked ? "" : "\n";
   view.dispatch({
-    changes: { from: start, to: Math.min(Math.max(to, start), length), insert: text },
-    selection: { anchor: start + (cursor ?? text.length) },
+    changes: { from: start, to: Math.min(Math.max(to, start), length), insert: lead + text },
+    selection: { anchor: start + lead.length + (cursor ?? text.length) },
     scrollIntoView: true,
   });
 }

@@ -1,7 +1,7 @@
 // 글자 서식과 체크박스: 굵게, 기울임, 체크박스 바꾸기, 날짜·시간 넣기. 본문의 글자만 고치므로 본문을
 // 어떻게 그리는지와 상관없이 쓸 수 있다. 단축키는 본문에 커서가 있을 때만 듣는다.
 
-import { EditorSelection, type ChangeSpec, type EditorState, type SelectionRange, type TransactionSpec } from "@codemirror/state";
+import { EditorSelection, Facet, type ChangeSpec, type EditorState, type SelectionRange, type TransactionSpec } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { parseAttachmentLine, parseChecklistLine, parseListLine, parseQuoteLine } from "./markdown";
 import { isComposingKey } from "./templateShortcuts";
@@ -128,8 +128,13 @@ export function formatTransaction(state: EditorState, command: FormatCommand, no
   return { ...state.replaceSelection(command === "date" ? dateText(now) : timeText(now)), scrollIntoView: true, userEvent: "input" };
 }
 
+/** 커서 자리에 체크박스를 넣을 수 없는지. 새 에디터의 표 칸과 그려진 표가 알려 준다 (줄 앞에 넣으면 표가 깨진다). */
+export const noChecklist = Facet.define<(state: EditorState) => boolean>();
+
 export function runFormat(view: EditorView, command: FormatCommand): void {
-  if (!view.state.readOnly) view.dispatch(view.state.update(formatTransaction(view.state, command)));
+  if (view.state.readOnly) return;
+  if (command === "checklist" && view.state.facet(noChecklist).some((blocked) => blocked(view.state))) return;
+  view.dispatch(view.state.update(formatTransaction(view.state, command)));
 }
 
 const KEYS: Record<string, FormatCommand> = { KeyB: "bold", KeyI: "italic", KeyL: "checklist", KeyD: "date", KeyT: "time" };
@@ -147,7 +152,8 @@ const formatKeys = ViewPlugin.define((view) => {
   const onKeyDown = (event: KeyboardEvent) => {
     const command = KEYS[event.code];
     if (!command || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-    if (!view.contentDOM.contains(event.target as Node)) return;
+    // 표 칸을 고치는 작은 에디터에서 누른 키는 그 에디터가 받는다.
+    if ((event.target as HTMLElement).closest(".cm-content") !== view.contentDOM) return;
     event.preventDefault();
     event.stopPropagation();
     if (event.repeat || armed) return;
