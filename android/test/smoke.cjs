@@ -121,8 +121,9 @@ function shot(name) {
   fs.writeFileSync(file, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 }));
   // 결과 파일을 못 받는 곳에서도 볼 수 있게 줄인 그림을 로그에 적는다.
   try {
-    const small = execFileSync("convert", [file, "-resize", "300x", "-quality", "55", "jpg:-"], { maxBuffer: 1 << 27 });
-    console.log(`SHOT ${name} ${small.toString("base64")}`);
+    const code = "import sys,io,base64;from PIL import Image;im=Image.open(sys.argv[1]).convert('RGB');"
+      + "im=im.resize((300,im.height*300//im.width));o=io.BytesIO();im.save(o,'JPEG',quality=55);print(base64.b64encode(o.getvalue()).decode())";
+    console.log(`SHOT ${name} ${execFileSync("python3", ["-c", code, file], { encoding: "utf8" }).trim()}`);
   } catch {
     console.log(`SHOT ${name} (줄이지 못함)`);
   }
@@ -176,7 +177,7 @@ async function main() {
     if (!keep.checked) keep.click();
     document.querySelector("form").requestSubmit();
   `);
-  await until("노트 목록", () => page(`return location.pathname.startsWith("/memo") && document.body.innerText.includes("${tag}사진")`), 60);
+  await until("노트 목록", () => page(`return location.pathname.startsWith("/memo") && document.body.textContent.includes("${tag}사진")`), 60);
   const screen = await page(`return { width: innerWidth, height: innerHeight, scroll: document.documentElement.scrollWidth,
     agent: navigator.userAgent, host: typeof window.cloudMemoAndroid, secure: isSecureContext }`);
   check("로그인하고 노트 목록이 보임", true, JSON.stringify(screen));
@@ -210,7 +211,7 @@ async function main() {
   // 4. 서버를 끄고 앱을 껐다 켠다.
   serverDown();
   await restart();
-  await until("연결 없이 연 노트 목록", () => page(`return document.body.innerText.includes("${tag}사진")`), 40)
+  await until("연결 없이 연 노트 목록", () => page(`return document.body.textContent.includes("${tag}사진")`), 40)
     .then(() => check("연결 없이 앱이 열리고 노트 목록이 보임", true), (error) => check("연결 없이 앱이 열리고 노트 목록이 보임", false, String(error)));
   shot("offline-list");
   await page(`withText("${tag}사진").click()`);
@@ -234,7 +235,7 @@ async function main() {
 
   // 6. 그대로 껐다 켜도 남아 있다.
   await restart();
-  await until("다시 연 노트 목록", () => page(`return document.body.innerText.includes("${tag}폰")`), 40)
+  await until("다시 연 노트 목록", () => page(`return document.body.textContent.includes("${tag}폰")`), 40)
     .then(() => check("껐다 켜도 쓴 노트가 남음", true), (error) => check("껐다 켜도 쓴 노트가 남음", false, String(error)));
 
   // 7. 다시 연결되면 서버로 간다.
@@ -258,11 +259,12 @@ async function main() {
 }
 
 main()
-  .catch((error) => {
+  .catch(async (error) => {
     failures += 1;
     console.error("FAIL", error);
     try {
       shot("failed");
+      console.log("화면:", JSON.stringify(await page(`return [location.href, document.body.innerText.slice(0, 400)]`).catch(String)));
       console.log(adb("logcat", "-d", "-t", "200", "chromium:V", "AndroidRuntime:E", "*:S"));
     } catch { /* 폰이 없으면 그림도 없다 */ }
   })
