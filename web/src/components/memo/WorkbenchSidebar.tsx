@@ -641,7 +641,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
   return (
     // aside 와 목록의 z-[1] 은 글자 선명도 때문이다. 목록에 스크롤바가 생기면 그보다 나중에 그려지는
     // 화면(본문 포함)이 투명한 층으로 밀려 Windows 에서 글자가 흐려진다. 목록을 맨 나중에 그리게 한다.
-    <aside className="relative z-[1] flex h-full min-w-0 flex-col border-r border-ink-900/10 bg-[#f7f7f6] text-ink-900/80">
+    <aside className="relative z-[1] flex h-full min-w-0 flex-col border-r border-ink-900/10 bg-sidebar text-ink-900/80">
       <div className="border-b border-ink-900/10 px-2 py-2">
         <div className="relative">
           <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ink-900/40">

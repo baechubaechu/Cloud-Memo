@@ -322,7 +322,7 @@ function DayCell({ day, row, events, inMonth, isToday, isSelected, onSelect, onO
     </span>
   );
   return (
-    <div className={`relative min-h-[84px] min-w-0 overflow-hidden border-b border-r border-ink-900/10 compact:min-h-0 ${isSelected ? "bg-emerald-50" : inMonth ? "" : "bg-[#fafaf9]"}`}>
+    <div className={`relative min-h-[84px] min-w-0 overflow-hidden border-b border-r border-ink-900/10 compact:min-h-0 ${isSelected ? "bg-emerald-50" : inMonth ? "" : "bg-panel"}`}>
       <button
         type="button"
         data-day={day}

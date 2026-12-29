@@ -39,7 +39,7 @@ export {
 
 export { editorFormatExtension } from "./editorFormat";
 export { editorRevealExtension } from "./editorReveal";
-export { cmEditorVisualTheme } from "./editorTheme";
+export { cmEditorVisualTheme, editorHighlight } from "./editorTheme";
 export { editorBlockTheme } from "./editorBlockTheme";
 
 export { isAttachmentLineText, removeWholeAttachmentLine } from "./editorAttachmentLine";

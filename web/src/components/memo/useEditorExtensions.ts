@@ -12,6 +12,7 @@ import { loadFile } from "@/lib/offlineApi";
 import {
   cmEditorVisualTheme,
   editorBlockTheme,
+  editorHighlight,
   editorCursorBackupSync,
   editorCursorTracker,
   editorFormatExtension,
@@ -172,6 +173,7 @@ export function useEditorExtensions(options: Options) {
       EditorView.lineWrapping,
       cmEditorVisualTheme,
       editorBlockTheme,
+      editorHighlight,
       editorMouseHandlers,
       editorMediaInputHandlers,
       editorCursorTracker,

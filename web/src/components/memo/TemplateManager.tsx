@@ -151,7 +151,7 @@ export function TemplateManager({ token, setup, settings, folders, notes, onSett
                 <label className="block text-xs font-medium">이름<input autoComplete="off" required maxLength={128} disabled={busy} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className={`${fieldClass} mt-1`} /></label>
                 <label className="block text-xs font-medium">기본 제목<input maxLength={512} disabled={busy} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="무제 노트" className={`${fieldClass} mt-1`} /></label>
               </div>
-              {draft.content_note_id ? <div className="rounded border border-ink-900/15 bg-[#f8f8f7] px-3 py-2.5 text-sm">
+              {draft.content_note_id ? <div className="rounded border border-ink-900/15 bg-inset px-3 py-2.5 text-sm">
                 <div className="text-xs font-medium">본문으로 쓰는 노트</div>
                 <div className="mt-1 break-words">{bodyNote ? bodyNote.title : "지워진 노트"}{bodyNote ? <span className="block text-xs text-ink-900/65">{bodyNote.path}</span> : null}</div>
                 <p className="mt-1 text-xs leading-5 text-ink-900/65">노트를 만들 때마다 이 노트의 그때 내용을 그대로 가져옵니다. 양식을 바꾸려면 이 노트를 고치세요.</p>
@@ -175,7 +175,7 @@ export function TemplateManager({ token, setup, settings, folders, notes, onSett
                 {!selected && !dirty ? <button type="button" disabled={busy} onClick={() => setDraft({ ...draft, ...dailyExample() })} className="rounded border border-ink-900/20 px-3 py-2 text-sm">데일리 예시로 채우기</button> : null}
               </div>
               <p className="text-xs leading-5 text-ink-900/65">옵시디언 Templater 문법(<code>{"<% tp.… %>"}</code>, <code>{"<%* 코드 %>"}</code>)과 <code>{"{{date:YYYY-MM-DD}}"}</code> 형식을 제목과 본문에 쓸 수 있습니다.</p>
-              {preview ? <section aria-label="미리보기 결과" className="rounded border border-ink-900/15 bg-[#f8f8f7]">
+              {preview ? <section aria-label="미리보기 결과" className="rounded border border-ink-900/15 bg-inset">
                 <div className="flex items-center justify-between border-b border-ink-900/10 px-3 py-1.5">
                   <h3 className="min-w-0 break-words text-xs font-semibold">{preview.title}</h3>
                   <button type="button" aria-label="미리보기 닫기" title="미리보기 닫기" onClick={() => setPreview(null)} className="grid h-7 w-7 shrink-0 place-items-center rounded hover:bg-black/5"><IconX size={14} /></button>
@@ -202,7 +202,7 @@ export function TemplateManager({ token, setup, settings, folders, notes, onSett
                 {autoFolders.length ? <ul aria-label="자동 적용 폴더 목록" className="mt-2 flex flex-wrap gap-1.5">
                   {autoFolders.map((id) => {
                     const name = locations.find((folder) => folder.id === id)?.name ?? "삭제된 폴더";
-                    return <li key={id} className="flex min-w-0 items-center gap-1 rounded border border-ink-900/15 bg-[#f8f8f7] py-0.5 pl-2 pr-0.5 text-sm">
+                    return <li key={id} className="flex min-w-0 items-center gap-1 rounded border border-ink-900/15 bg-inset py-0.5 pl-2 pr-0.5 text-sm">
                       <span className="min-w-0 break-words">{name}</span>
                       <button type="button" disabled={busy} aria-label={`${name} 자동 적용 해제`} title="자동 적용 해제" onClick={() => setDraft({ ...draft, auto_folder_ids: autoFolders.filter((item) => item !== id) })} className="grid h-7 w-7 shrink-0 place-items-center rounded hover:bg-black/5"><IconX size={14} /></button>
                     </li>;

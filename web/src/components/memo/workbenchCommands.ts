@@ -12,6 +12,7 @@
 import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
 import { timeText, type FormatCommand } from "./editorFormat";
+import { toggleTheme } from "@/lib/theme";
 import { todayNoteTitle } from "./workbenchHelpers";
 import type { AppCommand, SlashCommand } from "./workbenchTypes";
 
@@ -97,6 +98,13 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       description: "월간 달력에서 데일리 노트, 할 일, 구글 일정 보기",
       keywords: "calendar schedule 캘린더 달력 일정 구글",
       run: openCalendar,
+    },
+    {
+      id: "toggle-theme",
+      title: "밝은 화면·어두운 화면 바꾸기",
+      description: "지금과 반대쪽으로 바꾸기",
+      keywords: "dark light theme 다크 모드 라이트 어둡게 밝게 테마",
+      run: toggleTheme,
     },
     {
       id: "shortcuts",

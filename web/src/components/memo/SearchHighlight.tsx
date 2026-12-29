@@ -9,7 +9,7 @@ export function SearchHighlight({ text, needle }: { text: string; needle: string
       {matchRanges(text, needle).map(([from, to]) => {
         const before = text.slice(last, from);
         last = to;
-        return <Fragment key={from}>{before}<mark className="rounded-sm bg-yellow-300/50 text-inherit">{text.slice(from, to)}</mark></Fragment>;
+        return <Fragment key={from}>{before}<mark className="rounded-sm bg-[var(--memo-found)] text-inherit">{text.slice(from, to)}</mark></Fragment>;
       })}
       {text.slice(last)}
     </>

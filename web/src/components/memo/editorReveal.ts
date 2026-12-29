@@ -23,7 +23,7 @@ const foundField = StateField.define<DecorationSet>({
 export const editorRevealExtension = [
   foundField,
   EditorView.baseTheme({
-    ".memo-found": { backgroundColor: "var(--memo-found, rgba(250, 204, 21, 0.5))", borderRadius: "2px" },
+    ".memo-found": { backgroundColor: "var(--memo-found)", borderRadius: "2px" },
   }),
 ];
 

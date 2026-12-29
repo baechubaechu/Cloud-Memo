@@ -106,7 +106,7 @@ export function QuickOpen({ notes, currentId, onOpen, onCreate, onClose }: Props
                 latest.current.press(key.code, key.newTab);
               }, 60);
             }}
-            className="h-11 w-full rounded-xl border border-ink-900/10 bg-ink-900/[0.02] px-3 text-[15px] text-ink-900 outline-none focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
+            className="h-11 w-full rounded-xl border border-ink-900/10 bg-panel px-3 text-[15px] text-ink-900 outline-none focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
           />
         </div>
         <ul id="quick-open-list" role="listbox" aria-label="찾은 노트" className="scrollbar-subtle max-h-[50vh] overflow-y-auto p-2">
@@ -152,7 +152,7 @@ function Row({ index, selected, onHover, onChoose, children }: {
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => onChoose(index, event.ctrlKey || event.metaKey)}
       onAuxClick={(event) => { if (event.button === 1) onChoose(index, true); }}
-      className={`cursor-pointer rounded-xl px-3 py-2 touch:min-h-11 ${selected ? "bg-ink-900/[0.08]" : ""}`}
+      className={`cursor-pointer rounded-xl px-3 py-2 touch:min-h-11 ${selected ? "bg-black/[0.08]" : ""}`}
     >
       {children}
     </li>
