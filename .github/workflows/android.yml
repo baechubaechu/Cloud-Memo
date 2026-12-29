@@ -6,6 +6,8 @@ on:
       - "android/**"
       - "web/src/lib/saveFile.ts"
       - "web/src/components/memo/useAppLinks.ts"
+      - "web/src/lib/offlineShell.ts"
+      - "web/next.config.ts"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 

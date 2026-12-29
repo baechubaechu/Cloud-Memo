@@ -23,6 +23,15 @@ const withPWA = withPWAInit({
         handler: "NetworkOnly",
         options: { cacheName: "cross-origin" },
       },
+      // 화면 파일. 연결되어 있으면 늘 새것을 받고, 안 되면 받아 둔 것으로 연다. 기본 설정은 하루가 지난 것을
+      // 버려서, 하루 넘게 연결 없이 지낸 기기는 앱을 열지 못한다. 그래서 기한을 두지 않는다.
+      // 이 함수는 서비스 워커 파일에 글자 그대로 들어가므로 바깥 변수를 쓰지 않는다.
+      {
+        urlPattern: ({ sameOrigin, url, request }) =>
+          sameOrigin && ["/memo", "/login", "/widget"].includes(url.pathname) && request.headers.get("RSC") !== "1",
+        handler: "NetworkFirst",
+        options: { cacheName: "app-pages" },
+      },
     ],
   },
 });

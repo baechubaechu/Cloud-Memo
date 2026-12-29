@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { keepPagesForOffline } from "@/lib/offlineShell";
 import { offlineStore } from "@/lib/offlineStore";
 import { clearLegacyNoteCaches } from "@/lib/privacyCache";
 
@@ -23,6 +24,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setTokenState] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [privacyError, setPrivacyError] = useState(false);
+
+  useEffect(() => keepPagesForOffline(), []);
 
   // 이전 평문 캐시를 먼저 정리한 뒤 인증 상태를 공개한다.
   useLayoutEffect(() => {
