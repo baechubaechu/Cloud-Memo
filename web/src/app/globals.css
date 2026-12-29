@@ -33,6 +33,11 @@
   --memo-selection: #3d4468;
   --memo-found: #6b5310;
   --caret: #ffffff;
+  /* 새 에디터의 링크, 형광펜, 고치는 표 칸 (live/liveTheme.ts) */
+  --memo-link: #7cc4f0;
+  --memo-wikilink: #a5b4fc;
+  --memo-highlight: rgb(250 204 21 / 0.28);
+  --memo-focus: #8b93f8;
   --menu-hover: rgb(255 255 255 / 0.05);
   --menu-active: rgb(255 255 255 / 0.12);
   /* 고치는 줄의 기호와 코드 색 (editorTheme.ts 의 editorHighlight) */

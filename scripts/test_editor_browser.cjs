@@ -1,0 +1,532 @@
+// 새 에디터(web/src/components/memo/live)를 진짜 브라우저에서 써 본다. API 와 웹이 떠 있어야 하고, 시험용 DB 에서만 돌린다.
+//   bash scripts/dev-linux.sh up && node scripts/test_editor_browser.cjs [이름 일부]
+// 줄 위치 비교: 손그림은 픽셀 좌표로 저장되므로 옛 에디터와 줄 위치가 같아야 한다.
+// 한글: 개발자 도구 통로의 imeSetComposition 으로 실제 조합 이벤트를 낸다. 실제 입력기는 사람이 확인한다.
+const assert = require("node:assert/strict");
+const { chromium } = require("../web/node_modules/playwright");
+
+const WEB = process.env.WEB_URL || "http://localhost:3000";
+const API = process.env.API_URL || "http://localhost:8000";
+const PASSWORD = process.env.INITIAL_USER_PASSWORD || "1234";
+const only = process.argv[2];
+const run = Math.random().toString(36).slice(2, 7);
+const made = [];
+let token;
+
+async function api(path, options = {}) {
+  const res = await fetch(`${API}/api${path}`, {
+    ...options,
+    headers: { Authorization: `Bearer ${token}`, ...(typeof options.body === "string" ? { "Content-Type": "application/json" } : {}) },
+  });
+  if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+async function newNote(name, content) {
+  const note = await api("/notes", { method: "POST", body: JSON.stringify({ title: `ZZED ${run} ${name}`, content }) });
+  made.push(note.id);
+  return note;
+}
+
+async function attach(noteId, name, type, bytes) {
+  const form = new FormData();
+  form.append("file", new Blob([bytes], { type }), name);
+  const res = await fetch(`${API}/api/notes/${noteId}/attachments`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form });
+  if (!res.ok) throw new Error(`첨부: ${res.status} ${await res.text()}`);
+  return (await res.json()).id;
+}
+
+let browser;
+/** 노트를 연 화면과, 자주 쓰는 동작. */
+async function open(note, { live = true, viewport = { width: 1300, height: 900 }, touch = false } = {}) {
+  const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, locale: "ko-KR" });
+  await context.addInitScript(([t, on]) => {
+    localStorage.setItem("cloud_memo_token", t);
+    if (on) localStorage.setItem("cloud_memo_live_editor", "1");
+  }, [token, live]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => { if (m.type() === "error" && /CodeMirror|RangeError|TypeError/.test(m.text())) errors.push(m.text()); });
+  await page.goto(`${WEB}/memo?note=${note.id}`);
+  await page.waitForFunction((title) => document.querySelector(".memo-title-input")?.value === title && document.querySelector(".cm-content"), note.title, { timeout: 60000 });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(() => [...document.querySelectorAll(".memo-attachment-img")].every((img) => img.complete && img.naturalWidth > 0));
+  await page.waitForTimeout(400);
+  const ed = {
+    page,
+    errors,
+    doc: () => page.evaluate(() => document.querySelector(".cm-content").cmTile.view.state.doc.toString()),
+    head: () => page.evaluate(() => document.querySelector(".cm-content").cmTile.view.state.selection.main.head),
+    /** 커서를 원문의 위치에 둔다. 글을 주면 그 글 바로 뒤. */
+    put: (at) => page.evaluate((where) => {
+      const view = document.querySelector(".cm-content").cmTile.view;
+      const doc = view.state.doc.toString();
+      const anchor = typeof where === "number" ? where : doc.indexOf(where) + where.length;
+      view.focus();
+      view.dispatch({ selection: { anchor }, scrollIntoView: true });
+    }, at).then(() => page.waitForTimeout(60)),
+    /** 숨긴 기호를 뺀, 화면에 보이는 글. */
+    shown: () => page.evaluate(() => [...document.querySelectorAll(".cm-content > *")].map((el) => el.innerText.replace(/[\u200b\n]/g, "")).join("\n")),
+    keys: async (...keys) => { for (const key of keys) await page.keyboard.press(key); await page.waitForTimeout(40); },
+    type: (text) => page.keyboard.type(text, { delay: 5 }).then(() => page.waitForTimeout(40)),
+    async ime(steps, end) {
+      ed.cdp ??= await context.newCDPSession(page);
+      for (const text of steps) {
+        await ed.cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+        await page.waitForTimeout(30);
+      }
+      await ed.cdp.send("Input.insertText", { text: end ?? steps[steps.length - 1] });
+      await page.waitForTimeout(80);
+    },
+    saved: async () => { await page.waitForTimeout(2500); return (await api(`/notes/${note.id}`)).content; },
+    async close() {
+      assert.deepEqual(errors, [], "화면 오류");
+      await context.close();
+    },
+  };
+  return ed;
+}
+
+const tests = {};
+module.exports = { tests };
+
+const long = "긴 문단이 여러 줄로 넘어가도 두 에디터에서 같은 자리에 줄이 놓여야 그 위에 그린 그림이 어긋나지 않는다. ".repeat(3);
+const LAYOUT = [
+  "p00 첫 줄", "", `p01 ${long}`, "# p02 큰 제목", "p03 본문", "## p04 **굵은** 중간 제목", "### p05 작은 제목", "#### p06 더 작은 제목", "p07 본문",
+  "- p08 목록", "- p09 **굵게** 와 `코드` 와 [링크](https://example.com/a)", "    - p10 하위 목록", `- p11 ${long}`, "1. p12 번호", "2. p13 번호", `    1. p14 ${long}`,
+  "- [ ] p15 할 일", "- [x] p16 한 일", `- [ ] p17 ${long}`, "p18 본문", "> p19 인용", "p20 본문", "---", "p21 본문",
+  "```js", "const p22 = 1;", "", "```", "p23 본문", "p24 [[폴더/노트|별명]] 과 [[다른 노트]] 링크", `p25 **${long.trim()}**`, `p26 앞 \`${"코드 ".repeat(30)}\` 뒤`,
+  "", "", "p27 끝에서 둘째", "p28 마지막 줄",
+];
+
+async function probes(ed) {
+  return ed.page.evaluate(() => {
+    const layer = document.querySelector(".memo-overlay-layer").getBoundingClientRect();
+    const out = {};
+    const walker = document.createTreeWalker(document.querySelector(".cm-content"), NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      for (const m of node.data.matchAll(/p\d\d/g)) {
+        const range = document.createRange();
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + 3);
+        const r = range.getBoundingClientRect();
+        out[m[0]] = { x: Math.round((r.left - layer.left) * 10) / 10, y: Math.round((r.top - layer.top) * 10) / 10 };
+      }
+    }
+    document.querySelectorAll(".memo-attachment-img").forEach((img, i) => {
+      const r = img.getBoundingClientRect();
+      out[`image${i}`] = { x: Math.round((r.left - layer.left) * 10) / 10, y: Math.round((r.top - layer.top) * 10) / 10 };
+    });
+    return out;
+  });
+}
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAoAAAAFCAIAAADzBuo/AAAAFklEQVR42mNkYPj/n4GBgYGJAQkMbQ4AqEQCCZkRsqYAAAAASUVORK5CYII=", "base64");
+
+for (const [name, view] of Object.entries({
+  "데스크톱": { viewport: { width: 1300, height: 3200 } },
+  "좁은 창": { viewport: { width: 900, height: 3200 } },
+  "폰": { viewport: { width: 390, height: 4200 }, touch: true },
+})) {
+  tests[`줄 위치가 옛 에디터와 같다 (${name})`] = async () => {
+    const note = await newNote(`위치 ${name}`, "");
+    const id = await attach(note.id, "그림.png", "image/png", PNG);
+    const file = await attach(note.id, "글.txt", "text/plain", "글");
+    const image = (alt) => `![${alt}](attachment://${id})`;
+    const lines = [...LAYOUT.slice(0, -1), image("그림|w=200"), "p30 이미지 아래", image("그림|w=200|align=center"), image("그림|w=300"), "p31 이미지 둘 아래", `[글.txt](attachment://${file})`, "p32 파일 아래", LAYOUT.at(-1)];
+    await api(`/notes/${note.id}`, { method: "PATCH", body: JSON.stringify({ content: lines.join("\n") }) });
+    const [old, live] = await Promise.all([open(note, { ...view, live: false }), open(note, view)]);
+    const [a, b] = [await probes(old), await probes(live)];
+    const moved = Object.keys(a).filter((key) => !b[key] || Math.abs(a[key].y - b[key].y) > 0.6 || Math.abs(a[key].x - b[key].x) > 1.1);
+    if (process.env.SHOTS) {
+      await old.page.screenshot({ path: `${process.env.SHOTS}/old-${name}.png` });
+      await live.page.screenshot({ path: `${process.env.SHOTS}/live-${name}.png` });
+    }
+    assert.deepEqual(moved.map((key) => `${key} ${JSON.stringify(a[key])} → ${JSON.stringify(b[key])}`), []);
+    assert.ok(Object.keys(a).length >= 33, `잰 줄 ${Object.keys(a).length}`);
+    await old.close();
+    await live.close();
+  };
+}
+
+const at = (text, needle) => text.indexOf(needle) + needle.length;
+
+tests["커서가 닿은 기호만 보인다"] = async () => {
+  const ed = await open(await newNote("기호", "첫 줄\n**굵은** 글과 *기운* 글 ~~지운~~ ==칠한== **'인용'**은\n## 제목\n- 목록\n1 * 2 * 3 과 snake_case_name\n글\n---\n끝"));
+  const drawn = "첫 줄\n굵은 글과 기운 글 지운 칠한 '인용'은\n제목\n- 목록\n1 * 2 * 3 과 snake_case_name\n글\n\n끝";
+  assert.equal(await ed.shown(), drawn);
+  await ed.put("첫 줄");
+  assert.equal(await ed.shown(), drawn);
+  await ed.put("**굵");
+  assert.equal(await ed.shown(), drawn.replace("굵은", "**굵은**"));
+  await ed.put("기운");
+  assert.equal(await ed.shown(), drawn.replace("기운", "*기운*"));
+  await ed.put("제목");
+  assert.equal(await ed.shown(), drawn.replace("제목", "## 제목"));
+  await ed.put("\n---");
+  assert.equal(await ed.shown(), drawn.replace("\n\n끝", "\n---\n끝"));
+  const style = await ed.page.evaluate(() => ["memo-em", "memo-strike", "memo-strong"].map((c) => { const s = getComputedStyle(document.querySelector(`.${c}`)); return [s.fontStyle, s.textDecorationLine, s.fontWeight]; }));
+  assert.equal(style[0][0], "italic");
+  assert.equal(style[1][1], "line-through");
+  assert.equal(style[2][2], "700");
+  await ed.close();
+};
+
+tests["방향키는 보이는 줄 단위로 움직인다"] = async () => {
+  const para = "가나다라 마바사 아자차카 타파하 ".repeat(20).trim();
+  const ed = await open(await newNote("방향키", `위\n${para}\n아래`));
+  await ed.put(0);
+  await ed.keys("ArrowDown", "ArrowDown");
+  const head = await ed.head();
+  assert.ok(head > 2 + 20 && head < 2 + para.length - 20, `문단 가운데: ${head}`);
+  await ed.keys("End");
+  await ed.keys("Home");
+  await ed.close();
+};
+
+tests["한글 조합이 끊기지 않는다"] = async () => {
+  const text = "글 \n- \n- [ ] \n# \n> \n**굵게**\n| a | b |\n|---|---|\n| 1 | 2 |\n끝";
+  const note = await newNote("한글", text);
+  const ed = await open(note);
+  await ed.page.evaluate(() => {
+    window.ends = 0;
+    document.addEventListener("compositionend", () => { window.ends += 1; }, true);
+  });
+  const steps = ["ㅎ", "하", "한", "한ㄱ", "한그", "한글"];
+  let want = text;
+  let n = 0;
+  for (const spot of ["글 ", "\n- ", "- [ ] ", "\n# ", "\n> ", "**굵", "**굵한글게**", "끝"]) {
+    await ed.put(spot);
+    await ed.ime(steps);
+    want = want.slice(0, at(want, spot)) + "한글" + want.slice(at(want, spot));
+    assert.equal(await ed.doc(), want, `자리: ${JSON.stringify(spot)}`);
+    n += 1;
+    assert.equal(await ed.page.evaluate(() => window.ends), n, `조합이 한 번에 끝난다: ${JSON.stringify(spot)}`);
+  }
+  await ed.page.click(".memo-live-table td >> nth=0");
+  await ed.keys("End");
+  await ed.ime(steps);
+  want = want.replace("| 1 |", "| 1한글 |");
+  assert.equal(await ed.doc(), want, "표 칸");
+  assert.equal(await ed.page.evaluate(() => window.ends), n + 1, "표 칸의 조합");
+  await ed.type(" 셋");
+  want = want.replace("1한글", "1한글 셋");
+  assert.equal(await ed.doc(), want);
+  assert.equal(await ed.saved(), want);
+  await ed.close();
+};
+
+tests["이미지와 오디오가 입력 중에 다시 그려지지 않는다"] = async () => {
+  const note = await newNote("첨부", "");
+  const image = await attach(note.id, "그림.png", "image/png", PNG);
+  const audio = await attach(note.id, "소리.mp3", "audio/mpeg", "x");
+  const text = `위\n![그림](attachment://${image})\n![audio:소리](attachment://${audio})\n아래`;
+  await api(`/notes/${note.id}`, { method: "PATCH", body: JSON.stringify({ content: text }) });
+  const ed = await open(note);
+  await ed.page.evaluate(() => {
+    window.kept = [document.querySelector(".memo-attachment-img"), document.querySelector("audio")];
+    window.changes = 0;
+    new MutationObserver((list) => { for (const m of list) for (const node of [...m.addedNodes, ...m.removedNodes]) if (node.nodeType === 1 && window.kept.some((k) => node.contains(k))) window.changes += 1; })
+      .observe(document.querySelector(".cm-content"), { childList: true, subtree: true });
+  });
+  const same = () => ed.page.evaluate(() => window.kept[0] === document.querySelector(".memo-attachment-img") && window.kept[1] === document.querySelector("audio") && window.kept.every((k) => k.isConnected));
+  await ed.put("위");
+  await ed.type(" 글을 친다");
+  await ed.keys("Enter");
+  await ed.type("새 줄");
+  assert.ok(await same(), "위에 쓰는 동안");
+  assert.equal(await ed.page.evaluate(() => window.changes), 0, "떼었다 붙이지도 않는다");
+  // 정렬과 크기
+  await ed.page.click(".memo-attachment-img");
+  assert.ok(await same(), "눌러 골라도");
+  await ed.page.click(".memo-image-toolbar button >> nth=1");
+  assert.match(await ed.doc(), /!\[그림\|align=center\]/);
+  assert.ok(await same(), "정렬을 바꿔도");
+  const grip = await ed.page.locator(".memo-image-resize-handle").boundingBox();
+  await ed.page.mouse.move(grip.x + 5, grip.y + 5);
+  await ed.page.mouse.down();
+  await ed.page.mouse.move(grip.x - 95, grip.y + 5, { steps: 4 });
+  await ed.page.mouse.up();
+  assert.match(await ed.doc(), /!\[그림\|w=260\|align=center\]/);
+  assert.ok(await same(), "크기를 바꿔도");
+  // 이미지 바로 뒤에 치면 다음 줄로 내려간다
+  const marker = (await ed.doc()).split("\n")[2];
+  await ed.put(marker);
+  await ed.type("영문");
+  await ed.put(marker);
+  await ed.ime(["ㅎ", "하", "한"]);
+  assert.equal(await ed.doc(), `위 글을 친다\n새 줄\n${marker}\n한\n영문\n![audio:소리](attachment://${audio})\n아래`);
+  await ed.put("한\n영문");
+  // 지우기: 이미지 뒤에서 Backspace, 삭제 단추
+  await ed.put(marker);
+  await ed.keys("Backspace");
+  assert.ok(!(await ed.doc()).includes("그림"));
+  await ed.keys("Control+z");
+  assert.ok((await ed.doc()).includes(marker));
+  await ed.page.click(".memo-attachment-img");
+  await ed.page.click(".memo-image-remove");
+  assert.ok(!(await ed.doc()).includes("그림"));
+  await ed.close();
+};
+
+tests["표 칸을 바로 고친다"] = async () => {
+  const text = "위\n| 이름 | 값 |\n|:--|--:|\n| 가 | **나** |\n| 다 | [[노트\\|별명]] |\n아래";
+  const ed = await open(await newNote("표", text));
+  const cell = (row, col) => ed.page.locator(`.memo-live-table [data-row="${row}"][data-col="${col}"]`);
+  assert.equal(await cell(1, 1).innerText(), "나");
+  assert.equal(await cell(2, 1).innerText(), "별명");
+  await cell(1, 0).click();
+  await ed.type("|b");
+  assert.ok((await ed.doc()).includes("| 가\\|b | **나** |"), await ed.doc());
+  assert.equal(await ed.page.locator(".memo-live-table").count(), 1);
+  await ed.keys("Tab");
+  await ed.keys("End");
+  await ed.type("!");
+  assert.ok((await ed.doc()).includes("| **나**! |"), await ed.doc());
+  await ed.keys("Tab", "Tab", "Tab");
+  assert.equal((await ed.doc()).split("\n").length, 7, "마지막 칸에서 Tab 은 줄을 늘린다");
+  await ed.type("새 줄");
+  assert.equal((await ed.doc()).split("\n")[5], "| 새 줄 |  |");
+  await ed.page.click(".memo-table-tools button >> text=열 추가");
+  await ed.type("열");
+  assert.equal((await ed.doc()).split("\n").slice(1).join("\n"), "| 이름 |  | 값 |\n| :-- | --- | --: |\n| 가\\|b |  | **나**! |\n| 다 |  | [[노트\\|별명]] |\n| 새 줄 | 열 |  |\n아래");
+  await ed.page.click(".memo-table-tools button >> text=열 삭제");
+  await ed.page.click(".memo-table-tools button >> text=행 삭제");
+  assert.equal((await ed.doc()).split("\n").slice(1).join("\n"), "| 이름 | 값 |\n| :-- | --: |\n| 가\\|b | **나**! |\n| 다 | [[노트\\|별명]] |\n아래");
+  await ed.page.waitForTimeout(700);
+  await ed.type("X");
+  await ed.keys("Control+z");
+  assert.ok(!(await ed.doc()).includes("X"), "되돌리기");
+  // 붙여넣은 줄바꿈은 <br>
+  await cell(1, 0).click();
+  await ed.keys("Control+a");
+  await ed.page.evaluate(() => { const data = new DataTransfer(); data.setData("text/plain", "한\n두"); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); });
+  assert.ok((await ed.doc()).includes("| 한<br>두 |"), await ed.doc());
+  // 방향키로 드나들기
+  await ed.keys("Escape");
+  assert.equal(await ed.head(), (await ed.doc()).length - 2);
+  await ed.keys("ArrowUp");
+  await ed.page.waitForTimeout(80);
+  assert.equal(await ed.page.locator(".memo-live-table .is-editing").count(), 1, "↑ 로 표에 들어간다");
+  await ed.keys("ArrowUp", "ArrowUp", "ArrowUp");
+  assert.ok((await ed.head()) <= 1, "맨 윗줄에서 ↑ 는 표를 나간다");
+  await ed.keys("ArrowDown");
+  await ed.page.waitForTimeout(80);
+  await ed.type("Z");
+  assert.ok(/\| (Z이름|이름Z|이Z름) \|/.test(await ed.doc()), await ed.doc());
+  // 원문
+  await ed.page.click(".memo-table-tools button >> text=</>");
+  assert.equal(await ed.page.locator(".memo-live-table").count(), 0);
+  await ed.put("위");
+  assert.equal(await ed.page.locator(".memo-live-table").count(), 1);
+  const doc = await ed.doc();
+  assert.equal(await ed.saved(), doc);
+  await ed.close();
+};
+
+tests["글 끝의 표 아래에 쓸 수 있다"] = async () => {
+  const ed = await open(await newNote("끝 표", "| a | b |\n|---|---|\n| 1 | 2 |"));
+  await ed.page.click('.memo-live-table [data-row="1"][data-col="0"]');
+  await ed.keys("ArrowDown");
+  await ed.type("아래");
+  assert.equal(await ed.doc(), "| a | b |\n|---|---|\n| 1 | 2 |\n아래");
+  await ed.page.click('.memo-live-table [data-row="0"][data-col="0"]');
+  await ed.keys("ArrowUp");
+  await ed.type("위");
+  assert.equal(await ed.doc(), "위\n| a | b |\n|---|---|\n| 1 | 2 |\n아래");
+  await ed.close();
+};
+
+tests["다른 기기의 수정이 들어와도 쓰던 칸이 남는다"] = async () => {
+  const note = await newNote("동기화", "위\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n아래");
+  const ed = await open(note);
+  await ed.page.click('.memo-live-table [data-row="1"][data-col="0"]');
+  await ed.type("x");
+  await ed.saved();
+  const now = await api(`/notes/${note.id}`);
+  await api(`/notes/${note.id}`, { method: "PATCH", body: JSON.stringify({ content: now.content.replace("위", "위 새 글") }) });
+  await ed.page.waitForFunction(() => document.querySelector(".cm-content").innerText.includes("새 글"), null, { timeout: 15000 });
+  await ed.type("y");
+  assert.equal(await ed.doc(), "위 새 글\n\n| a | b |\n|---|---|\n| 1xy | 2 |\n\n아래");
+  await ed.close();
+};
+
+tests["누르기: 체크박스, 링크, 끌어 고르기, 접기"] = async () => {
+  const target = await newNote("링크 대상", "대상 글");
+  const text = `- [ ] 할 일\n    - [x] 하위\n[바깥](https://example.com/x) 와 https://example.com/bare 를\n[[${target.title}]] 로\n앞 **굵은 글** 뒤\n# 하나\n본문 하나\n| a | b |\n|---|---|\n| 1 | 2 |\n## 둘\n본문 둘\n# 셋\n끝`;
+  const ed = await open(await newNote("누르기", text));
+  await ed.page.click(".memo-live-check button >> nth=0");
+  assert.ok((await ed.doc()).startsWith("- [x] 할 일"));
+  await ed.page.click(".memo-live-check button >> nth=0");
+  assert.equal(await ed.doc(), text);
+  const boxes = await ed.page.evaluate(() => [...document.querySelectorAll(".memo-live-check button")].map((b) => b.getBoundingClientRect().left));
+  assert.equal(boxes[1] - boxes[0], 24, "하위 할 일은 들여쓴다");
+  await ed.page.context().route("https://example.com/**", (route) => route.fulfill({ body: "ok" }));
+  for (const href of ["https://example.com/x", "https://example.com/bare"]) {
+    const [popup] = await Promise.all([ed.page.waitForEvent("popup"), ed.page.click(`[data-href="${href}"]`)]);
+    await popup.waitForLoadState();
+    assert.equal(popup.url(), href);
+    await popup.close();
+  }
+  // 굵은 글을 가로질러 끌어도 누르고 있는 동안 글이 밀리지 않는다
+  const box = await ed.page.locator(".memo-strong").boundingBox();
+  await ed.page.mouse.move(box.x + 1, box.y + 8);
+  await ed.page.mouse.down();
+  await ed.page.mouse.move(box.x + box.width - 1, box.y + 8, { steps: 6 });
+  assert.equal((await ed.page.locator(".memo-strong").boundingBox()).x, box.x);
+  await ed.page.mouse.up();
+  await ed.page.waitForTimeout(60);
+  assert.equal(await ed.page.evaluate(() => { const s = document.querySelector(".cm-content").cmTile.view.state; return s.sliceDoc(s.selection.main.from, s.selection.main.to); }), "굵은 글");
+  // 접기
+  const line = await ed.page.locator(".memo-foldable >> nth=0").boundingBox();
+  await ed.page.mouse.click(line.x - 11, line.y + line.height / 2);
+  assert.ok(!(await ed.shown()).includes("본문"), await ed.shown());
+  assert.ok((await ed.shown()).includes("셋"));
+  await ed.page.click(".cm-foldPlaceholder");
+  assert.ok((await ed.shown()).includes("본문 둘"));
+  assert.equal(await ed.doc(), text);
+  await ed.page.click(`[data-link="${target.title}"]`);
+  await ed.page.waitForFunction((title) => document.querySelector(".memo-title-input").value === title, target.title);
+  await ed.close();
+};
+
+tests["찾기, 슬래시 메뉴, 위키링크 자동완성"] = async () => {
+  const target = await newNote("자동 완성", "");
+  const ed = await open(await newNote("찾기", "**찾을 말** 하나\n| 찾을 말 | b |\n|---|---|\n| 1 | 2 |\n끝"));
+  await ed.put("끝");
+  await ed.keys("Control+f");
+  await ed.page.keyboard.type("찾을 말");
+  await ed.page.waitForTimeout(100);
+  assert.ok(await ed.page.locator(".cm-searchMatch").count() >= 1);
+  await ed.keys("Enter", "Enter");
+  assert.equal(await ed.page.locator(".memo-live-table").count(), 0, "표 안에서 찾은 말은 원문에서 보여 준다");
+  await ed.keys("Escape");
+  await ed.put("끝");
+  await ed.keys("Enter");
+  await ed.type("/체크");
+  await ed.page.waitForTimeout(100);
+  await ed.keys("Enter");
+  await ed.page.waitForTimeout(100);
+  await ed.type("할 일");
+  await ed.keys("Enter");
+  await ed.type("다음");
+  assert.ok((await ed.doc()).endsWith("끝\n- [ ] 할 일\n- [ ] 다음"), await ed.doc());
+  await ed.page.click('.memo-live-table [data-row="1"][data-col="0"]');
+  await ed.type(` [[${target.title}`);
+  await ed.page.waitForSelector(".memo-wikilink-completion li");
+  await ed.page.waitForTimeout(150);
+  await ed.keys("Enter");
+  assert.ok((await ed.doc()).includes(`| 1 [[/${target.title}]] | 2 |`), await ed.doc());
+  await ed.close();
+};
+
+tests["서식 단축키와 목차"] = async () => {
+  const text = ["첫 줄", "| 가 | 나 |", "|---|---|", "| 하나 | 둘 |", "", "# 큰 제목", "본문", "## 작은 제목", "끝"].join("\n");
+  const ed = await open(await newNote("서식", text));
+  const view = () => ed.shown();
+  await ed.put("첫");
+  await ed.keys("End", "Control+b");
+  await ed.ime(["ㄱ", "구", "굵"], "굵게");
+  assert.ok((await ed.doc()).startsWith("첫 줄**굵게**\n"), await ed.doc());
+  await ed.keys("Control+b");
+  await ed.type(" 끝");
+  assert.ok((await view()).startsWith("첫 줄굵게 끝"), await view());
+  // 표 칸 안
+  await ed.page.click('.memo-live-table [data-row="1"][data-col="0"]');
+  await ed.keys("Control+a", "Control+i");
+  assert.ok((await ed.doc()).includes("| *하나* | 둘 |"), await ed.doc());
+  await ed.keys("Control+l");
+  assert.ok((await ed.doc()).includes("\n| *하나* | 둘 |"), "표 줄 앞에 체크박스를 넣지 않는다");
+  await ed.keys("End", "Control+d");
+  assert.ok(/\| \*하나\*\d{4}-\d\d-\d\d \| 둘 \|/.test(await ed.doc()), await ed.doc());
+  // 체크박스
+  await ed.put("본문");
+  await ed.keys("Control+l");
+  assert.ok((await ed.doc()).includes("\n- [ ] 본문"));
+  await ed.keys("Control+l");
+  assert.ok((await ed.doc()).includes("\n- [x] 본문"));
+  await ed.put("끝\n".trim());
+  await ed.keys("Control+End", "Enter");
+  await ed.type("[] 새 일");
+  assert.ok((await ed.doc()).endsWith("끝\n- [ ] 새 일"), await ed.doc());
+  // 목차: 접힌 제목 안의 제목으로 가면 펼쳐진다.
+  if (!(await ed.page.locator('nav[aria-label="목차"]').count())) await ed.page.click('button[aria-label="목차 토글"]');
+  await ed.page.waitForTimeout(400);
+  const at = await ed.page.locator(".cm-line.memo-foldable").first().boundingBox();
+  await ed.page.mouse.click(at.x - 11, at.y + at.height / 2);
+  await ed.page.waitForTimeout(80);
+  assert.ok(!(await view()).includes("작은 제목"), await view());
+  await ed.page.click('nav[aria-label="목차"] >> text=작은 제목');
+  await ed.page.waitForTimeout(100);
+  assert.ok((await view()).includes("작은 제목"), "목차로 가면 펼쳐진다");
+  assert.equal(await ed.head(), (await ed.doc()).indexOf("작은 제목") + 5);
+  await ed.close();
+};
+
+tests["그림을 표 안의 커서 자리에 넣어도 표가 깨지지 않는다"] = async () => {
+  const ed = await open(await newNote("표와 그림", "| a | b |\n|---|---|\n| 1 | 2 |\n끝"));
+  await ed.page.click('.memo-live-table [data-row="1"][data-col="0"]');
+  await ed.page.setInputFiles('input[type=file][accept="image/*"]', { name: "a.png", mimeType: "image/png", buffer: PNG });
+  await ed.page.waitForSelector(".memo-attachment-img");
+  assert.match(await ed.doc(), /^\| a \| b \|\n\|---\|---\|\n\| 1 \| 2 \|\n!\[a\.png\]\(attachment:[^\n]+\)\n+끝$/);
+  await ed.close();
+};
+
+tests["스위치로 켜고 끄며, 원문은 그대로다"] = async () => {
+  const text = "**굵게**\n- [ ] 할 일\n| a | b |\n|---|---|\n| 1 | 2 |";
+  const ed = await open(await newNote("스위치", text), { live: false });
+  assert.equal(await ed.page.locator("[data-cm-widget-line]").count(), 1);
+  await ed.page.click('button[aria-label="새 에디터"]');
+  await ed.page.waitForSelector(".memo-live-table");
+  assert.equal(await ed.page.locator("[data-cm-widget-line]").count(), 0);
+  await ed.page.click('button[aria-label="새 에디터"]');
+  await ed.page.waitForSelector("[data-cm-widget-line]");
+  assert.equal(await ed.doc(), text);
+  await ed.close();
+};
+
+tests["긴 노트에서도 글자마다 걸리는 시간이 짧다"] = async () => {
+  const text = Array.from({ length: 3000 }, (_, i) => (i % 7 ? `- 목록 **${i}** 과 [[링크]] 글` : `# 제목 ${i}`)).join("\n");
+  const ed = await open(await newNote("긴 노트", text));
+  const ms = await ed.page.evaluate(() => {
+    const view = document.querySelector(".cm-content").cmTile.view;
+    view.focus();
+    const start = performance.now();
+    for (let i = 0; i < 20; i += 1) view.dispatch({ changes: { from: 20, insert: "가" }, userEvent: "input.type" });
+    return (performance.now() - start) / 20;
+  });
+  console.log("     3,000줄 노트에서 한 글자:", ms.toFixed(1), "ms");
+  assert.ok(ms < 60, `${ms} ms`);
+  await ed.close();
+};
+
+async function main() {
+  const login = await fetch(`${API}/api/auth/login`, { method: "POST", body: new URLSearchParams({ username: "local", password: PASSWORD, grant_type: "password" }) });
+  token = (await login.json()).access_token;
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  const queue = Object.entries(tests).filter(([name]) => !only || name.includes(only));
+  let failed = 0;
+  const worker = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [name, test] = next;
+      try {
+        await test();
+        console.log("PASS", name);
+      } catch (e) {
+        failed += 1;
+        console.log("FAIL", name, "\n ", e.stack?.split("\n").slice(0, 40).join("\n  "));
+      }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: 4 }, worker));
+  } finally {
+    await browser.close();
+    for (const id of made) await api(`/notes/${id}?permanent=true`, { method: "DELETE" }).catch(() => {});
+  }
+  if (failed) process.exit(1);
+}
+
+setImmediate(main);

@@ -81,7 +81,10 @@ done
 for t in test_backlinks test_template_variables test_wikilink_paths test_search_snippets; do
   run "$t" env -u DATABASE_URL "$PY" "$t.py"
 done
-for t in test_*.cjs; do run "$t" node "$t"; done
+# test_editor_browser.cjs needs the web app too: `dev-linux.sh up`, or the "editor" job in CI.
+for t in test_*.cjs; do
+  [[ "$t" == test_editor_browser.cjs ]] || run "$t" node "$t"
+done
 
 if grep -q "Traceback" "$LOG_DIR/api.log"; then echo "FAIL  server log has a traceback: $LOG_DIR/api.log"; failed=1; fi
 [[ $failed -eq 0 ]] && echo "ALL TESTS PASSED" || { echo "SOME TESTS FAILED (logs: $LOG_DIR)"; exit 1; }

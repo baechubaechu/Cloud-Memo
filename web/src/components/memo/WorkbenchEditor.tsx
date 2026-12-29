@@ -30,6 +30,7 @@ import {
   IconMusic,
   IconOutline,
   IconPaperclip,
+  IconPencil,
   IconRedo,
   IconStar,
   IconStop,
@@ -54,6 +55,9 @@ const BASIC_SETUP = {
   foldGutter: false,
   dropCursor: true,
   searchKeymap: true,
+  // 지금 줄 배경은 쓰지 않는다. 켜 두면 커서가 줄을 옮길 때마다 그 줄 맨 앞의 이미지가 새로 만들어진다.
+  highlightActiveLine: false,
+  highlightActiveLineGutter: false,
 } as const;
 
 export type SaveState = "saved" | "saving" | "dirty" | "offline";
@@ -164,6 +168,9 @@ export type WorkbenchEditorCardProps = {
   content: string;
   onBodyChange: (next: string) => void;
   codeMirrorExtensions: Extension[];
+  /** 새 에디터(시험)를 쓰는지. */
+  liveEditor: boolean;
+  onToggleLiveEditor: () => void;
   onEditorMount: (view: EditorView) => void;
 
   slashMenu: SlashMenuState;
@@ -216,6 +223,8 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
     content,
     onBodyChange,
     codeMirrorExtensions,
+    liveEditor,
+    onToggleLiveEditor,
     onEditorMount,
     slashMenu,
     filteredSlashCommands,
@@ -456,6 +465,19 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           >
             <IconClock size={15} />
             <span className={TOOL_LABEL}>버전 기록</span>
+          </button>
+          <button
+            type="button"
+            onClick={onToggleLiveEditor}
+            title={liveEditor ? "새 에디터 끄기" : "새 에디터 켜기 (시험)"}
+            aria-label="새 에디터"
+            aria-pressed={liveEditor}
+            className={`${TOOL} ${
+              liveEditor ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
+            }`}
+          >
+            <IconPencil size={15} />
+            <span className={TOOL_LABEL}>{liveEditor ? "새 에디터 끄기" : "새 에디터 켜기"}</span>
           </button>
         </div>
       </div>
