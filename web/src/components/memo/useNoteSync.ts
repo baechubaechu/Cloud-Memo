@@ -8,10 +8,15 @@
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { NoteDetail, NoteListItem, SyncChanges } from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import { api } from "@/lib/offlineApi";
+import { api, prefetchFiles } from "@/lib/offlineApi";
 import { offlineStore } from "@/lib/offlineStore";
 import { overlaySignature } from "./workbenchHelpers";
 import type { EditorSession } from "./useEditorSession";
+
+/** 기기 사본을 받을 때 한 번에 받는 노트 수. */
+const NOTES_PER_REQUEST = 40;
+
+export type DownloadProgress = { done: number; total: number } | null;
 
 type Options = {
   token: string;
@@ -20,6 +25,8 @@ type Options = {
   setOffline: (next: boolean) => void;
   setError: Dispatch<SetStateAction<string | null>>;
   setCacheTick: Dispatch<SetStateAction<number>>;
+  /** 기기에 노트를 많이 받는 동안의 진행 상황. */
+  setDownload: Dispatch<SetStateAction<DownloadProgress>>;
   refreshMeta: () => Promise<void>;
   reloadNotes: () => Promise<void>;
   pushPendingDrafts: () => Promise<void>;
@@ -39,6 +46,7 @@ export function useNoteSync(options: Options) {
     setOffline,
     setError,
     setCacheTick,
+    setDownload,
     refreshMeta,
     reloadNotes,
     pushPendingDrafts,
@@ -70,6 +78,8 @@ export function useNoteSync(options: Options) {
   // ---------- 오프라인 사본: 모든 노트를 이 기기에 내려받아 둔다 ----------
 
   const cacheBusyRef = useRef(false);
+  /** 켠 뒤로 첨부를 한 번이라도 맞춰 봤는지. */
+  const filesCheckedRef = useRef(false);
   /**
    * 서버와 비교해 없는/낡은 노트 사본만 받아 온다. 처음엔 전체를 받고, 이후엔
    * 마지막으로 받은 위치(cacheSeq) 이후 바뀐 것만 받는다.
@@ -96,22 +106,29 @@ export function useNoteSync(options: Options) {
       }
       // 버전 번호만 읽어 비교한다 (본문까지 읽으면 노트가 많을 때 매번 전체를 메모리에 올린다).
       const have = await offlineStore.noteSeqs();
-      let changed = false;
+      const stale: string[] = [];
       for (const row of rows) {
         if (row.in_locked) {
           await offlineStore.deleteNote(row.id);
           continue;
         }
-        if (have.get(row.id) === row.change_seq) continue;
-        await offlineStore.putNote(await api.getNote(token, row.id));
-        changed = true;
+        if (have.get(row.id) !== row.change_seq) stale.push(row.id);
+      }
+      for (let at = 0; at < stale.length; at += NOTES_PER_REQUEST) {
+        if (stale.length > NOTES_PER_REQUEST) setDownload({ done: at, total: stale.length });
+        for (const note of await api.syncNotes(token, stale.slice(at, at + NOTES_PER_REQUEST))) await offlineStore.putNote(note);
       }
       await offlineStore.setKv("cacheSeq", nextSeq);
-      if (changed || since == null) setCacheTick((t) => t + 1);
+      if (stale.length > 0 || since == null) setCacheTick((t) => t + 1);
+      if (stale.length > 0 || !filesCheckedRef.current) {
+        filesCheckedRef.current = true;
+        void prefetchFiles(token);
+      }
     } catch {
       /* 오프라인이거나 중간에 끊김 — 받은 데까지만 두고 다음에 이어서 */
     } finally {
       cacheBusyRef.current = false;
+      setDownload(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);

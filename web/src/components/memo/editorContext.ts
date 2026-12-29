@@ -1,6 +1,6 @@
 /**
  * CodeMirror Facet 으로 에디터 인스턴스별 컨텍스트를 주입한다.
- * (토큰·API URL·파일 삽입·위키링크 이동) — 전역 슬롯 대신 view.state 에만 존재.
+ * (토큰·첨부 읽기·파일 삽입·위키링크 이동) — 전역 슬롯 대신 view.state 에만 존재.
  */
 
 import { Facet } from "@codemirror/state";
@@ -10,7 +10,8 @@ import type { EditorView } from "@codemirror/view";
 /** 단일 메모 에디터에 필요한 주입 의존성. */
 export type MemoEditorContext = {
   token: string;
-  apiUrl: string;
+  /** 첨부 원본. 기기에 둔 것이 있으면 그것을 쓴다. 불러오지 못하면 null. */
+  loadFile: (attachmentId: string) => Promise<Blob | null>;
   insertFile: (file: File) => void;
   navigateLink: (title: string, newTab: boolean) => void;
 };

@@ -6,6 +6,7 @@ It sends the same request again, and that must not make a second note, folder or
 Requires a running API. Run it against a throwaway database, not your notes.
 """
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
@@ -43,7 +44,28 @@ def main() -> None:
         assert (again["id"], again["content"]) == (note_id, "edited since"), "a repeat must not undo later edits"
         assert [t["id"] for t in again["tags"]] == [tag_id]
 
+        # Attachments: the same upload sent twice is one file, and notes can be fetched in a batch.
+        file_id = str(uuid.uuid4())
+        for _ in range(2):
+            sent = client.post(
+                f"/api/notes/{note_id}/attachments", data={"id": file_id}, files={"file": ("a.txt", b"hello", "text/plain")}
+            )
+            assert sent.status_code == 200 and sent.json()["id"] == file_id, sent.text
+        batch = post("/api/sync/notes", {"ids": [note_id, str(uuid.uuid4())]})
+        assert [(n["id"], len(n["attachments"])) for n in batch] == [(note_id, 1)]
+        assert client.get(f"/api/attachments/{file_id}/download").content == b"hello"
+
+        # Text saves and uploads to one note at the same moment used to deadlock in the database.
+        def save_or_upload(i: int) -> int:
+            if i % 2:
+                return client.patch(f"/api/notes/{note_id}", json={"content": f"text {i}"}).status_code
+            return client.post(f"/api/notes/{note_id}/attachments", files={"file": (f"{i}.txt", b"x", "text/plain")}).status_code
+
+        with ThreadPoolExecutor(8) as pool:
+            assert set(pool.map(save_or_upload, range(60))) == {200}
+
         client.delete(f"/api/notes/{note_id}").raise_for_status()
+        assert post("/api/sync/notes", {"ids": [note_id]}) == [], "a trashed note is left out of the batch"
         assert post("/api/notes", body)["deleted_at"], "a repeat must not bring a trashed note back"
         assert client.get(f"/api/notes/{note_id}").status_code == 404
 

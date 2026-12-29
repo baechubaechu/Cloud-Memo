@@ -23,7 +23,7 @@ import type {
   TemplateSettings,
 } from "@/lib/api";
 import { ApiError, StaleUnlockError } from "@/lib/api";
-import { OfflineStorageError, api, localNotes, sendOutbox, subscribeOffline } from "@/lib/offlineApi";
+import { OfflineStorageError, api, localNotes, sendFiles, sendOutbox, subscribeOffline } from "@/lib/offlineApi";
 import { offlineStore } from "@/lib/offlineStore";
 import { type OverlayDrawingLayerHandle, type OverlayDrawingTool } from "./OverlayDrawingLayer";
 import type {
@@ -61,7 +61,7 @@ import { useSlashMenu } from "./useSlashMenu";
 import { useBacklinks } from "./useBacklinks";
 import { FolderLockDialog, type FolderLockDialogState } from "./FolderLockDialog";
 import { useFolderLock } from "./useFolderLock";
-import { useNoteSync } from "./useNoteSync";
+import { useNoteSync, type DownloadProgress } from "./useNoteSync";
 import { useAutosave } from "./useAutosave";
 import { useSidebarTree } from "./useSidebarTree";
 import { useEditorSession } from "./useEditorSession";
@@ -117,6 +117,7 @@ export function MemoWorkbench({
   // 서버에 닿지 않는 동안 true. 이때는 기기에 내려받은 사본으로 동작한다.
   const [offline, setOfflineState] = useState(false);
   const offlineRef = useRef(false);
+  const [download, setDownload] = useState<DownloadProgress>(null);
   const setOffline = useCallback((next: boolean) => {
     offlineRef.current = next;
     setOfflineState(next);
@@ -253,7 +254,7 @@ export function MemoWorkbench({
           e instanceof OfflineStorageError
             ? e.message
             : offlineStore.isActive()
-              ? "서버에 연결할 수 없어 이 작업은 하지 못했습니다. 첨부 올리기, 휴지통, 버전 기록은 연결된 뒤에 쓸 수 있습니다."
+              ? "서버에 연결할 수 없어 이 작업은 하지 못했습니다. 휴지통, 버전 기록, 올린 첨부 지우기는 연결된 뒤에 쓸 수 있습니다."
               : "서버에 연결할 수 없습니다. 이 기기는 노트 보관이 꺼져 있어, 새 노트와 삭제, 폴더 변경은 연결된 뒤에 할 수 있습니다.",
         );
       }
@@ -796,6 +797,7 @@ export function MemoWorkbench({
       await flushAutosave();
       await sendOutbox(token).catch(() => false);
       await pushPendingDrafts();
+      await sendFiles(token);
       const left = await offlineStore.countUnsent();
       if (left > 0 && !(await askConfirm({
         title: "보내지 못한 변경",
@@ -931,6 +933,7 @@ export function MemoWorkbench({
     setOffline,
     setError,
     setCacheTick,
+    setDownload,
     refreshMeta,
     reloadNotes,
     pushPendingDrafts,
@@ -1362,6 +1365,7 @@ export function MemoWorkbench({
         onDismissDailySetup={() => setDailySetupPlace(null)}
         offline={offline}
         unsent={unsent}
+        download={download}
         keepsDeviceCopy={offlineStore.isActive()}
         warning={
           conflictCopyTitle

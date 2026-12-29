@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
 import { authHeaders } from "@/lib/folderUnlock";
+import { loadFile } from "@/lib/offlineApi";
 
 export function AuthenticatedImagePreview({
   attachmentId,
@@ -18,17 +19,20 @@ export function AuthenticatedImagePreview({
 
   useEffect(() => {
     let revoke: string | null = null;
+    let closed = false;
     (async () => {
       const resp = await fetch(api.attachmentThumbnailUrl(attachmentId), {
         headers: authHeaders(token),
-      });
-      if (!resp.ok) return;
-      const blob = await resp.blob();
+      }).catch(() => null);
+      // 연결이 없거나 아직 올리지 못한 사진이면 기기에 둔 원본을 쓴다.
+      const blob = resp?.ok ? await resp.blob() : await loadFile(token, undefined, attachmentId);
+      if (!blob || closed) return;
       const url = URL.createObjectURL(blob);
       revoke = url;
       setSrc(url);
     })();
     return () => {
+      closed = true;
       if (revoke) URL.revokeObjectURL(revoke);
     };
   }, [attachmentId, token]);

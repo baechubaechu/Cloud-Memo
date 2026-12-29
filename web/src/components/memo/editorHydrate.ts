@@ -1,5 +1,4 @@
 import { EditorView } from "@codemirror/view";
-import { authHeaders } from "@/lib/folderUnlock";
 import type { AttachmentImageAlign } from "./markdown";
 import {
   parseAttachmentLine,
@@ -20,17 +19,22 @@ function getBlobUrlFor(
   if (cached) return Promise.resolve(cached);
   const ctx = getMemoEditorContext(view);
   if (!ctx) return Promise.resolve(null);
-  // 본문 이미지는 최대 1200px 까지 키울 수 있어 480px 썸네일로는 흐려진다.
-  const url = `${ctx.apiUrl}/api/attachments/${attId}/download`;
-  return fetch(url, { headers: authHeaders(ctx.token) })
-    .then(async (resp) => {
-      if (!resp.ok) return null;
-      const blob = await resp.blob();
+  // 본문 이미지는 최대 1200px 까지 키울 수 있어 480px 썸네일로는 흐려진다. 그래서 원본을 쓴다.
+  return ctx.loadFile(attId)
+    .then((blob) => {
+      if (!blob) return null;
       const objUrl = URL.createObjectURL(blob);
       __blobCache.set(key, objUrl);
       return objUrl;
     })
     .catch(() => null);
+}
+
+function missingNotice(what: string): HTMLElement {
+  const notice = document.createElement("span");
+  notice.className = "block px-2 py-1 text-[12px] text-ink-900/55";
+  notice.textContent = `${what} 불러오지 못했습니다. 연결을 확인한 뒤 노트를 다시 열어 주세요.`;
+  return notice;
 }
 
 let __selectedAttachmentId: string | null = null;
@@ -206,6 +210,7 @@ export function hydrateAttachmentsIn(
 
       void getBlobUrlFor(view, "image", id).then((u) => {
         if (u) img.src = u;
+        else outer.append(missingNotice("이미지를"));
       });
       outer.append(img, toolbar, removeBtn, handle);
       node.replaceChildren(outer);
@@ -225,6 +230,7 @@ export function hydrateAttachmentsIn(
       cap.textContent = label || "음성";
       void getBlobUrlFor(view, "audio", id).then((u) => {
         if (u) audio.src = u;
+        else wrap.append(missingNotice("음성을"));
       });
       wrap.append(icon, audio, cap);
       node.replaceChildren(wrap);
@@ -239,7 +245,10 @@ export function hydrateAttachmentsIn(
         // 새 탭으로 열지 않고 내려받는다. blob 주소는 이 앱과 같은 출처라서, HTML·SVG 첨부를
         // 열면 그 안의 스크립트가 로그인 토큰과 노트에 접근할 수 있다.
         void getBlobUrlFor(view, "file", id).then((u) => {
-          if (!u) return;
+          if (!u) {
+            if (a.childElementCount === 0) a.append(missingNotice("파일을"));
+            return;
+          }
           const dl = document.createElement("a");
           dl.href = u;
           dl.download = label || "첨부 파일";

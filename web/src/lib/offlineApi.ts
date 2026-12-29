@@ -11,11 +11,15 @@
  *
  *  - 잠근 폴더 안의 것은 기기에 두지 않으므로, 연결 없이 그 안을 바꾸는 일은 쌓지 않고 실패한다.
  *
+ *  - 첨부는 따로 올린다 (sendFiles). 큰 파일을 올리는 동안 다른 동기화가 멈추지 않게 하고, 쌓인 것을 다 보낸
+ *    뒤에 시작한다. 본 첨부와 최근 노트의 첨부는 FILE_LIMIT 까지 기기에 둔다.
+ *
  * 서버에 닿았는데 응답만 잃은 요청도 다시 보낸다. 그래서 새로 만드는 것은 id 를 기기가 정한다.
  */
 
 import { ApiError, StaleUnlockError, api as serverApi, type CarriedTodos, type Folder, type NoteDetail, type NoteListItem, type Tag } from "@/lib/api";
-import { offlineStore, type PendingDraft } from "@/lib/offlineStore";
+import { folderUnlockToken } from "@/lib/folderUnlock";
+import { offlineStore, type FileInfo, type PendingDraft } from "@/lib/offlineStore";
 
 type ServerApi = typeof serverApi;
 type Store = typeof offlineStore;
@@ -53,6 +57,12 @@ const DOWN_MS = 10_000;
 const MAX_FAILURES = 20;
 /** 이 기기에서만 바뀐 사본. 서버의 어떤 change_seq 와도 달라서 다음에 다시 받는다. */
 const LOCAL_SEQ = -1;
+
+/** 기기에 두는 첨부의 전체 크기. 넘으면 오래 안 본 것부터 지운다. */
+const FILE_LIMIT = 300 * 1024 * 1024;
+/** 이보다 큰 첨부는 미리 받지 않는다 (열어 보면 둔다). */
+const PREFETCH_MAX = 10 * 1024 * 1024;
+const UPLOAD_RETRY_MS = 30_000;
 
 const nameKey = (name: string) => name.trim().toLowerCase();
 
@@ -261,6 +271,10 @@ export function createOfflineApi(server: ServerApi, store: Store) {
         if (op.revision !== null && (await server.getNote(token, id)).revision !== op.revision) {
           return `'${op.title}' 노트는 그 사이 다른 기기에서 고쳐서 지우지 않았습니다.`;
         }
+        // 휴지통에서 되살렸을 때 빠진 첨부가 없게, 못 올린 것을 먼저 올린다.
+        for (const file of await store.listFiles()) {
+          if (file.queued && !file.refused && (await current(file.noteId)) === id && !(await sendFile(token, file))) throw new Unreachable();
+        }
         await server.deleteNote(token, id);
         return;
       }
@@ -381,6 +395,198 @@ export function createOfflineApi(server: ServerApi, store: Store) {
   async function ready(token: string): Promise<void> {
     if (Date.now() < downUntil) throw new Unreachable();
     if ((await store.countOutbox()) > 0 && !(await flush(token))) throw new Unreachable();
+  }
+
+  // ---------- 첨부 ----------
+
+  let fileRetryAt = 0;
+  let sendingFiles = false;
+  /** 잠긴 폴더라 못 올린 파일과 그때의 잠금 상태. 폴더를 열기 전에는 다시 보내지 않는다. */
+  const heldFiles = new Map<string, string | null>();
+
+  /** 자리를 만든다. 아직 올리지 못한 것은 지우지 않는다. */
+  async function makeRoom(size: number): Promise<boolean> {
+    const files = await store.listFiles();
+    let total = files.reduce((sum, file) => sum + file.size, 0);
+    for (const file of files.filter((item) => !item.queued).sort((a, b) => a.used - b.used)) {
+      if (total + size <= FILE_LIMIT) break;
+      await store.deleteFile(file.id);
+      total -= file.size;
+    }
+    return total + size <= FILE_LIMIT;
+  }
+
+  /** 받은 첨부를 기기에 둔다. 기기에 사본이 있는 노트의 것만 (잠근 폴더의 노트는 사본이 없다). */
+  async function keepFile(noteId: string, id: string, blob: Blob): Promise<void> {
+    if (blob.size > FILE_LIMIT / 4) return;
+    const bytes = await blob.arrayBuffer();
+    const note = await store.getNote(noteId);
+    const attachment = note?.attachments.find((item) => item.id === id);
+    if (!attachment || !(await makeRoom(blob.size))) return;
+    await store.putFile(
+      { id, noteId, size: blob.size, used: Date.now(), queued: false },
+      { name: attachment.original_filename, type: blob.type, bytes },
+    );
+  }
+
+  /** 첨부 원본. 기기에 있으면 그것을, 없으면 받아서 둔다. 어디에도 없으면 null. */
+  async function loadFile(token: string, noteId: string | undefined, id: string): Promise<Blob | null> {
+    if (store.isActive()) {
+      const kept = await store.getFile(id);
+      if (kept) {
+        const info = await store.getFileInfo(id);
+        if (info) await store.putFileInfo({ ...info, used: Date.now() });
+        return kept.blob;
+      }
+    }
+    try {
+      const blob = await server.downloadAttachment(token, id);
+      if (noteId && store.isActive()) void keepFile(noteId, id, blob).catch(() => undefined);
+      return blob;
+    } catch {
+      return null;
+    }
+  }
+
+  async function uploadAttachment(token: string, noteId: string, file: File): ReturnType<ServerApi["uploadAttachment"]> {
+    const id = newId();
+    return orQueue(token, async () => server.uploadAttachment(token, await current(noteId), file, id), async () => {
+      const note = await store.getNote(noteId);
+      if (!note) return null;
+      const type = file.type || "application/octet-stream";
+      const kind = type.startsWith("image/") ? "image" : type.startsWith("audio/") ? "audio" : "attachment";
+      await makeRoom(file.size);
+      const info: FileInfo = { id: id!, noteId, size: file.size, used: Date.now(), queued: true };
+      if (!(await store.putFile(info, { name: file.name, type, bytes: await file.arrayBuffer() }))) throw new OfflineStorageError();
+      await saveLocal({
+        ...note,
+        attachments: [
+          { id: id!, original_filename: file.name, mime_type: type, size_bytes: file.size, kind, has_thumbnail: false, created_at: new Date().toISOString() },
+          ...note.attachments,
+        ],
+      });
+      return { op: null, result: { id: id!, original_filename: file.name, kind, has_thumbnail: false } };
+    });
+  }
+
+  async function deleteAttachment(token: string, id: string): Promise<{ ok: boolean }> {
+    const info = store.isActive() ? await store.getFileInfo(id) : undefined;
+    if (!info?.queued) {
+      const done = await guarded(server.deleteAttachment)(token, id);
+      if (info) await store.deleteFile(id);
+      return done;
+    }
+    // 아직 안 올렸다. 올렸는데 답만 못 받았을 수도 있으니 서버에도 말해 본다.
+    await store.deleteFile(id);
+    const note = await store.getNote(info.noteId);
+    if (note) await saveLocal({ ...note, attachments: note.attachments.filter((item) => item.id !== id) });
+    void server.deleteAttachment(token, id).catch(() => undefined);
+    return { ok: true };
+  }
+
+  /** 하나를 올린다. 이번에 더 해 볼 수 있으면 true. */
+  async function sendFile(token: string, info: FileInfo): Promise<boolean> {
+    const file = await store.getFile(info.id);
+    if (!file) {
+      await store.deleteFile(info.id);
+      return true;
+    }
+    const noteId = await current(info.noteId);
+    try {
+      await server.uploadAttachment(token, noteId, new File([file.blob], file.name, { type: file.blob.type }), info.id);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error instanceof StaleUnlockError) return false;
+      if (error.status === 401 || error.status === 429 || error.status >= 500) return false;
+      if (error.status === 423) {
+        heldFiles.set(info.id, folderUnlockToken());
+        return true;
+      }
+      if (error.status === 404) {
+        // 그 사이 노트가 지워졌다. 파일을 버리지 않고 새 노트로 살린다.
+        const rescued = crypto.randomUUID();
+        const label = file.name.replace(/[[\]]/g, "");
+        const mark = file.blob.type.startsWith("image/") ? `![${label}]` : file.blob.type.startsWith("audio/") ? `![audio:${label}]` : `[${label}]`;
+        const op: Op = {
+          kind: "note", id: rescued, title: `${file.name} (복구)`, autoTitle: false,
+          content: `${mark}(attachment://${info.id})\n`, folder_id: null, tag_ids: [],
+        };
+        if (!(await store.putOutbox(op))) return false;
+        await store.putFileInfo({ ...info, noteId: rescued });
+        return false;
+      }
+      await store.putFileInfo({ ...info, refused: true });
+      const reason = error.status === 413 ? "서버가 받는 크기보다 큽니다." : error.message;
+      for (const listener of listeners) listener.rejected?.(`'${file.name}' 파일을 서버에 올리지 못했습니다. ${reason} 이 기기에서는 계속 볼 수 있습니다.`);
+      return true;
+    }
+    if (await store.getNote(noteId)) await store.putFileInfo({ ...info, noteId, queued: false });
+    else await store.deleteFile(info.id);
+    return true;
+  }
+
+  /** 못 올린 첨부를 하나씩 올린다. 다른 탭이 올리는 중이면 맡겨 둔다. */
+  async function sendFiles(token: string): Promise<void> {
+    if (!store.isActive() || sendingFiles || Date.now() < fileRetryAt) return;
+    sendingFiles = true;
+    const work = async () => {
+      // 이 첨부가 붙은 노트가 아직 서버에 없을 수 있다.
+      if ((await store.countOutbox()) > 0) return;
+      const waiting = (await store.listFiles())
+        .filter((file) => file.queued && !file.refused && !(heldFiles.has(file.id) && heldFiles.get(file.id) === folderUnlockToken()))
+        .sort((a, b) => a.used - b.used);
+      for (const file of waiting) {
+        if (await sendFile(token, file)) continue;
+        fileRetryAt = Date.now() + UPLOAD_RETRY_MS;
+        return;
+      }
+    };
+    try {
+      if (typeof navigator !== "undefined" && navigator.locks) {
+        await navigator.locks.request("cloud-memo-files", { ifAvailable: true }, async (lock) => { if (lock) await work(); });
+      } else await work();
+    } catch {
+      fileRetryAt = Date.now() + UPLOAD_RETRY_MS;
+    } finally {
+      sendingFiles = false;
+    }
+  }
+
+  let prefetching = false;
+  /** 서버에 없는 파일. 켜져 있는 동안 다시 묻지 않는다. */
+  const missingFiles = new Set<string>();
+
+  /** 최근 노트의 첨부부터 한도까지 미리 받는다. 필요 없어진 것은 지운다. 노트 사본을 다 맞춘 뒤에 부른다. */
+  async function prefetchFiles(token: string): Promise<void> {
+    if (!store.isActive() || prefetching) return;
+    prefetching = true;
+    try {
+      const notes = (await store.listNotes()).sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+      const wanted = notes.flatMap((note) => note.attachments.filter((item) => !item.deleted_at).map((item) => ({ noteId: note.id, ...item })));
+      const ids = new Set(wanted.map((item) => item.id));
+      let total = 0;
+      const have = new Set<string>();
+      for (const file of await store.listFiles()) {
+        if (!file.queued && !ids.has(file.id)) await store.deleteFile(file.id);
+        else {
+          have.add(file.id);
+          total += file.size;
+        }
+      }
+      const connection = typeof navigator === "undefined" ? undefined : (navigator as { connection?: { saveData?: boolean; type?: string } }).connection;
+      if (connection?.saveData || connection?.type === "cellular") return;
+      for (const item of wanted) {
+        if (have.has(item.id) || missingFiles.has(item.id) || item.size_bytes > PREFETCH_MAX || total + item.size_bytes > FILE_LIMIT) continue;
+        try {
+          await keepFile(item.noteId, item.id, await server.downloadAttachment(token, item.id));
+          total += item.size_bytes;
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status === 401) return;
+          missingFiles.add(item.id);
+        }
+      }
+    } finally {
+      prefetching = false;
+    }
   }
 
   // ---------- 감싸기 ----------
@@ -583,7 +789,9 @@ export function createOfflineApi(server: ServerApi, store: Store) {
   /** 폴링. 닿지 않는다고 알고 있어도 늘 물어보고, 닿으면 쌓인 것부터 보낸다. */
   async function syncChanges(token: string, since?: number) {
     if (store.isActive()) downUntil = 0;
-    return guarded(server.syncChanges)(token, since);
+    const changes = await guarded(server.syncChanges)(token, since);
+    void sendFiles(token);
+    return changes;
   }
 
   const getNote = guarded(server.getNote);
@@ -641,7 +849,8 @@ export function createOfflineApi(server: ServerApi, store: Store) {
       emptyTrash: guarded(server.emptyTrash),
       listVersions: guarded(server.listVersions),
       restoreVersion: guarded(server.restoreVersion),
-      uploadAttachment: guarded(server.uploadAttachment),
+      uploadAttachment, deleteAttachment,
+      syncNotes: guarded(server.syncNotes),
       setFolderLock,
     },
     getNoteOrCopy,
@@ -651,8 +860,11 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     keepEdit,
     subscribe,
     flush,
+    loadFile,
+    sendFiles,
+    prefetchFiles,
   };
 }
 
 const offline = createOfflineApi(serverApi, offlineStore);
-export const { api, getNoteOrCopy, listAllNotesOrCopies, localNotes, replacedBy, keepEdit, flush: sendOutbox, subscribe: subscribeOffline } = offline;
+export const { api, getNoteOrCopy, listAllNotesOrCopies, localNotes, replacedBy, keepEdit, flush: sendOutbox, subscribe: subscribeOffline, loadFile, sendFiles, prefetchFiles } = offline;

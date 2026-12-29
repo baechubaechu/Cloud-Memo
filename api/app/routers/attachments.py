@@ -1,9 +1,9 @@
 import hashlib
 import mimetypes
 import uuid as uuid_pkg
-from typing import Annotated
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Path, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from app.config import settings
 from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Attachment, Note
+from app.services.note_names import lock_note_names
 from app.services.storage import (
     AttachmentKind,
     build_attachment_path,
@@ -41,18 +42,34 @@ def _kind_from_mime(content_type: str) -> AttachmentKind:
     return "attachment"
 
 
+def _uploaded(att: Attachment) -> dict:
+    return {
+        "id": str(att.id),
+        "original_filename": att.original_filename,
+        "kind": att.kind,
+        "has_thumbnail": bool(att.thumbnail_path),
+    }
+
+
 @router.post("/notes/{note_id}/attachments", response_model=dict)
 def upload_attachment(
     note_id: Annotated[str, Path()],
     db: Db,
     me: CurrentUser,
     file: UploadFile = File(...),
+    # 오프라인에서 먼저 붙인 기기가 정한 id. 응답을 못 받아 다시 보내도 하나만 생긴다.
+    id: Annotated[Optional[uuid_pkg.UUID], Form()] = None,
 ):
     n = db.get(Note, _nid(note_id))
     if not n or n.user_id != me.id:
         raise HTTPException(status_code=404, detail="Not found")
     if n.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Not found")
+
+    if id is not None and (sent_before := db.get(Attachment, id)) is not None:
+        if sent_before.user_id != me.id:
+            raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
+        return _uploaded(sent_before)
 
     content_type = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "application/octet-stream"
     kind = _kind_from_mime(content_type)
@@ -63,7 +80,7 @@ def upload_attachment(
     if len(body) > max_b:
         raise HTTPException(status_code=413, detail="File too large")
 
-    storage_key, abs_path, att_id = build_attachment_path(n.id, file.filename or "attachment", kind)
+    storage_key, abs_path, att_id = build_attachment_path(n.id, file.filename or "attachment", kind, id)
     abs_path.write_bytes(body)
     checksum = hashlib.sha256(body).hexdigest()
 
@@ -73,6 +90,8 @@ def upload_attachment(
         if not write_thumbnail_jpeg(body, thumb_abs):
             thumbnail_key = None  # Pillow not available — skip silently
 
+    # 같은 노트의 본문 저장과 겹치면 서로 상대가 잡은 행을 기다리다 한쪽이 실패한다. 노트 저장과 같은 잠금으로 줄을 세운다.
+    lock_note_names(db, me.id)
     att = Attachment(
         id=att_id,
         user_id=me.id,
@@ -90,12 +109,7 @@ def upload_attachment(
     touch_note(db, n)
     db.commit()
     db.refresh(att)
-    return {
-        "id": str(att.id),
-        "original_filename": att.original_filename,
-        "kind": att.kind,
-        "has_thumbnail": bool(att.thumbnail_path),
-    }
+    return _uploaded(att)
 
 
 @router.delete("/attachments/{attachment_id}", response_model=dict)
@@ -106,6 +120,7 @@ def delete_attachment(attachment_id: Annotated[str, Path()], db: Db, me: Current
     if not a or a.user_id != me.id:
         raise HTTPException(status_code=404, detail="Not found")
     keys = [k for k in (a.storage_path, a.thumbnail_path) if k]
+    lock_note_names(db, me.id)
     note = db.get(Note, a.note_id)
     db.delete(a)
     if note is not None:

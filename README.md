@@ -162,7 +162,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | Markdown 일괄 export (.zip) | ✅ |
 | PWA (홈 화면에 설치) | ✅ HTTPS 도메인일 때 |
 | 여러 기기 동기화 | ✅ 3초 폴링 + 서버 자동 병합. 합치지 못한 내 수정은 「(충돌 사본)」 노트로 보존 — [`docs/SYNC.md`](./docs/SYNC.md) |
-| 오프라인 편집 | 🟡 보관을 켠 기기에서 노트 열기·편집·새 노트·삭제·정리, 연결되면 반영 (첨부는 예정) |
+| 오프라인 편집 | 🟡 보관을 켠 기기에서 노트 열기·편집·새 노트·삭제·정리, 첨부, 연결되면 반영 |
 | 기기 보관 | ✅ 기본 꺼짐. 켠 기기에서만 암호화해 저장, 로그아웃 시 삭제 |
 | AI 가 쓰는 통로 | ✅ AI 연결별 토큰·허용 폴더, 찾기·새 노트·이어 쓰기만. API + MCP. 묶음 단위 취소 — [`docs/AI_CHANNEL.md`](./docs/AI_CHANNEL.md) |
 

@@ -20,7 +20,7 @@ function setup() {
     static now() { return time; }
   }
   // ---------- 기기 ----------
-  const notes = new Map(), drafts = new Map(), kv = new Map(), outbox = new Map();
+  const notes = new Map(), drafts = new Map(), kv = new Map(), outbox = new Map(), files = new Map(), fileInfo = new Map();
   let nextKey = 1;
   const store = {
     active: true,
@@ -35,11 +35,17 @@ function setup() {
     firstOutbox: async () => { const key = Math.min(...outbox.keys()); return outbox.size ? { key, value: clone(outbox.get(key)) } : undefined; },
     listOutbox: async () => [...outbox].sort((a, b) => a[0] - b[0]).map(([key, value]) => ({ key, value: clone(value) })),
     deleteOutbox: async (key) => void outbox.delete(key),
+    putFile: async (info, file) => { files.set(info.id, { ...file }); fileInfo.set(info.id, { ...info }); return true; },
+    getFile: async (id) => { const f = files.get(id); return f && { name: f.name, blob: new Blob([f.bytes], { type: f.type }) }; },
+    listFiles: async () => clone([...fileInfo.values()]), getFileInfo: async (id) => clone(fileInfo.get(id)),
+    putFileInfo: async (info) => void fileInfo.set(info.id, { ...info }),
+    deleteFile: async (id) => { files.delete(id); fileInfo.delete(id); },
   };
   // ---------- 서버 ----------
-  const db = { notes: new Map(), folders: new Map(), tags: new Map(), daily: null };
+  const db = { files: new Map(), notes: new Map(), folders: new Map(), tags: new Map(), daily: null };
   const net = { up: true, loseAnswers: false, fail: null, calls: [] };
   let counter = 0;
+  const lock = { token: null };
   const live = (id) => { const n = db.notes.get(id); if (!n || n.deleted_at) throw new ApiError(404); return n; };
   const taken = (title, folder, id) => [...db.notes.values()].some((n) => !n.deleted_at && n.id !== id && n.title === title && n.folder_id === folder);
   const make = (id, title, content, folder_id, tag_ids = []) => {
@@ -80,6 +86,7 @@ function setup() {
     deleteFolder(id) { if (!db.folders.delete(id)) throw new ApiError(404); for (const n of db.notes.values()) if (n.folder_id === id) n.folder_id = null; return {}; },
     listTags: () => [...db.tags.values()],
     createTag(name, id) { db.tags.set(id, { id, name }); return db.tags.get(id); },
+    downloadAttachment: () => null,
     carryDailyTodos: ({ content }) => ({ content: `${content}\n- [ ] 어제 일`, carried: { items: 1 } }),
     createDailyNote(p) {
       if (db.daily) return { created: false, note_id: db.daily };
@@ -87,19 +94,26 @@ function setup() {
       make(db.daily, p.title, p.content, p.folder_id);
       return { created: true, note_id: db.daily };
     },
+    uploadAttachment(noteId, file, id) {
+      const n = live(noteId);
+      if (!db.files.has(id)) { db.files.set(id, noteId); n.attachments = [...(n.attachments ?? []), { id, original_filename: file.name, size_bytes: file.size }]; }
+      return { id, original_filename: file.name, kind: "attachment", has_thumbnail: false };
+    },
+    deleteAttachment(id) { if (!db.files.delete(id)) throw new ApiError(404); return { ok: true }; },
     syncChanges: () => ({ seq: counter, notes: [], deleted: [], meta_changed: false }),
   };
   const server = Object.fromEntries(Object.entries(handlers).map(([name, handle]) => [name, async (_token, ...args) => {
     if (!net.up) throw new TypeError("fetch failed");
     net.calls.push(name);
     if (net.fail?.(name, ...args)) throw new ApiError(net.fail(name, ...args));
+    if (name === "downloadAttachment") return new Blob(["x".repeat(net.fileSize ?? 1)]);
     const result = clone(handle(...args));
     if (net.loseAnswers) throw new TypeError("connection lost");
     return result;
   }]));
   const context = {
-    exports: {}, crypto: { randomUUID: () => `local-${++counter}` }, Date: FakeDate, console,
-    require: (name) => (name.endsWith("/api") ? { ApiError, StaleUnlockError, api: server } : { offlineStore: store }),
+    exports: {}, File, Blob, crypto: { randomUUID: () => `local-${++counter}` }, Date: FakeDate, console,
+    require: (name) => (name.endsWith("/api") ? { ApiError, StaleUnlockError, api: server } : name.endsWith("/folderUnlock") ? { folderUnlockToken: () => lock.token } : { offlineStore: store }),
   };
   vm.runInNewContext(compiled, context);
   const offline = context.exports.createOfflineApi(server, store);
@@ -111,7 +125,7 @@ function setup() {
   });
   /** 다시 연결되고 다음 폴링이 돈다. */
   const reconnect = async () => { net.up = true; net.loseAnswers = false; await offline.api.syncChanges("t"); };
-  return { api: offline.api, offline, store, notes, drafts, kv, outbox, db, net, events, reconnect, wait: (ms) => { time += ms; } };
+  return { api: offline.api, offline, store, notes, drafts, kv, outbox, files, fileInfo, lock, db, net, events, reconnect, wait: (ms) => { time += ms; } };
 }
 
 const tests = {
@@ -312,6 +326,84 @@ const tests = {
     assert.equal(s.kv.get("folders")[0].parent_id, null);
     await s.reconnect();
     assert.equal(s.db.folders.size, 0);
+  },
+
+  async "첨부: 오프라인에서 붙이면 바로 보이고, 노트 다음에 한 번만 올라간다"() {
+    const s = setup();
+    s.net.up = false;
+    const note = await s.api.createNote("t", { title: "a" });
+    const att = await s.api.uploadAttachment("t", note.id, new File(["그림"], "a.png", { type: "image/png" }));
+    assert.equal(att.kind, "image");
+    assert.equal(await (await s.offline.loadFile("t", note.id, att.id)).text(), "그림");
+    assert.equal(s.notes.get(note.id).attachments[0].id, att.id);
+    s.net.up = true; s.net.loseAnswers = true;
+    await s.offline.sendFiles("t");
+    await s.reconnect(); await new Promise((r) => setTimeout(r, 5));
+    s.wait(60_000);
+    await s.offline.sendFiles("t");
+    assert.deepEqual([...s.db.files], [[att.id, note.id]]);
+    assert.equal(s.fileInfo.get(att.id).queued, false);
+  },
+  async "첨부: 붙인 노트를 지워도 파일은 먼저 올라간다"() {
+    const s = setup();
+    await s.store.putNote({ ...(await s.api.createNote("t", { id: "a", title: "a" })), attachments: [] });
+    s.net.up = false;
+    const att = await s.api.uploadAttachment("t", "a", new File(["x"], "a.txt"));
+    await s.api.deleteNote("t", "a");
+    await s.reconnect();
+    assert.ok(s.db.notes.get("a").deleted_at && s.db.files.has(att.id));
+    assert.equal(s.files.size, 0);
+    assert.equal(s.db.notes.size, 1);
+  },
+  async "첨부: 다른 기기가 노트를 지웠으면 새 노트로 살린다"() {
+    const s = setup();
+    await s.store.putNote({ ...(await s.api.createNote("t", { id: "a", title: "a" })), attachments: [] });
+    s.net.up = false;
+    const att = await s.api.uploadAttachment("t", "a", new File(["x"], "a[1].txt"));
+    s.db.notes.get("a").deleted_at = "x";
+    await s.reconnect(); await new Promise((r) => setTimeout(r, 5));
+    s.wait(60_000);
+    await s.reconnect(); await new Promise((r) => setTimeout(r, 5));
+    const rescued = [...s.db.notes.values()].find((n) => !n.deleted_at);
+    assert.equal(rescued.content, `[a1.txt](attachment://${att.id})\n`);
+    assert.equal(s.db.files.get(att.id), rescued.id);
+  },
+  async "첨부: 너무 크면 한 번만 알리고 기기에 남긴다. 잠긴 폴더면 열 때 올린다"() {
+    const s = setup();
+    for (const id of ["a", "b"]) await s.store.putNote({ ...(await s.api.createNote("t", { id, title: id })), attachments: [] });
+    s.net.up = false;
+    const big = await s.api.uploadAttachment("t", "a", new File(["x"], "big"));
+    const locked = await s.api.uploadAttachment("t", "b", new File(["x"], "locked"));
+    s.net.fail = (name, noteId) => (name !== "uploadAttachment" ? 0 : noteId === "a" ? 413 : s.lock.token ? 0 : 423);
+    await s.reconnect();
+    for (let i = 0; i < 3; i += 1) { s.wait(60_000); await s.offline.sendFiles("t"); await new Promise((r) => setTimeout(r, 5)); }
+    assert.equal(s.events.length, 1);
+    assert.match(s.events[0][1], /'big' 파일을/);
+    assert.equal(s.net.calls.filter((name) => name === "uploadAttachment").length, 2);
+    assert.ok(s.files.has(big.id));
+    s.lock.token = "open";
+    await s.offline.sendFiles("t");
+    assert.ok(s.db.files.has(locked.id));
+  },
+  async "첨부: 사본이 없는 노트(잠근 폴더)의 것은 기기에 두지 않는다"() {
+    const s = setup();
+    assert.ok(await s.offline.loadFile("t", "locked", "f"));
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(s.files.size, 0);
+    s.net.up = false;
+    await assert.rejects(s.api.uploadAttachment("t", "locked", new File(["x"], "a")));
+    assert.equal(s.files.size, 0);
+  },
+  async "첨부: 미리 받되 한도를 지키고, 못 올린 것은 지우지 않는다"() {
+    const s = setup();
+    const MB = 1024 * 1024;
+    const file = (id, size_bytes) => ({ id, original_filename: id, size_bytes });
+    s.notes.set("a", { id: "a", updated_at: "2", attachments: [file("small", 1), file("huge", 11 * MB)] });
+    s.notes.set("b", { id: "b", updated_at: "1", attachments: [file("tail", 5 * MB)] });
+    s.fileInfo.set("mine", { id: "mine", noteId: "z", size: 297 * MB, used: 0, queued: true });
+    s.fileInfo.set("old", { id: "old", noteId: "gone", size: 1, used: 0, queued: false });
+    await s.offline.prefetchFiles("t");
+    assert.deepEqual([...s.fileInfo.keys()].sort(), ["mine", "small"]);
   },
 };
 

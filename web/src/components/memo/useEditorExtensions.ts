@@ -8,7 +8,7 @@ import { languages } from "@codemirror/language-data";
 import type { Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { Folder, NoteDetail } from "@/lib/api";
-import { api } from "@/lib/api";
+import { loadFile } from "@/lib/offlineApi";
 import {
   cmEditorVisualTheme,
   editorBlockTheme,
@@ -138,7 +138,7 @@ export function useEditorExtensions(options: Options) {
     () =>
       memoEditorContextExtension({
         token,
-        apiUrl: api.API_URL,
+        loadFile: (id) => loadFile(token, activeNoteRef.current?.id, id),
         insertFile: (file) => memoEditorInsertFileRef.current(file),
         navigateLink: (title, newTab) => memoEditorNavigateLinkRef.current(title, newTab),
       }),

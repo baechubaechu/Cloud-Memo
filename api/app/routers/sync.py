@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from typing import Annotated, Optional
+from typing import Annotated, List, Optional
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session, defer, selectinload
 from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Note, NoteTombstone, SyncCounter
-from app.routers.notes import list_item
-from app.schemas import SyncChanges
+from app.routers.notes import list_item, note_detail
+from app.schemas import NoteDetail, SyncChanges, SyncNotesRequest
 from app.services import locks
 
 router = APIRouter(prefix="/sync", tags=["sync"])
@@ -67,3 +67,14 @@ def changes(db: Db, me: CurrentUser, since: Optional[int] = Query(default=None, 
         notes=[list_item(n) for n in notes],
         deleted=list(deleted),
     )
+
+
+@router.post("/notes", response_model=List[NoteDetail])
+def notes_by_id(body: SyncNotesRequest, db: Db, me: CurrentUser):
+    """기기 사본용으로 여러 노트를 한 번에 준다. 그 사이 지웠거나 잠긴 노트는 빠진다."""
+    rows = db.scalars(
+        select(Note)
+        .options(selectinload(Note.tags), selectinload(Note.attachments))
+        .where(Note.user_id == me.id, Note.id.in_(body.ids), Note.deleted_at.is_(None))
+    ).unique()
+    return [note_detail(n) for n in rows]

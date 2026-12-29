@@ -39,7 +39,7 @@
 - 토큰은 창의 메모리에만 둔다 (`web/src/lib/folderUnlock.ts`). 서버에 `fetch` 를 직접 쓸 때는 `authHeaders` 를 붙인다.
 - 열고 잠그는 일은 `useFolderLock.ts`. 노트 내용을 화면에 따로 들고 있는 것을 새로 만들면 `clearPanels` 에서 치운다.
 - **기기 보관**: `in_locked` 인 노트는 연 동안에도 기기에 적지 않는다 (`offlineStore.putNote`). 사본의 키를 브라우저가 기억하고 있어
-  잠금 비밀번호 없이 읽히기 때문이다. 그래서 오프라인에서는 잠근 폴더를 열 수도, 그 안에 만들 수도 없다.
+  잠금 비밀번호 없이 읽히기 때문이다. 첨부도 노트 사본이 있을 때만 두므로 함께 빠진다. 그래서 오프라인에서는 잠근 폴더를 열 수도, 그 안에 만들 수도 없다.
 - 예외로 못 보낸 편집은 저장될 때까지 암호화해 기기에 둔다. 폴더가 잠겨 있으면 다음에 열 때 올린다.
 
 시험: `scripts/test_locked_folders.py`, `scripts/test_offline_api.cjs`.

@@ -86,7 +86,7 @@ def _attachment_out(a: Attachment) -> AttachmentOut:
     )
 
 
-def _detail(n: Note) -> NoteDetail:
+def note_detail(n: Note) -> NoteDetail:
     live_attachments = sorted(
         [a for a in n.attachments if a.deleted_at is None],
         key=lambda a: a.created_at,
@@ -280,7 +280,7 @@ def create_note(body: NoteCreate, db: Db, me: CurrentUser):
         sent_before = _load_with_relations(db, body.id, me.id, include_trashed=True)
         if sent_before is None:
             raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
-        return _detail(sent_before)
+        return note_detail(sent_before)
     template = None
     if body.template_id:
         settings = load_settings(db, me)
@@ -306,7 +306,7 @@ def create_note(body: NoteCreate, db: Db, me: CurrentUser):
     db.commit()
     n = _load_with_relations(db, n.id, me.id)
     assert n is not None
-    return _detail(n)
+    return note_detail(n)
 
 
 @router.post("/daily", response_model=DailyNoteResult)
@@ -339,7 +339,7 @@ def get_note(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
     n = _load_with_relations(db, _uid(note_id), me.id)
     if not n:
         raise HTTPException(status_code=404, detail="Not found")
-    return _detail(n)
+    return note_detail(n)
 
 
 @router.patch("/{note_id}", response_model=NoteDetail)
@@ -494,7 +494,7 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
     db.commit()
     n2 = _load_with_relations(db, n.id, me.id)
     assert n2 is not None
-    result = _detail(n2)
+    result = note_detail(n2)
     result.updated_link_note_count = updated_link_note_count
     result.conflict_copy_title = conflict_copy.title if conflict_copy is not None else None
     return result
@@ -530,7 +530,7 @@ def delete_note(note_id: Annotated[str, Path()], db: Db, me: CurrentUser, perman
     if not n or (n.deleted_at is not None and not permanent):
         raise HTTPException(status_code=404, detail="Not found")
     # 응답 스냅샷은 먼저 만든다.
-    out = _detail(n)
+    out = note_detail(n)
     if permanent:
         _hard_delete(db, n)
     else:
@@ -566,7 +566,7 @@ def restore_note(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
     db.commit()
     n2 = _load_with_relations(db, n.id, me.id)
     assert n2 is not None
-    return _detail(n2)
+    return note_detail(n2)
 
 
 # ---------------- backlinks ----------------
@@ -672,4 +672,4 @@ def set_tags(body: NoteTagsBody, note_id: Annotated[str, Path()], db: Db, me: Cu
     db.commit()
     n2 = _load_with_relations(db, n.id, me.id)
     assert n2 is not None
-    return _detail(n2)
+    return note_detail(n2)

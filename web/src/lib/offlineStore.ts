@@ -15,6 +15,7 @@
  *  - notes:  서버에서 내려받은 노트 사본 (암호화).
  *  - drafts: 서버에 아직 닿지 못한 편집과 그 기준점 (암호화).
  *  - outbox: 연결이 없을 때 한 일 (새 노트, 삭제, 이동 등)을 한 순서대로 (암호화). ./offlineApi 가 보낸다.
+ *  - files:  첨부 원본 (암호화). fileInfo 는 그 크기와 어느 노트의 것인지, 아직 안 올렸는지 (내용과 이름 없음, 평문).
  *  - kv:     폴더·태그 목록, 사본을 어디까지 받았는지(cacheSeq) (암호화).
  *  - seqs:   노트 id → change_seq. 사본이 낡았는지 비교용 (내용 없음, 평문).
  */
@@ -31,18 +32,33 @@ export type PendingDraft = {
   updatedAt: number;
 };
 
+export type FileInfo = {
+  id: string;
+  noteId: string;
+  size: number;
+  /** 마지막으로 본 때. 자리가 모자라면 오래된 것부터 지운다. */
+  used: number;
+  /** 아직 서버에 올리지 못했다. 이것이 유일한 원본이므로 올릴 때까지 지우지 않는다. */
+  queued: boolean;
+  /** 서버가 받지 않았다 (너무 큼 등). 다시 보내지 않고 이 기기에만 둔다. */
+  refused?: boolean;
+};
+
 type Sealed = { iv: Uint8Array; data: ArrayBuffer };
 
 const DB_NAME = "cloud-memo-offline";
 // v4: 암호화 도입. 그 전 버전에서 올라오면 이전(평문) 저장소를 모두 지운다.
 // v5: outbox 추가. v4 의 사본과 못 보낸 편집은 그대로 둔다.
-const DB_VERSION = 5;
+// v6: files, fileInfo 추가.
+const DB_VERSION = 6;
 const FIRST_ENCRYPTED_VERSION = 4;
 const DRAFTS = "drafts";
 const NOTES = "notes";
 const KV = "kv";
 const SEQS = "seqs";
 const OUTBOX = "outbox";
+const FILES = "files";
+const FILE_INFO = "fileInfo";
 
 const PREF_KEY = "cloud_memo_keep_on_device";
 const SALT_KEY = "cloud_memo_vault_salt";
@@ -364,7 +380,9 @@ function openDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(SEQS);
         }
         // 키는 넣은 순서대로 커진다 — 보내는 순서가 된다.
-        db.createObjectStore(OUTBOX, { autoIncrement: true });
+        if (!db.objectStoreNames.contains(OUTBOX)) db.createObjectStore(OUTBOX, { autoIncrement: true });
+        db.createObjectStore(FILES);
+        db.createObjectStore(FILE_INFO, { keyPath: "id" });
       };
       req.onsuccess = () => {
         window.clearTimeout(timer);
@@ -471,7 +489,8 @@ function unsentChanged(): void {
 /** 아직 서버에 보내지 못한 편집과 변경의 수. */
 async function countUnsent(): Promise<number> {
   const drafts = await run<number>(DRAFTS, "readonly", (s) => s.count(), 0);
-  return drafts + (await countOutbox());
+  const files = (await listFiles()).filter((file) => file.queued).length;
+  return drafts + files + (await countOutbox());
 }
 
 async function countOutbox(): Promise<number> {
@@ -561,6 +580,7 @@ async function getNote(id: string): Promise<NoteDetail | undefined> {
 async function deleteNote(id: string): Promise<void> {
   await run<undefined>(NOTES, "readwrite", (s) => s.delete(id), undefined);
   await run<undefined>(SEQS, "readwrite", (s) => s.delete(id), undefined);
+  for (const file of await listFiles()) if (file.noteId === id && !file.queued) await deleteFile(file.id);
 }
 
 async function listNotes(): Promise<NoteDetail[]> {
@@ -574,6 +594,67 @@ async function noteSeqs(): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   keys.forEach((key, i) => out.set(String(key), values[i]));
   return out;
+}
+
+// ---------- 첨부 ----------
+
+type SealedFile = { head: Sealed; iv: Uint8Array; data: ArrayBuffer };
+
+async function putFile(info: FileInfo, file: { name: string; type: string; bytes: ArrayBuffer }): Promise<boolean> {
+  const k = vaultKey;
+  if (!k || !isActive()) return false;
+  try {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv as BufferSource }, k, file.bytes);
+    const row: SealedFile = { head: await seal(k, { name: file.name, type: file.type }), iv, data };
+    const db = await openDb();
+    if (!db || k !== vaultKey || !isActive()) return false;
+    const stored = await new Promise<boolean>((resolve) => {
+      const tx = db.transaction([FILES, FILE_INFO], "readwrite");
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+      tx.objectStore(FILES).put(row, info.id);
+      tx.objectStore(FILE_INFO).put(info);
+    });
+    unsentChanged();
+    return stored;
+  } catch {
+    return false;
+  }
+}
+
+async function getFile(id: string): Promise<{ name: string; blob: Blob } | undefined> {
+  const k = vaultKey;
+  const row = await run<SealedFile | undefined>(FILES, "readonly", (s) => s.get(id), undefined);
+  if (!k || !row) return undefined;
+  const head = await unseal<{ name: string; type: string }>(k, row.head);
+  if (!head) return undefined;
+  try {
+    const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: row.iv as BufferSource }, k, row.data);
+    return { name: head.name, blob: new Blob([bytes], { type: head.type }) };
+  } catch {
+    return undefined;
+  }
+}
+
+async function listFiles(): Promise<FileInfo[]> {
+  return run<FileInfo[]>(FILE_INFO, "readonly", (s) => s.getAll(), []);
+}
+
+async function getFileInfo(id: string): Promise<FileInfo | undefined> {
+  return run<FileInfo | undefined>(FILE_INFO, "readonly", (s) => s.get(id), undefined);
+}
+
+async function putFileInfo(info: FileInfo): Promise<void> {
+  await run<IDBValidKey>(FILE_INFO, "readwrite", (s) => s.put(info), info.id);
+  unsentChanged();
+}
+
+async function deleteFile(id: string): Promise<void> {
+  await run<undefined>(FILES, "readwrite", (s) => s.delete(id), undefined);
+  await run<undefined>(FILE_INFO, "readwrite", (s) => s.delete(id), undefined);
+  unsentChanged();
 }
 
 // ---------- kv ----------
@@ -614,6 +695,12 @@ export const offlineStore = {
   firstOutbox,
   listOutbox,
   deleteOutbox,
+  putFile,
+  getFile,
+  listFiles,
+  getFileInfo,
+  putFileInfo,
+  deleteFile,
   isSupported,
   keepOnDevice,
   setKeepOnDevice,

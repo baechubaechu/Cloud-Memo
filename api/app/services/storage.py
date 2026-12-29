@@ -42,11 +42,13 @@ def safe_name(name: str) -> str:
     return s or "file"
 
 
-def build_attachment_path(note_id: uuid.UUID, original_name: str, kind: AttachmentKind) -> Tuple[str, Path, uuid.UUID]:
+def build_attachment_path(
+    note_id: uuid.UUID, original_name: str, kind: AttachmentKind, att_id: uuid.UUID | None = None
+) -> Tuple[str, Path, uuid.UUID]:
     root = upload_root()
     base = root / KIND_DIRS[kind] / str(note_id)
     base.mkdir(parents=True, exist_ok=True)
-    att_id = uuid.uuid4()
+    att_id = att_id or uuid.uuid4()
     abs_path = (base / f"{att_id.hex}_{safe_name(original_name)}").resolve()
     rel_key = abs_path.relative_to(root.resolve()).as_posix()
     return rel_key, abs_path, att_id

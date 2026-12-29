@@ -299,7 +299,12 @@ const SYNC_TIMEOUT_MS = 8_000;
 
 function timeoutSignal(path: string): AbortSignal | undefined {
   if (!NOTE_PATHS.test(path) || typeof AbortSignal === "undefined" || !AbortSignal.timeout) return undefined;
-  return AbortSignal.timeout(path.startsWith("/api/sync") ? SYNC_TIMEOUT_MS : NOTE_TIMEOUT_MS);
+  return AbortSignal.timeout(path.startsWith("/api/sync/changes") ? SYNC_TIMEOUT_MS : NOTE_TIMEOUT_MS);
+}
+
+/** 앞단(Caddy)만 답하고 API 는 꺼져 있다 (배포로 다시 켜는 중 등). 닿지 않은 것과 같게 다룬다. */
+function unreachable(resp: Response, data: { detail?: unknown } | null): boolean {
+  return [502, 503, 504].includes(resp.status) && !data?.detail;
 }
 
 async function fetchJson(path: string, init: RequestInit = {}, token?: string) {
@@ -310,8 +315,7 @@ async function fetchJson(path: string, init: RequestInit = {}, token?: string) {
     headers: { ...authHeader(token), ...(init.headers || {}) },
   });
   const data = await parseJson(resp);
-  // 앞단(Caddy)만 답하고 API 는 꺼져 있다 (배포로 다시 켜는 중 등). 닿지 않은 것과 같게 다룬다.
-  if ([502, 503, 504].includes(resp.status) && !data?.detail) throw new TypeError("서버에 닿지 않음");
+  if (unreachable(resp, data)) throw new TypeError("서버에 닿지 않음");
   if (!resp.ok) throw new ApiError(String(data?.detail || resp.statusText), resp.status, data);
   // 기다리는 사이 다시 잠갔으면 열려 있을 때의 응답을 화면에 되살리지 않는다.
   if (unlock && !folderUnlockToken()) throw new StaleUnlockError();
@@ -557,8 +561,9 @@ async function setNoteTags(token: string, id: string, tag_ids: string[]) {
   ) as Promise<NoteDetail>;
 }
 
-async function uploadAttachment(token: string, noteId: string, file: File) {
+async function uploadAttachment(token: string, noteId: string, file: File, id?: string) {
   const fd = new FormData();
+  if (id) fd.append("id", id);
   fd.append("file", file);
   const resp = await fetch(`${API_URL}/api/notes/${noteId}/attachments`, {
     method: "POST",
@@ -566,6 +571,7 @@ async function uploadAttachment(token: string, noteId: string, file: File) {
     body: fd,
   });
   const data = await parseJson(resp);
+  if (unreachable(resp, data)) throw new TypeError("서버에 닿지 않음");
   if (!resp.ok) throw new ApiError(String(data?.detail || resp.statusText), resp.status, data);
   return data as { id: string; original_filename: string; kind: string; has_thumbnail: boolean };
 }
@@ -580,6 +586,23 @@ function attachmentUrl(id: string) {
 
 function attachmentThumbnailUrl(id: string) {
   return `${API_URL}/api/attachments/${id}/thumbnail`;
+}
+
+/** 첨부 원본. 서버에 없으면 ApiError. */
+async function downloadAttachment(token: string, id: string): Promise<Blob> {
+  const resp = await fetch(attachmentUrl(id), { headers: authHeaders(token) });
+  if (unreachable(resp, null)) throw new TypeError("서버에 닿지 않음");
+  if (!resp.ok) throw new ApiError(resp.statusText, resp.status, null);
+  return resp.blob();
+}
+
+/** 기기 사본용으로 여러 노트를 한 번에 받는다 (100개까지). 지워졌거나 잠긴 노트는 빠진다. */
+async function syncNotes(token: string, ids: string[]) {
+  return fetchJson(
+    "/api/sync/notes",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) },
+    token,
+  ) as Promise<NoteDetail[]>;
 }
 
 async function syncChanges(token: string, since?: number) {
@@ -752,6 +775,8 @@ export const api = {
   deleteAttachment,
   attachmentUrl,
   attachmentThumbnailUrl,
+  downloadAttachment,
+  syncNotes,
   storageUsage,
   syncChanges,
   listAgentConnections,

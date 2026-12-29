@@ -3,7 +3,7 @@
 
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 import type { Attachment } from "@/lib/api";
-import { api } from "@/lib/offlineApi";
+import { api, getNoteOrCopy } from "@/lib/offlineApi";
 import { buildAttachmentMarker, insertMarkerAtCursor } from "./editorInsert";
 import { useAudioRecorder } from "./useAudioRecorder";
 import type { EditorSession } from "./useEditorSession";
@@ -47,7 +47,7 @@ export function useAttachments(options: Options) {
       insertMarkerAtCursor(editorViewRef.current, buildAttachmentMarker({ ...att }), at);
       // 첨부 패널이 새 항목을 보이게끔 활성 노트 메타만 다시 가져온다.
       try {
-        const fresh = await api.getNote(token, activeNoteId);
+        const fresh = await getNoteOrCopy(token, activeNoteId);
         setActiveNote(fresh);
       } catch {
         /* 메타 갱신 실패는 치명적이지 않음 */

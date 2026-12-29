@@ -277,6 +277,10 @@ class NoteTagsBody(BaseModel):
     tag_ids: List[uuid.UUID]
 
 
+class SyncNotesRequest(BaseModel):
+    ids: List[uuid.UUID] = Field(max_length=100)
+
+
 class SyncChanges(BaseModel):
     """`since` 이후 바뀐 것. 클라이언트는 다음 폴링에 `seq` 를 다시 보낸다."""
 
