@@ -5,7 +5,6 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -37,8 +36,6 @@ import java.net.URL;
  * 여기서는 화면이 혼자 못 하는 것만 한다: 파일 고르기, 마이크 허락, 내려받기, 바깥 링크, 뒤로 가기.
  */
 public class MainActivity extends Activity {
-    private static final String PREFS = "app";
-    private static final String KEY_ADDRESS = "address";
     private static final int REQUEST_FILES = 1;
     private static final int REQUEST_MICROPHONE = 2;
 
@@ -61,20 +58,33 @@ public class MainActivity extends Activity {
         setContentView(root);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
 
-        address = Address.clean(prefs().getString(KEY_ADDRESS, BuildConfig.DEFAULT_ADDRESS), BuildConfig.DEBUG);
+        address = Session.address(this);
         if (address == null) askAddress(null);
         else start(linkOf(getIntent()));
     }
 
-    private SharedPreferences prefs() {
-        return getSharedPreferences(PREFS, MODE_PRIVATE);
+    /** 앱 아이콘의 바로 가기나 홈 화면 위젯이 연 것이면 화면에 넘길 주소 뒷부분, 아니면 "". */
+    static String linkOf(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data == null || !"cloudmemo".equals(data.getScheme())) return "";
+        String where = data.getSchemeSpecificPart();
+        if ("today".equals(where)) return "?today=1";
+        if ("new".equals(where)) return "?new=1";
+        if (where != null && where.matches("note/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) return "?note=" + where.substring(5);
+        return "";
     }
 
-    /** 앱 아이콘의 바로 가기가 연 것이면 화면에 넘길 주소 뒷부분, 아니면 "". */
-    private static String linkOf(Intent intent) {
-        Uri data = intent == null ? null : intent.getData();
-        if (data != null && "cloudmemo".equals(data.getScheme()) && "today".equals(data.getSchemeSpecificPart())) return "?today=1";
-        return "";
+    /** 화면이 가진 로그인 표를 위젯도 쓸 수 있게 받아 둔다. 로그아웃했으면 지운다. */
+    private void rememberLogin() {
+        if (web == null || problem != null || !ours(Uri.parse(String.valueOf(web.getUrl())))) return;
+        // 메모 화면이 아닌 것(열지 못했다는 화면 등)이 떠 있으면 "?" 가 온다. 그때는 받아 둔 것을 그대로 둔다.
+        String ask = "(function(){try{return location.origin===" + org.json.JSONObject.quote(address)
+                + "?localStorage.getItem('cloud_memo_token'):'?'}catch(e){return '?'}})()";
+        web.evaluateJavascript(ask, answer -> {
+            if ("\"?\"".equals(answer)) return;
+            Session.setToken(getApplicationContext(), Session.tokenFromPage(answer));
+            TodayWidget.refresh(getApplicationContext());
+        });
     }
 
     private void start(String link) {
@@ -155,6 +165,7 @@ public class MainActivity extends Activity {
                     showProblem();
                 } else if (!loadFailed) {
                     hideProblem();
+                    rememberLogin();
                 }
             });
         }
@@ -278,6 +289,8 @@ public class MainActivity extends Activity {
         // 다른 앱으로 가면 언제든 꺼질 수 있으니 쓰던 글을 바로 저장시킨다.
         if (web != null) {
             web.evaluateJavascript("window.cloudMemoHost && window.cloudMemoHost.save()", null);
+            // 위젯은 앱에서 나올 때 다시 읽는다. 방금 저장시킨 글이 서버에 닿을 틈을 준다.
+            root.postDelayed(this::rememberLogin, 1500);
             web.onPause();
         }
         super.onPause();
@@ -417,7 +430,7 @@ public class MainActivity extends Activity {
     private void useAddress(String typed) {
         boolean changed = address != null && !address.equals(typed);
         address = typed;
-        prefs().edit().putString(KEY_ADDRESS, typed).apply();
+        Session.setAddress(this, typed);
         if (changed && web != null) {
             // 다른 서버의 화면을 이어 쓰지 않게 창을 새로 만든다. 앞 주소의 로그인과 사본은 그 주소 몫으로 남는다.
             root.removeView(web);

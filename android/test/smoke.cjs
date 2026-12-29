@@ -201,6 +201,19 @@ async function main() {
     body: JSON.stringify({ content: `위\n\n![pc.png](attachment://${photo.id})\n\n[${tag}.bin](attachment://${file.id})\n\n아래` }),
   });
 
+  // 홈 화면 위젯이 읽을 오늘 노트. 날짜는 폰의 오늘이다.
+  const day = adb("shell", "date", "+%F").trim();
+  const folder = await (await fetch(`${API}/api/folders`, { method: "POST", headers: json, body: JSON.stringify({ name: `${tag}매일` }) })).json();
+  const settings = await (await fetch(`${API}/api/templates`, {
+    method: "POST", headers: json,
+    body: JSON.stringify({ name: `${tag}매일`, title: "", content: "", daily: true, daily_auto: false, target_folder_id: folder.id }),
+  })).json();
+  const template = settings.templates.find((entry) => entry.name === `${tag}매일`);
+  const todayNote = await (await fetch(`${API}/api/notes`, {
+    method: "POST", headers: json,
+    body: JSON.stringify({ title: day, folder_id: folder.id, content: `# 오늘\n\n## Todos\n- [ ] ${tag}우유\n- [x] ${tag}빨래\n- ${tag}산책\n\n## 메모\n- 할 일 아님\n` }),
+  })).json();
+
   await serverUp();
   adb("reverse", "tcp:3000", "tcp:3000");
   // 갓 켠 가상 폰은 1~2분 뒤 구글 플레이 서비스가 스스로 갱신하며 다시 켜지고, 안드로이드는 그 글꼴 제공자에
@@ -310,13 +323,81 @@ async function main() {
   check("바깥 링크를 눌러도 앱에는 메모 화면이 남음", still.startsWith("http://localhost:3000/memo"), `${still} | ${focus}`);
   check("바깥 링크가 다른 앱에서 열림", !focus.includes(PACKAGE), focus);
 
-  // 8. 아이콘의 「오늘 노트」 바로 가기. 무엇이 열리는지는 템플릿 설정에 달려 있어 화면만 남긴다.
+  // 8. 아이콘의 「오늘 노트」 바로 가기.
+  const openTitle = () => page(`return document.querySelector("main input")?.value`);
   launch("-a", "android.intent.action.VIEW", "-d", "cloudmemo:today");
-  await sleep(4000);
-  console.log("오늘 노트 바로 가기 뒤:", JSON.stringify(await page(`return [location.href, document.querySelector("main input")?.value]`).catch(String)));
+  await until("오늘 노트", async () => (await openTitle()) === day, 20)
+    .then(() => check("「오늘 노트」 바로 가기가 오늘 노트를 엶", true), (error) => check("「오늘 노트」 바로 가기가 오늘 노트를 엶", false, String(error)));
   shot("today");
 
-  // 9. 한 번도 연 적 없는 기기가 연결 없이 켜지면 안내 화면이 나오고, 연결된 뒤 「다시 열기」로 열린다.
+  // 9. 홈 화면 위젯. 홈 화면 대신 시험 빌드의 WidgetHostActivity 가 위젯을 띄운다.
+  const ui = () => {
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");
+    return adb("shell", "cat", "/sdcard/ui.xml");
+  };
+  const boundsOf = (xml, attribute, value) => {
+    const node = xml.split("<node").find((entry) => entry.includes(`${attribute}="${value}"`));
+    const found = node && node.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    return found ? found.slice(1).map(Number) : null;
+  };
+  const tap = async (attribute, value) => {
+    const box = await until(`위젯의 ${value}`, () => boundsOf(ui(), attribute, value), 20);
+    adb("shell", "input", "tap", String((box[0] + box[2]) / 2), String((box[1] + box[3]) / 2));
+  };
+  const showWidget = () => adb("shell", "am", "start", "-W", "-n", `${PACKAGE}/app.cloudmemo.WidgetHostActivity`);
+  const noteNow = async () => (await get(`/api/notes/${todayNote.id}`)).content;
+  const verdict = (name, wait) => wait.then(() => check(name, true), (error) => check(name, false, String(error)));
+
+  adb("shell", "appwidget", "grantbind", "--package", PACKAGE, "--user", "0");
+  showWidget();
+  const first = await until("위젯의 할 일", () => {
+    const xml = ui();
+    return xml.includes(`${tag}우유`) ? xml : null;
+  }, 40).catch((error) => String(error) + ui().replace(/<node[^>]*text=""[^>]*>/g, "").slice(0, 1500));
+  check("위젯에 오늘 노트의 할 일이 보임", [`${tag}우유`, `${tag}산책`, `${tag}빨래`].every((text) => first.includes(`text="${text}"`)) && !first.includes("할 일 아님"), first.slice(0, 300));
+  check("위젯에서 안 끝낸 일이 끝낸 일보다 위", first.indexOf(`${tag}산책`) < first.indexOf(`${tag}빨래`), "");
+  shot("widget");
+
+  await tap("content-desc", `한 것으로: ${tag}우유`);
+  await verdict("위젯에서 체크하면 노트에 체크됨", until("체크된 노트", async () => (await noteNow()).includes(`- [x] ${tag}우유`), 20));
+  await verdict("체크한 것이 위젯에 보임", until("체크된 위젯", () => ui().includes(`안 한 것으로: ${tag}우유`), 20));
+  await tap("content-desc", `한 것으로: ${tag}산책`);
+  await verdict("글머리표 할 일도 체크됨", until("체크된 노트", async () => (await noteNow()).includes(`- [x] ${tag}산책`), 20));
+  await tap("content-desc", `안 한 것으로: ${tag}빨래`);
+  await verdict("체크를 다시 풀 수 있음", until("체크 풀린 노트", async () => (await noteNow()).includes(`- [ ] ${tag}빨래`), 20));
+  check("다른 줄은 그대로", (await noteNow()).includes("## 메모\n- 할 일 아님"), await noteNow());
+  await sleep(1500);
+  shot("widget-checked");
+
+  const before = (await get("/api/notes")).length;
+  await tap("content-desc", "새 노트");
+  await verdict("위젯의 ＋ 가 앱에서 새 노트를 엶", until("새 노트", async () => {
+    const title = await openTitle();
+    return focused().includes("MainActivity") && title !== undefined && title !== day && (await get("/api/notes")).length === before + 1;
+  }, 30));
+  showWidget();
+  await tap("text", `${tag}빨래`);
+  await verdict("위젯의 할 일 글을 누르면 그 노트가 열림", until("오늘 노트", async () => focused().includes("MainActivity") && (await openTitle()) === day, 30));
+
+  showWidget();
+  serverDown();
+  await tap("content-desc", "새로 고침");
+  const offline = await until("연결 안 됨 표시", () => {
+    const xml = ui();
+    return xml.includes('text="연결 안 됨"') ? xml : null;
+  }, 40).catch((error) => String(error));
+  check("연결이 없으면 위젯이 마지막 내용을 그대로 두고 알려 줌", offline.includes('text="연결 안 됨"') && offline.includes(`${tag}우유`), offline.slice(0, 200));
+  shot("widget-offline");
+  await serverUp();
+  await tap("content-desc", "새로 고침");
+  await verdict("다시 연결되면 위젯이 새로 읽음", until("연결 표시가 사라짐", () => {
+    const xml = ui();
+    return !xml.includes('text="연결 안 됨"') && xml.includes(`${tag}우유`);
+  }, 40));
+  launch();
+  await sleep(1500);
+
+  // 10. 한 번도 연 적 없는 기기가 연결 없이 켜지면 안내 화면이 나오고, 연결된 뒤 「다시 열기」로 열린다.
   serverDown();
   adb("shell", "pm", "clear", PACKAGE);
   launch();
@@ -337,8 +418,10 @@ async function main() {
   check("앱이 죽은 적 없음", crashes.length === 0, crashes.slice(0, 5).join(" / "));
 
   for (const entry of await get("/api/notes")) {
-    if (entry.title.startsWith(tag)) await fetch(`${API}/api/notes/${entry.id}`, { method: "DELETE", headers: auth });
+    if (entry.title.startsWith(tag) || entry.folder_id === folder.id) await fetch(`${API}/api/notes/${entry.id}`, { method: "DELETE", headers: auth });
   }
+  if (template) await fetch(`${API}/api/templates/${template.id}`, { method: "DELETE", headers: auth });
+  await fetch(`${API}/api/folders/${folder.id}`, { method: "DELETE", headers: auth });
 }
 
 // 기다리던 답이 영영 오지 않아도 조용히 "성공"으로 끝나지 않게 한다.

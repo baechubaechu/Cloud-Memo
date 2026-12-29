@@ -2,6 +2,8 @@
 <resources>
     <color name="paper">#FBFAF8</color>
     <color name="ink">#101727</color>
+    <color name="faint">#6B7280</color>
+    <color name="accent">#0F7B5C</color>
 
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/paper</item>

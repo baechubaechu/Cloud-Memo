@@ -1,5 +1,5 @@
 // 앱 바깥에서 온 부탁을 받는다.
-// - 주소(/memo?note=, ?today=1): 처음 열 때 한 번. 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
+// - 주소(/memo?note=, ?today=1, ?new=1): 처음 열 때 한 번. 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
 //   노트는 폴더와 템플릿 설정을 읽은 뒤에 연다. 새로고침할 때 또 열지 않게 주소는 지운다.
 // - window.cloudMemoHost: Windows 앱(desktop/)과 안드로이드 앱(android/)이 떠 있는 화면을 새로 열지 않고 노트를 옮기거나
 //   저장시킨다. 안드로이드 앱은 뒤로 가기 단추를 눌렀을 때 back() 으로 열린 창부터 닫게 한다.
@@ -13,6 +13,7 @@ type Options = {
   ready: boolean;
   openNote: (id: string) => void;
   openToday: () => void;
+  newNote: () => void;
   saveNow: () => void;
   /** 맨 위에 열린 것(창, 메뉴, 서랍)을 하나 닫는다. 닫을 것이 없었으면 false. */
   closeTop: () => boolean;
@@ -30,18 +31,22 @@ export function useAppLinks({ ready, ...options }: Options) {
   const handlers = useStableHandlers(options);
   const readyRef = useRef(ready);
   readyRef.current = ready;
-  const todayPendingRef = useRef(false);
+  // 준비되기 전에 온 부탁. 폴더와 템플릿 설정을 읽은 뒤에 한다.
+  const pendingRef = useRef<"today" | "new" | null>(null);
 
   useEffect(() => {
     if (!window.location.search) return;
-    todayPendingRef.current = parseMemoLink(window.location.search).today;
+    const link = parseMemoLink(window.location.search);
+    pendingRef.current = link.today ? "today" : link.newNote ? "new" : null;
     window.history.replaceState(window.history.state, "", window.location.pathname);
   }, []);
 
   useEffect(() => {
-    if (!ready || !todayPendingRef.current) return;
-    todayPendingRef.current = false;
-    handlers.openToday();
+    const pending = pendingRef.current;
+    if (!ready || !pending) return;
+    pendingRef.current = null;
+    if (pending === "today") handlers.openToday();
+    else handlers.newNote();
   }, [handlers, ready]);
 
   useEffect(() => {
@@ -49,8 +54,10 @@ export function useAppLinks({ ready, ...options }: Options) {
       open: (search) => {
         const link = parseMemoLink(search);
         if (link.noteId) handlers.openNote(link.noteId);
-        else if (link.today && readyRef.current) handlers.openToday();
-        else if (link.today) todayPendingRef.current = true;
+        else if (!link.today && !link.newNote) return true;
+        else if (!readyRef.current) pendingRef.current = link.today ? "today" : "new";
+        else if (link.today) handlers.openToday();
+        else handlers.newNote();
         return true;
       },
       save: () => {

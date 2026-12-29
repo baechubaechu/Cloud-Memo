@@ -1,0 +1,221 @@
+package app.cloudmemo;
+
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Paint;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.RemoteViews;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * 홈 화면 위젯 「오늘」: 오늘의 일정과 오늘 노트의 할 일. 할 일은 여기서 바로 체크하고, 날짜를 누르면 오늘 노트가,
+ * ＋ 를 누르면 새 노트가 앱에서 열린다.
+ *
+ * 내용은 따로 저장하지 않고 그릴 때마다 서버에서 읽는다. 읽지 못하면 마지막으로 그린 것을 그대로 두고 "연결 안 됨"만 적는다.
+ * 읽는 때: 30분마다(today_widget.xml), 앱에서 나올 때, 새로 고침을 누를 때, 자정이 지났을 때.
+ */
+public class TodayWidget extends AppWidgetProvider {
+    private static final String REFRESH = "app.cloudmemo.widget.REFRESH";
+    private static final String TOGGLE = "app.cloudmemo.widget.TOGGLE";
+    private static final String EXTRA_NOTE = "note";
+    private static final String EXTRA_LINE = "line";
+    private static final String EXTRA_TEXT = "text";
+
+    /** 한 번에 하나씩 한다. 체크를 연달아 눌러도 순서대로 저장된다. */
+    private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+
+    @Override
+    public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
+        inBackground(() -> draw(context));
+    }
+
+    @Override
+    public void onAppWidgetOptionsChanged(Context context, AppWidgetManager manager, int id, Bundle options) {
+        inBackground(() -> draw(context));
+    }
+
+    @Override
+    public void onReceive(Context context, Intent intent) {
+        String action = intent.getAction();
+        if (REFRESH.equals(action)) {
+            inBackground(() -> draw(context));
+        } else if (TOGGLE.equals(action)) {
+            String note = intent.getStringExtra(EXTRA_NOTE);
+            int line = intent.getIntExtra(EXTRA_LINE, -1);
+            String text = intent.getStringExtra(EXTRA_TEXT);
+            inBackground(() -> {
+                try {
+                    if (note != null) WidgetData.toggle(context, note, line, text);
+                } catch (Exception e) {
+                    // 저장하지 못했다. 아래에서 다시 읽으면 체크가 그대로인 것이 보인다.
+                }
+                draw(context);
+            });
+        } else {
+            super.onReceive(context, intent);
+        }
+    }
+
+    /** 방송을 받은 동안에는 오래 걸리는 일을 할 수 없어, 끝날 때까지 살려 두라고 하고 다른 스레드에서 한다. */
+    private void inBackground(Runnable work) {
+        PendingResult result = goAsync();
+        WORK.execute(() -> {
+            try {
+                work.run();
+            } finally {
+                result.finish();
+            }
+        });
+    }
+
+    /** 앱 쪽에서 부른다 (로그인이 바뀌었을 때, 앱에서 나올 때). */
+    static void refresh(Context context) {
+        Context app = context.getApplicationContext();
+        if (ids(app).length > 0) WORK.execute(() -> draw(app));
+    }
+
+    private static int[] ids(Context context) {
+        return AppWidgetManager.getInstance(context).getAppWidgetIds(new ComponentName(context, TodayWidget.class));
+    }
+
+    private static void draw(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        int[] ids = ids(context);
+        if (ids.length == 0) return;
+        WidgetData data = WidgetData.load(context);
+        if (data.state == WidgetData.State.EXPIRED) Session.setToken(context, null);
+        for (int id : ids) {
+            if (data.state == WidgetData.State.OFFLINE) {
+                // 마지막으로 그린 내용은 그대로 둔다.
+                RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
+                header(context, views, "연결 안 됨");
+                manager.partiallyUpdateAppWidget(id, views);
+            } else {
+                manager.updateAppWidget(id, build(context, data, rowsFor(manager.getAppWidgetOptions(id))));
+            }
+        }
+        atMidnight(context);
+    }
+
+    /** 위젯 높이에 들어가는 줄 수. */
+    private static int rowsFor(Bundle options) {
+        int height = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
+        if (height <= 0) height = 180;
+        return Math.max(2, (height - 56) / 32);
+    }
+
+    private static void header(Context context, RemoteViews views, String status) {
+        views.setTextViewText(R.id.widget_date, new SimpleDateFormat("M월 d일 EEEE", Locale.KOREAN).format(new Date()));
+        views.setTextViewText(R.id.widget_status, status);
+        views.setOnClickPendingIntent(R.id.widget_today, open(context, "today"));
+        views.setOnClickPendingIntent(R.id.widget_new, open(context, "new"));
+        views.setOnClickPendingIntent(R.id.widget_refresh, PendingIntent.getBroadcast(context, 0,
+                new Intent(context, TodayWidget.class).setAction(REFRESH), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+    }
+
+    private static RemoteViews build(Context context, WidgetData data, int rows) {
+        String name = context.getPackageName();
+        RemoteViews views = new RemoteViews(name, R.layout.widget);
+        header(context, views, data.state == WidgetData.State.READY ? new SimpleDateFormat("H:mm", Locale.KOREAN).format(new Date()) : "");
+        views.removeAllViews(R.id.widget_rows);
+
+        String message = null;
+        if (data.state == WidgetData.State.NO_ADDRESS || data.state == WidgetData.State.NO_LOGIN) message = "앱을 열어 로그인하면 오늘 할 일이 보입니다.";
+        else if (data.state == WidgetData.State.EXPIRED) message = "로그인이 풀렸습니다. 앱을 열어 다시 로그인해 주세요.";
+        if (message != null) {
+            views.addView(R.id.widget_rows, note(context, message, open(context, "app")));
+            return views;
+        }
+
+        // 일정은 많아도 줄의 절반까지만 쓴다. 남는 줄은 안 끝낸 할 일부터 채운다.
+        List<WidgetData.Todo> todos = new ArrayList<>();
+        for (WidgetData.Todo todo : data.todos) if (!todo.checked) todos.add(todo);
+        for (WidgetData.Todo todo : data.todos) if (todo.checked) todos.add(todo);
+        int eventRows = Math.min(data.events.size(), todos.isEmpty() ? rows : Math.max(1, rows / 2));
+        for (int i = 0; i < eventRows; i++) {
+            WidgetData.Event event = data.events.get(i);
+            RemoteViews row = new RemoteViews(name, R.layout.widget_event);
+            boolean last = i == eventRows - 1 && data.events.size() > eventRows;
+            row.setTextViewText(R.id.widget_event_time, event.time);
+            row.setTextViewText(R.id.widget_event_title, last ? event.title + "  외 " + (data.events.size() - eventRows) + "개" : event.title);
+            row.setOnClickPendingIntent(R.id.widget_event, open(context, "app"));
+            views.addView(R.id.widget_rows, row);
+        }
+
+        int left = rows - eventRows;
+        if (todos.isEmpty()) {
+            String empty = !data.configured ? "앱에서 오늘 노트 템플릿을 정하면 할 일이 보입니다."
+                    : data.noteId == null ? "오늘 노트가 아직 없습니다. 눌러서 만드세요."
+                    : "오늘 노트에 할 일이 없습니다.";
+            if (left > 0 || data.events.isEmpty()) views.addView(R.id.widget_rows, note(context, empty, open(context, "today")));
+            return views;
+        }
+        boolean more = todos.size() > left;
+        int shown = more ? Math.max(0, left - 1) : todos.size();
+        for (int i = 0; i < shown; i++) {
+            WidgetData.Todo todo = todos.get(i);
+            RemoteViews row = new RemoteViews(name, R.layout.widget_todo);
+            row.setImageViewResource(R.id.widget_todo_box, todo.checked ? R.drawable.widget_box_checked : R.drawable.widget_box);
+            row.setContentDescription(R.id.widget_todo_box, (todo.checked ? "안 한 것으로: " : "한 것으로: ") + todo.text);
+            row.setTextViewText(R.id.widget_todo_text, todo.text);
+            row.setTextColor(R.id.widget_todo_text, context.getColor(todo.checked ? R.color.faint : R.color.ink));
+            row.setInt(R.id.widget_todo_text, "setPaintFlags", Paint.ANTI_ALIAS_FLAG | (todo.checked ? Paint.STRIKE_THRU_TEXT_FLAG : 0));
+            Intent toggle = new Intent(context, TodayWidget.class).setAction(TOGGLE)
+                    .setData(Uri.parse("cloudmemo:toggle/" + data.noteId + "/" + todo.line))
+                    .putExtra(EXTRA_NOTE, data.noteId).putExtra(EXTRA_LINE, todo.line).putExtra(EXTRA_TEXT, todo.text);
+            row.setOnClickPendingIntent(R.id.widget_todo_box,
+                    PendingIntent.getBroadcast(context, 0, toggle, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            row.setOnClickPendingIntent(R.id.widget_todo_text, open(context, "note/" + data.noteId));
+            views.addView(R.id.widget_rows, row);
+        }
+        if (more) {
+            int open = 0;
+            for (int i = shown; i < todos.size(); i++) if (!todos.get(i).checked) open++;
+            int rest = todos.size() - shown;
+            views.addView(R.id.widget_rows, note(context, open > 0 ? "할 일 " + open + "개 더" : "끝낸 일 " + rest + "개", open(context, "note/" + data.noteId)));
+        }
+        return views;
+    }
+
+    private static RemoteViews note(Context context, String text, PendingIntent click) {
+        RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.widget_note);
+        row.setTextViewText(R.id.widget_note, text);
+        row.setOnClickPendingIntent(R.id.widget_note, click);
+        return row;
+    }
+
+    /** 앱을 여는 누름. where: "today", "new", "note/<id>", "app". MainActivity.linkOf 가 읽는다. */
+    private static PendingIntent open(Context context, String where) {
+        Intent intent = new Intent(context, MainActivity.class).setAction(Intent.ACTION_VIEW)
+                .setData(Uri.parse("cloudmemo:" + where)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** 날이 바뀌면 다시 그린다. 정확한 시각이 아니어도 된다. */
+    private static void atMidnight(Context context) {
+        Calendar next = Calendar.getInstance();
+        next.add(Calendar.DAY_OF_YEAR, 1);
+        next.set(Calendar.HOUR_OF_DAY, 0);
+        next.set(Calendar.MINUTE, 0);
+        next.set(Calendar.SECOND, 20);
+        AlarmManager alarms = context.getSystemService(AlarmManager.class);
+        if (alarms == null) return;
+        alarms.set(AlarmManager.RTC, next.getTimeInMillis(), PendingIntent.getBroadcast(context, 1,
+                new Intent(context, TodayWidget.class).setAction(REFRESH), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+    }
+}

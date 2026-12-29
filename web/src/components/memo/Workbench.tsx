@@ -1011,6 +1011,10 @@ export function MemoWorkbench({
       void goToTabs((state) => revealNote(state, id));
     },
     openToday: () => void handleOpenTodayNote(),
+    newNote: () => {
+      setCalendarOpen(false);
+      void handleNewNote();
+    },
     saveNow: () => flushAutosaveRef.current(),
     closeTop: () => {
       if (modalOpen || palette.open) {

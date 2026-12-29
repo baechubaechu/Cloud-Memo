@@ -39,7 +39,9 @@ assert.equal(addTodo("## Todos\n- [ ] a\n  설명\n", "b"), "## Todos\n- [ ] a\n
 
 // 앱 주소. 정해 둔 화면 밖으로는 보내지 않는다.
 const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
-assert.deepEqual(parseMemoLink(`?note=${id}`), { noteId: id, today: false });
+assert.deepEqual(parseMemoLink(`?note=${id}`), { noteId: id, today: false, newNote: false });
+assert.equal(parseMemoLink("?new=1").newNote, true);
+assert.equal(afterLoginPath("?new=1"), "/memo?new=1");
 assert.equal(parseMemoLink("?note=//evil.example").noteId, null);
 assert.equal(afterLoginPath(loginPath("memo", `?note=${id}`).slice("/login".length)), `/memo?note=${id}`);
 assert.equal(afterLoginPath(loginPath("memo", "?today=1").slice("/login".length)), "/memo?today=1");
