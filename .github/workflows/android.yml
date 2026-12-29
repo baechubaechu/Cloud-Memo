@@ -2,6 +2,9 @@ name: Android app
 
 on:
   push:
+    # release 는 main 과 같은 커밋을 가리키므로 한 번만 돌린다.
+    branches-ignore:
+      - release
     paths:
       - "android/**"
       - "web/src/lib/saveFile.ts"

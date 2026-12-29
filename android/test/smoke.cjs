@@ -86,8 +86,20 @@ const type = (text) => send("Input.insertText", { text });
 async function attach() {
   if (socket) socket.close();
   socket = null;
+  let missing = 0;
   const name = await until("앱 화면의 개발자 도구 통로", () => {
-    const pid = adb("shell", "pidof", PACKAGE).trim().split(/\s+/)[0];
+    let pid = "";
+    try {
+      pid = adb("shell", "pidof", PACKAGE).trim().split(/\s+/)[0];
+    } catch {
+      // 폰이 앱을 끈 것이다 (아래 main 의 설명). 쓰던 사람처럼 다시 켠다.
+      missing += 1;
+      if (missing === 6) {
+        console.log("앱이 꺼져 있어 다시 켠다. 까닭은 끝의 폰 기록에 있다.");
+        launch();
+      }
+      return null;
+    }
     const found = adb("shell", "cat", "/proc/net/unix").match(new RegExp(`webview_devtools_remote_${pid}\\b`));
     return pid && found ? found[0] : null;
   });
@@ -191,6 +203,12 @@ async function main() {
 
   await serverUp();
   adb("reverse", "tcp:3000", "tcp:3000");
+  // 갓 켠 가상 폰은 1~2분 뒤 구글 플레이 서비스가 스스로 갱신하며 다시 켜지고, 안드로이드는 그 글꼴 제공자에
+  // 연결돼 있던 앱을 같이 끈다 ("depends on provider ...FontsProvider in dying proc"). 시험이 그때그때 달라지지
+  // 않게 플레이 서비스를 꺼 둔다. 앱은 플레이 서비스를 쓰지 않는다.
+  try {
+    adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms");
+  } catch { /* 플레이 서비스가 없는 폰 */ }
   adb("install", "-r", APK);
   launch();
   await attach();
