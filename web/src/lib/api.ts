@@ -277,12 +277,26 @@ async function parseJson(resp: Response) {
   }
 }
 
+// 노트를 읽고 쓰는 요청은 이만큼 기다려도 답이 없으면 연결이 끊긴 것으로 본다. 신호가 약한 곳에서
+// 요청이 몇 분씩 매달려 있지 않고 기기 사본으로 넘어가게 한다. 파일 전송과 외부 캘린더는 빼 둔다.
+const NOTE_PATHS = /^\/api\/(notes|folders|tags|templates|sync)\b/;
+const NOTE_TIMEOUT_MS = 20_000;
+const SYNC_TIMEOUT_MS = 8_000;
+
+function timeoutSignal(path: string): AbortSignal | undefined {
+  if (!NOTE_PATHS.test(path) || typeof AbortSignal === "undefined" || !AbortSignal.timeout) return undefined;
+  return AbortSignal.timeout(path.startsWith("/api/sync") ? SYNC_TIMEOUT_MS : NOTE_TIMEOUT_MS);
+}
+
 async function fetchJson(path: string, init: RequestInit = {}, token?: string) {
   const resp = await fetch(`${API_URL}${path}`, {
+    signal: timeoutSignal(path),
     ...init,
     headers: { ...authHeader(token), ...(init.headers || {}) },
   });
   const data = await parseJson(resp);
+  // 앞단(Caddy)만 답하고 API 는 꺼져 있다 (배포로 다시 켜는 중 등). 닿지 않은 것과 같게 다룬다.
+  if ([502, 503, 504].includes(resp.status) && !data?.detail) throw new TypeError("서버에 닿지 않음");
   if (!resp.ok) throw new ApiError(String(data?.detail || resp.statusText), resp.status, data);
   return data;
 }
@@ -315,10 +329,11 @@ async function listFolders(token: string, trash?: boolean) {
   return fetchJson(`/api/folders${qs}`, {}, token) as Promise<Folder[]>;
 }
 
-async function createFolder(token: string, name: string, parent_id?: string | null) {
+/** id 를 정해 보내면 같은 요청을 다시 보내도 하나만 생긴다 (createTag, createNote 도 같다). */
+async function createFolder(token: string, name: string, parent_id?: string | null, id?: string) {
   return fetchJson(
     "/api/folders",
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, parent_id }) },
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, parent_id, id }) },
     token,
   ) as Promise<Folder>;
 }
@@ -369,10 +384,10 @@ async function listTags(token: string, trash?: boolean) {
   return fetchJson(`/api/tags${qs}`, {}, token) as Promise<Tag[]>;
 }
 
-async function createTag(token: string, name: string) {
+async function createTag(token: string, name: string, id?: string) {
   return fetchJson(
     "/api/tags",
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) },
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, id }) },
     token,
   ) as Promise<Tag>;
 }
@@ -420,7 +435,7 @@ async function createDailyNote(
 
 async function createNote(
   token: string,
-  payload: { title?: string; content?: string; folder_id?: string | null; tag_ids?: string[] },
+  payload: { id?: string; title?: string; content?: string; folder_id?: string | null; tag_ids?: string[] },
 ) {
   return fetchJson(
     "/api/notes",

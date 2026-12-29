@@ -5,6 +5,8 @@ const withPWA = withPWAInit({
   dest: "public",
   disable: process.env.NODE_ENV === "development",
   register: true,
+  // 기본값은 연결이 돌아오면 화면을 새로 고친다. 그때 쓰던 글자와 커서가 사라지므로 끈다 (동기화는 앱이 한다).
+  reloadOnOnline: false,
   // 기본 설정은 `/api/*` GET 응답과 다른 출처 응답을 서비스 워커 캐시에 (평문으로)
   // 저장한다. 노트 본문·첨부가 기기에 남게 되므로 둘 다 네트워크 전용으로 덮어쓴다.
   // 기기에 남기는 것은 암호화 보관소(src/lib/offlineStore.ts)만 담당한다.

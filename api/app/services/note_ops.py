@@ -16,10 +16,11 @@ from app.services.versions import maybe_snapshot_before_update
 
 
 def create_note_record(
-    db: Session, user_id: uuid.UUID, *, title: str, content: str, folder_id: uuid.UUID | None
+    db: Session, user_id: uuid.UUID, *, title: str, content: str, folder_id: uuid.UUID | None,
+    note_id: uuid.UUID | None = None,
 ) -> Note:
     """노트 행을 만들고 동기화 카운터를 올린다. 제목은 이미 정해진 것(중복 검사 끝난 것)을 받는다."""
-    note = Note(user_id=user_id, title=title, content=content, folder_id=folder_id)
+    note = Note(id=note_id or uuid.uuid4(), user_id=user_id, title=title, content=content, folder_id=folder_id)
     db.add(note)
     db.flush()
     touch_note(db, note)

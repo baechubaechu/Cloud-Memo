@@ -10,7 +10,7 @@ function load(file) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const module = { exports: {} };
-  const localRequire = (name) => name === "@/lib/api" ? { api: {} } : load(path.join(path.dirname(file), name));
+  const localRequire = (name) => name.startsWith("@/lib/") ? { api: {} } : load(path.join(path.dirname(file), name));
   new Function("exports", "module", "require", code)(module.exports, module, localRequire);
   return module.exports;
 }

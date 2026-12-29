@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { Folder, NoteListItem } from "@/lib/api";
 import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
-import { api } from "@/lib/api";
+import { api } from "@/lib/offlineApi";
 import type { ContextMenuTarget, DragItem, SelectionAnchor } from "./workbenchTypes";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, compareName } from "./utils";
 import { useStableHandlers } from "./useStableHandlers";

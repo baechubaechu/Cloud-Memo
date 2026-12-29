@@ -6,7 +6,8 @@
 
 import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { NoteDetail } from "@/lib/api";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { api, replacedBy } from "@/lib/offlineApi";
 import { offlineStore } from "@/lib/offlineStore";
 import { overlaySignature } from "./workbenchHelpers";
 import type { EditorSession } from "./useEditorSession";
@@ -246,7 +247,7 @@ export function useAutosave(options: Options) {
         lastSentRef.current = { ...lastSentRef.current, overlayKey: sig };
         return true;
       } catch (e) {
-        // 오프라인에서는 그림을 보관하지 못한다(아직 미지원). 노트 전환은 막지 않는다.
+        // 기기 보관이 꺼져 있으면 오프라인에서 그린 것은 남길 곳이 없다. 노트 전환은 막지 않는다.
         if (!(e instanceof ApiError)) return true;
         handleApiError(e);
         return false;
@@ -277,14 +278,27 @@ export function useAutosave(options: Options) {
     let pushed = false;
     for (const d of drafts) {
       if (d.noteId === activeNoteIdRef.current) continue;
+      // 오늘 노트로 합쳐진 노트에 늦게 적힌 초안. 화면이 그 글을 새 노트로 이어서 저장했다.
+      if (await replacedBy(d.noteId)) {
+        await offlineStore.deleteDraft(d.noteId);
+        continue;
+      }
       try {
-        await patchNote(token, d.noteId, {
-          title: d.title,
-          content: d.content,
-          base_revision: d.baseRevision,
-          base_title: d.baseTitle,
-          base_content: d.baseContent,
-        });
+        // 그 사이 같은 이름의 노트가 생겼으면 번호를 붙인다.
+        for (let number = 1; ; number += 1) {
+          try {
+            await patchNote(token, d.noteId, {
+              title: number === 1 ? d.title : `${d.title} ${number}`,
+              content: d.content,
+              base_revision: d.baseRevision,
+              base_title: d.baseTitle,
+              base_content: d.baseContent,
+            });
+            break;
+          } catch (e) {
+            if (!(e instanceof ApiError) || e.status !== 409 || number >= 50) throw e;
+          }
+        }
         await offlineStore.deleteDraft(d.noteId);
         pushed = true;
       } catch (e) {

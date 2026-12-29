@@ -4,8 +4,8 @@
 
 import { useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { CarriedTodos, Folder, NoteDetail, NoteTemplate, TemplateBody, TemplateSettings } from "@/lib/api";
-import { ApiError, api } from "@/lib/api";
-import { offlineStore } from "@/lib/offlineStore";
+import { ApiError } from "@/lib/api";
+import { api, getNoteOrCopy } from "@/lib/offlineApi";
 import { toDayKey } from "./calendarDates";
 import { ensureFolder, listAllNotes } from "./dailyAuto";
 import { dailyNoteTitle, dailyTemplate, findDailyNote, folderIds, nameKey, newNoteInput } from "./dailyNote";
@@ -46,6 +46,8 @@ type Options = {
   activateFreshDraft: (draft: NoteDetail, opts?: { bodyCursor?: number }) => Promise<void>;
   flushDraftForNote: (noteId: string, note: NoteDetail, opts?: { commit?: boolean }) => Promise<boolean>;
   flushOverlayForNote: (noteId: string) => Promise<boolean>;
+  /** 서버에 닿지 못했지만 편집한 글은 기기에 남아 있다. */
+  draftKeptOnDeviceRef: MutableRefObject<boolean>;
   refreshMeta: () => Promise<void>;
   setExpandedFolders: Dispatch<SetStateAction<Set<string>>>;
   setSelectedFolderId: Dispatch<SetStateAction<string | undefined>>;
@@ -76,6 +78,7 @@ export function useTemplates(options: Options) {
     activateFreshDraft,
     flushDraftForNote,
     flushOverlayForNote,
+    draftKeptOnDeviceRef,
     refreshMeta,
     setExpandedFolders,
     setSelectedFolderId,
@@ -113,13 +116,7 @@ export function useTemplates(options: Options) {
         const found = findNote(link);
         if (!found) return null;
         if (found.id === activeNoteIdRef.current) return { kind: "note", content: draftContentRef.current };
-        try {
-          return { kind: "note", content: (await api.getNote(token, found.id)).content };
-        } catch (e) {
-          const cached = e instanceof ApiError ? undefined : await offlineStore.getNote(found.id);
-          if (!cached) throw e;
-          return { kind: "note", content: cached.content };
-        }
+        return { kind: "note", content: (await getNoteOrCopy(token, found.id)).content };
       },
       prompt: (request) => ask((id, resolve) => ({ id, kind: "text", request, resolve })) as Promise<string | null>,
       pick: (request) => ask((id, resolve) => ({ id, kind: "pick", request, resolve })) as Promise<number[] | null>,
@@ -161,7 +158,8 @@ export function useTemplates(options: Options) {
   ): Promise<string | null> {
     const current = activeNoteRef.current;
     if (current && !current.deleted_at) {
-      if (!(await flushDraftForNote(current.id, current, { commit: true })) || !(await flushOverlayForNote(current.id))) {
+      const kept = (await flushDraftForNote(current.id, current, { commit: true })) || draftKeptOnDeviceRef.current;
+      if (!kept || !(await flushOverlayForNote(current.id))) {
         return "지금 열린 노트를 저장하지 못해 새 노트를 만들지 않았습니다.";
       }
     }
@@ -184,14 +182,15 @@ export function useTemplates(options: Options) {
     if (daily) {
       const day = toDayKey(daily.date);
       let carried: CarriedTodos | null = null;
-      if (template.daily_carry && day === toDayKey(new Date())) ({ content, cursor, carried } = await carryUnfinished(token, day, result));
+      let later: boolean | undefined;
+      if (template.daily_carry && day === toDayKey(new Date())) ({ content, cursor, carried, later } = await carryUnfinished(token, day, result));
       // 다른 기기나 위젯이 그 사이 만들었으면 또 만들지 않고 그 노트를 연다.
       const { created, note_id } = await api.createDailyNote(token, {
         date: day, template_id: template.id, title: result.title, content, carried,
         folder_id: target.id, auto: false,
-      });
+      }, later);
       if (!created) return showDaily(note_id!, target.path);
-      draft = await api.getNote(token, note_id!);
+      draft = await getNoteOrCopy(token, note_id!);
     } else {
       draft = await api.createNote(token, {
         title: numberedTitle(result.title, titlesIn(target.id)),
@@ -282,7 +281,7 @@ export function useTemplates(options: Options) {
   function handleNoteToTemplate(noteId: string): Promise<string | null> {
     return guarded(async () => {
       const open = activeNoteRef.current?.id === noteId;
-      const note = open ? null : await api.getNote(token, noteId);
+      const note = open ? null : await getNoteOrCopy(token, noteId);
       const folderId = suggestedFolder(note ?? activeNoteRef.current!, folders);
       const owned = templateSettings.templates.some((template) => template.auto_folder_ids?.includes(folderId ?? ""));
       setTemplateDialog(noteTemplateSetup(

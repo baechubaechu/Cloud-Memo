@@ -4,10 +4,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import type { NoteDetail, NoteListItem } from "@/lib/api";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { api, subscribeOffline } from "@/lib/offlineApi";
 import { offlineStore, type PendingDraft } from "@/lib/offlineStore";
 import { resetLastDocCursor } from "./editor";
-import { currentNote, forgetNotes, visitNote, type TabsUpdate } from "./noteTabs";
+import { currentNote, forgetNotes, replaceNote, visitNote, type TabsUpdate } from "./noteTabs";
 import type { EditorSession } from "./useEditorSession";
 import type { NoteTabsControl } from "./useNoteTabs";
 import { overlaySignature } from "./workbenchHelpers";
@@ -72,6 +73,7 @@ export function useNoteLoader(options: Options) {
     setOverlayStrokes,
     titleInputRef,
     editorViewRef,
+    syncDraftFromDom,
   } = session;
 
   /** create 직후 해당 노트가 마운트되면 제목으로 포커스 (useLayoutEffect에서 소비) */
@@ -303,6 +305,55 @@ export function useNoteLoader(options: Options) {
   }
   const forgetNoteRef = useRef(forgetNote);
   forgetNoteRef.current = forgetNote;
+
+  /** 오프라인에서 만든 오늘 노트가 서버의 오늘 노트와 합쳐졌다. 보던 중이면 쓰던 글 그대로 새 노트로 옮겨 탄다. */
+  function moveToMerged(localId: string, note: NoteDetail, sent: string): void {
+    tabs.patch((state) => replaceNote(state, localId, note.id));
+    if (activeNoteIdRef.current !== localId) return;
+    // 아직 여는 중이면 입력칸은 이 노트의 것이 아니다. 새 id 로 처음부터 연다.
+    if (activeNoteRef.current?.id !== localId) {
+      void goToTabs((state) => state);
+      return;
+    }
+    syncDraftFromDom();
+    clearSaveTimer();
+    const content = draftContentRef.current;
+    const view = editorViewRef.current;
+    const caret = view?.hasFocus ? view.state.selection.main.head : null;
+    const unsent = content === sent
+      ? undefined
+      : { noteId: note.id, title: note.title, content, baseRevision: 0, baseTitle: note.title, baseContent: sent, updatedAt: Date.now() };
+    openSeqRef.current += 1;
+    setShown(note.id);
+    activeNoteRef.current = note;
+    showNote(note, unsent);
+    setSaveState(unsent ? "dirty" : "saved");
+    // 노트가 바뀌면 에디터가 새로 만들어진다. 올라오는 대로 쓰던 자리로 돌려놓는다.
+    let frames = 60;
+    const resume = () => {
+      if (activeNoteIdRef.current !== note.id) return;
+      const next = editorViewRef.current;
+      frames -= 1;
+      if ((!next || next === view) && frames > 0) {
+        window.requestAnimationFrame(resume);
+        return;
+      }
+      if (next && caret !== null) {
+        const text = next.state.doc.toString();
+        // 서버의 글이 앞에 끼어들었으면 커서 뒤의 글을 기준으로 자리를 찾는다.
+        const at = text.startsWith(content.slice(0, caret))
+          ? caret
+          : text.endsWith(content.slice(caret)) ? text.length - (content.length - caret) : Math.min(caret, text.length);
+        next.dispatch({ selection: { anchor: at } });
+        next.focus();
+      }
+      if (unsent) flushAutosaveRef.current();
+    };
+    window.requestAnimationFrame(resume);
+  }
+  const moveToMergedRef = useRef(moveToMerged);
+  moveToMergedRef.current = moveToMerged;
+  useEffect(() => subscribeOffline({ replaced: (...args) => moveToMergedRef.current(...args) }), []);
 
   // 지난번에 보던 탭을 잇는다.
   useEffect(() => {

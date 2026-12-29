@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import type { NoteDetail, NoteListItem, SyncChanges } from "@/lib/api";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { api } from "@/lib/offlineApi";
 import { offlineStore } from "@/lib/offlineStore";
 import { overlaySignature } from "./workbenchHelpers";
 import type { EditorSession } from "./useEditorSession";
@@ -77,10 +78,10 @@ export function useNoteSync(options: Options) {
     if (cacheBusyRef.current || !offlineStore.isActive()) return;
     cacheBusyRef.current = true;
     try {
-      const since = await offlineStore.getKv<number>("cacheSeq");
+      const since = await offlineStore.getKv<number | null>("cacheSeq");
       let nextSeq: number;
       let rows: NoteListItem[];
-      if (since === undefined) {
+      if (since == null) {
         // 위치를 먼저 받고 목록을 읽는다 — 그 사이 변경은 다음 번에 다시 잡힌다.
         nextSeq = (await api.syncChanges(token)).seq;
         rows = [
@@ -102,7 +103,7 @@ export function useNoteSync(options: Options) {
         changed = true;
       }
       await offlineStore.setKv("cacheSeq", nextSeq);
-      if (changed || since === undefined) setCacheTick((t) => t + 1);
+      if (changed || since == null) setCacheTick((t) => t + 1);
     } catch {
       /* 오프라인이거나 중간에 끊김 — 받은 데까지만 두고 다음에 이어서 */
     } finally {

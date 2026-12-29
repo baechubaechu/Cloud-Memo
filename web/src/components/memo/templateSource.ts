@@ -1,6 +1,7 @@
 // 템플릿의 본문을 정한다: 템플릿에 적어 둔 글이거나, 본문으로 지정한 노트의 지금 내용.
 
-import { ApiError, api, type TemplateBody } from "@/lib/api";
+import { ApiError, type TemplateBody } from "@/lib/api";
+import { getNoteOrCopy } from "@/lib/offlineApi";
 import { TemplateError } from "./templateSandbox";
 
 export const hasBody = (template: TemplateBody) => !!template.content || !!template.content_note_id;
@@ -9,7 +10,7 @@ export const hasBody = (template: TemplateBody) => !!template.content || !!templ
 export async function withBody<T extends TemplateBody>(token: string, template: T): Promise<T> {
   if (!template.content_note_id) return template;
   try {
-    const note = await api.getNote(token, template.content_note_id);
+    const note = await getNoteOrCopy(token, template.content_note_id);
     if (!note.deleted_at) return { ...template, content: note.content };
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 404) throw error;
