@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 홈 화면 위젯 「오늘」: 오늘의 일정과 오늘 노트의 할 일. 할 일은 여기서 바로 체크하고, 날짜를 누르면 오늘 노트가,
  * ＋ 를 누르면 새 노트가 앱에서 열린다.
  *
- * 내용은 따로 저장하지 않고 그릴 때마다 서버에서 읽는다. 읽지 못하면 마지막으로 그린 것을 그대로 두고 "연결 안 됨"만 적는다.
+ * 내용은 기기에 저장하지 않고 그릴 때마다 서버에서 읽는다. 읽지 못하면 마지막으로 읽은 것을 그대로 두고 "연결 안 됨"이라고 적는다.
  * 읽는 때: 30분마다(today_widget.xml), 앱에서 나올 때, 새로 고침을 누를 때, 자정이 지났을 때.
  */
 public class TodayWidget extends AppWidgetProvider {
@@ -41,6 +41,10 @@ public class TodayWidget extends AppWidgetProvider {
 
     /** 한 번에 하나씩 한다. 체크를 연달아 눌러도 순서대로 저장된다. */
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor();
+
+    /** 마지막으로 읽은 것과 그날. 앱이 떠 있는 동안 메모리에만 있다. WORK 스레드에서만 쓴다. */
+    private static WidgetData last;
+    private static String lastDay;
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -112,14 +116,23 @@ public class TodayWidget extends AppWidgetProvider {
         WidgetData data = WidgetData.load(context);
         if (BuildConfig.DEBUG) android.util.Log.i("CloudMemo", "widget draw: " + data.state + " x" + ids.length);
         if (data.state == WidgetData.State.EXPIRED) Session.setToken(context, null);
+        String day = WidgetData.today();
+        boolean offline = data.state == WidgetData.State.OFFLINE;
+        if (!offline) {
+            last = data.state == WidgetData.State.READY ? data : null;
+            lastDay = day;
+        }
+        // 연결이 없으면 오늘 마지막으로 읽은 것을 다시 그린다.
+        WidgetData shown = offline && last != null && day.equals(lastDay) ? last : data;
+        String status = offline ? "연결 안 됨" : data.state == WidgetData.State.READY ? new SimpleDateFormat("H:mm", Locale.KOREAN).format(new Date()) : "";
         for (int id : ids) {
-            if (data.state == WidgetData.State.OFFLINE) {
-                // 마지막으로 그린 내용은 그대로 둔다.
+            if (shown.state == WidgetData.State.OFFLINE) {
+                // 읽어 둔 것이 없다 (앱이 꺼졌다 켜진 뒤). 홈 화면에 남아 있는 줄은 건드리지 않고 머리줄만 바꾼다.
                 RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget);
-                header(context, views, "연결 안 됨");
+                header(context, views, status);
                 manager.partiallyUpdateAppWidget(id, views);
             } else {
-                manager.updateAppWidget(id, build(context, data, rowsFor(manager.getAppWidgetOptions(id))));
+                manager.updateAppWidget(id, build(context, shown, rowsFor(manager.getAppWidgetOptions(id)), status));
             }
         }
         atMidnight(context);
@@ -141,10 +154,10 @@ public class TodayWidget extends AppWidgetProvider {
                 new Intent(context, TodayWidget.class).setAction(REFRESH), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
     }
 
-    private static RemoteViews build(Context context, WidgetData data, int rows) {
+    private static RemoteViews build(Context context, WidgetData data, int rows, String status) {
         String name = context.getPackageName();
         RemoteViews views = new RemoteViews(name, R.layout.widget);
-        header(context, views, data.state == WidgetData.State.READY ? new SimpleDateFormat("H:mm", Locale.KOREAN).format(new Date()) : "");
+        header(context, views, status);
         views.removeAllViews(R.id.widget_rows);
 
         String message = null;
