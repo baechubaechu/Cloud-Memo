@@ -29,9 +29,10 @@ internal sealed class WidgetForm : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
-        BackColor = MemoView.Paper;
+        BackColor = MemoView.Paper(settings.Dark);
         Font = SystemFonts.MessageBoxFont;
         _view = new MemoView(settings, "/widget", isWidget: true);
+        _view.ThemeChanged += dark => BackColor = MemoView.Paper(dark);
         _view.LinkOpened += link => LinkOpened?.Invoke(link);
         _view.MenuRequested += () => MenuRequested?.Invoke();
         Controls.Add(_view);

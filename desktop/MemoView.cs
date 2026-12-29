@@ -16,11 +16,12 @@ namespace CloudMemo;
 /// </summary>
 internal sealed class MemoView : Panel
 {
-    public static readonly Color Paper = Color.FromArgb(0xfb, 0xfa, 0xf8);
+    /// <summary>화면의 바탕색 (web 의 globals.css 에 있는 --paper).</summary>
+    public static Color Paper(bool dark) => dark ? Color.FromArgb(0x1b, 0x1c, 0x1f) : Color.FromArgb(0xfb, 0xfa, 0xf8);
 
     private readonly Settings _settings;
     private readonly bool _isWidget;
-    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Paper, Visible = false };
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly Label _status = new()
     {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "메모 앱에 연결하는 중…",
@@ -34,7 +35,7 @@ internal sealed class MemoView : Panel
         _path = path;
         _isWidget = isWidget;
         Dock = DockStyle.Fill;
-        BackColor = Paper;
+        ShowTheme(settings.Dark);
         Controls.Add(_web);
         Controls.Add(_status);
         _retry.Tick += (_, _) => Load(_path);
@@ -42,6 +43,9 @@ internal sealed class MemoView : Panel
 
     /// <summary>화면이 새 창으로 열려고 한 메모 앱 주소 (경로와 뒷부분).</summary>
     public event Action<string>? LinkOpened;
+
+    /// <summary>화면이 밝거나 어둡게 바뀌었다 (web 의 theme.ts).</summary>
+    public event Action<bool>? ThemeChanged;
 
     /// <summary>위젯을 오른쪽 단추로 눌렀다.</summary>
     public event Action? MenuRequested;
@@ -98,6 +102,18 @@ internal sealed class MemoView : Panel
                 && args.PermissionKind is CoreWebView2PermissionKind.Microphone or CoreWebView2PermissionKind.ClipboardRead;
             args.State = used ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
         };
+        core.WebMessageReceived += (_, args) =>
+        {
+            if (!IsMemoAddress(args.Source)) return;
+            string message;
+            try { message = args.TryGetWebMessageAsString(); }
+            catch (ArgumentException) { return; } // 글자가 아닌 것
+            if (message is not ("theme:dark" or "theme:light")) return;
+            var dark = message == "theme:dark";
+            _settings.Dark = dark;
+            ShowTheme(dark);
+            ThemeChanged?.Invoke(dark);
+        };
         core.NavigationCompleted += (_, args) =>
         {
             // 다른 주소로 가려다 막은 것은 실패가 아니다.
@@ -142,6 +158,13 @@ internal sealed class MemoView : Panel
     }
 
     public void FocusPage() => _web.Focus();
+
+    private void ShowTheme(bool dark)
+    {
+        BackColor = Paper(dark);
+        _web.DefaultBackgroundColor = Paper(dark);
+        _status.ForeColor = dark ? Color.Gainsboro : SystemColors.ControlText;
+    }
 
     private void ShowStatus(string text)
     {

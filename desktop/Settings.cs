@@ -65,6 +65,13 @@ internal sealed class Settings
         set => Set("widget", value ? "1" : "0");
     }
 
+    /// <summary>화면이 마지막으로 알려 준 밝기. 다음에 켤 때 화면이 뜨기 전부터 이 색으로 보인다.</summary>
+    public bool Dark
+    {
+        get => _values.TryGetValue("dark", out var raw) && raw == "1";
+        set => Set("dark", value ? "1" : "0");
+    }
+
     public bool Maximized
     {
         get => _values.TryGetValue("maximized", out var raw) && raw == "1";

@@ -56,6 +56,7 @@ keytool -genkeypair -keystore cloudmemo.jks -alias cloudmemo -keyalg RSA -keysiz
 - 앱 → 화면: `window.cloudMemoHost.open("?today=1")`, `.save()` (`web/src/components/memo/useAppLinks.ts`). Windows 앱과 같다.
 - 화면 → 앱: `window.cloudMemoAndroid.saveBegin/saveChunk/saveEnd` 로 내려받을 파일을 조각으로 넘긴다 (`web/src/lib/saveFile.ts`).
   앱 안의 화면은 blob 주소를 내려받지 못한다. 메모 앱 주소가 떠 있을 때만 받는다.
+- 화면 → 앱: `window.cloudMemoAndroid.setTheme("dark" | "light")` 로 상태 표시줄과 창 바탕을 맞춘다 (`web/src/lib/theme.ts`).
 - 화면이 여는 메모 앱 밖의 주소는 브라우저로 넘긴다.
 
 ## 아직 없는 것

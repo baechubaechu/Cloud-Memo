@@ -20,9 +20,10 @@ internal sealed class MainForm : Form
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         AutoScaleMode = AutoScaleMode.None;
         StartPosition = FormStartPosition.Manual;
-        BackColor = MemoView.Paper;
+        BackColor = MemoView.Paper(settings.Dark);
         Font = SystemFonts.MessageBoxFont;
         _view = new MemoView(settings, path, isWidget: false);
+        _view.ThemeChanged += ShowTheme;
         _view.LinkOpened += link => _ = OpenLink(link);
         Controls.Add(_view);
         Load += (_, _) =>
@@ -67,9 +68,17 @@ internal sealed class MainForm : Form
         Bounds = _settings.GetBounds("main")
             ?? new Rectangle(area.Left + (area.Width - size.Width) / 2, area.Top + (area.Height - size.Height) / 2, size.Width, size.Height);
         if (_settings.Maximized) WindowState = FormWindowState.Maximized;
-        var caption = ColorTranslator.ToWin32(MemoView.Paper); // Windows 11: 제목 줄을 화면과 같은 색으로
-        Native.DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
+        ShowTheme(_settings.Dark);
         _placed = true;
+    }
+
+    private void ShowTheme(bool dark)
+    {
+        BackColor = MemoView.Paper(dark);
+        var mode = dark ? 1 : 0; // 제목 글자와 창 단추의 색
+        Native.DwmSetWindowAttribute(Handle, 20, ref mode, sizeof(int));
+        var caption = ColorTranslator.ToWin32(BackColor); // Windows 11: 제목 줄을 화면과 같은 색으로
+        Native.DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
     }
 
     private void Remember()
