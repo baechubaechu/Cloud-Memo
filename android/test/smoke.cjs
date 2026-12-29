@@ -286,6 +286,23 @@ async function main() {
   console.log("오늘 노트 바로 가기 뒤:", JSON.stringify(await page(`return [location.href, document.querySelector("main input")?.value]`).catch(String)));
   shot("today");
 
+  // 9. 한 번도 연 적 없는 기기가 연결 없이 켜지면 안내 화면이 나오고, 연결된 뒤 「다시 열기」로 열린다.
+  serverDown();
+  adb("shell", "pm", "clear", PACKAGE);
+  launch();
+  const panel = await until("열지 못했다는 안내", () => {
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");
+    const xml = adb("shell", "cat", "/sdcard/ui.xml");
+    const button = xml.match(/text="다시 열기"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
+    return xml.includes("메모 앱을 열지 못했습니다") && button ? button.slice(1).map(Number) : null;
+  }, 30).catch((error) => String(error));
+  check("연결 없이 처음 켜면 안내 화면이 나옴", Array.isArray(panel), String(panel));
+  shot("problem");
+  await serverUp();
+  if (Array.isArray(panel)) adb("shell", "input", "tap", String((panel[0] + panel[2]) / 2), String((panel[1] + panel[3]) / 2));
+  await until("다시 연 로그인 화면", () => page(`return !!document.querySelector("input[type=password]")`), 40)
+    .then(() => check("연결된 뒤 「다시 열기」로 열림", true), (error) => check("연결된 뒤 「다시 열기」로 열림", false, String(error)));
+
   const crashes = adb("logcat", "-d", "-b", "crash").split("\n").filter((line) => line.includes(PACKAGE) || /FATAL EXCEPTION/.test(line));
   check("앱이 죽은 적 없음", crashes.length === 0, crashes.slice(0, 5).join(" / "));
 

@@ -147,7 +147,16 @@ public class MainActivity extends Activity {
 
         @Override
         public void onPageFinished(WebView view, String url) {
-            if (!loadFailed) hideProblem();
+            if (loadFailed) return;
+            // 서비스 워커가 맡은 주소는 열지 못해도 onReceivedError 가 오지 않는다. 뜬 것이 오류 쪽인지 직접 본다.
+            view.evaluateJavascript("location.protocol", protocol -> {
+                if (protocol != null && protocol.contains("chrome-error")) {
+                    loadFailed = true;
+                    showProblem();
+                } else if (!loadFailed) {
+                    hideProblem();
+                }
+            });
         }
 
         @Override
