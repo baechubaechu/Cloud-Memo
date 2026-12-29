@@ -129,10 +129,16 @@ function record() {
   recorder = spawn("adb", ["logcat", "-v", "time"], { stdio: ["ignore", fs.openSync(path.join(OUT, "logcat.txt"), "w"), "ignore"] });
 }
 function systemLog() {
-  const wanted = /cloudmemo|CloudMemo|FATAL EXCEPTION|AndroidRuntime|has died|Killing \d+|Force stopping|lowmemorykiller|lmkd|RenderProcess|Fatal signal|F DEBUG|crashpad|SIGTRAP|SIGSEGV/;
-  const noise = /StrictMode|AppsFilter|cronet|PackageConfigPersister|CompatibilityChangeReporter/;
+  const wanted = /ActivityManager.*cloudmemo|ActivityTaskManager.*cloudmemo|CloudMemo|FATAL EXCEPTION|AndroidRuntime|cloudmemo.*has died|WIN DEATH.*cloudmemo|Force stopping|lowmemorykiller|lmkd|RenderProcess|Fatal signal|F DEBUG|chromium.*(FATAL|ERROR)/;
+  const noise = /StrictMode|AppsFilter|cronet|simple_file_enumerator/;
   return fs.readFileSync(path.join(OUT, "logcat.txt"), "utf8").split("\n")
     .filter((line) => wanted.test(line) && !noise.test(line)).slice(-150).map((line) => line.slice(0, 240)).join("\n");
+}
+async function restart() {
+  adb("shell", "am", "force-stop", PACKAGE);
+  await sleep(1000);
+  launch();
+  await attach();
 }
 const focused = () => adb("shell", "dumpsys", "window").split("\n").filter((line) => /mCurrentFocus|mFocusedApp/.test(line)).join(" ").trim();
 let shots = 0;
