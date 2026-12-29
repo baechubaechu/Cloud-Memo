@@ -203,10 +203,19 @@ def main() -> None:
             assert narrowed.status_code == 200, narrowed.text
             assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).status_code == 404
 
+            # The read-all and lock checks use a second connection with the same folders, so the
+            # per-connection request limit (60 a minute) is not what gets tested here.
+            writer_auth = ai.headers["Authorization"]
+            r = user.post("/api/agent-tokens", json={"name": f"{prefix} reader", "folder_ids": [root]})
+            assert r.status_code == 200 and r.json()["read_all"] is False, r.text
+            reader_id = r.json()["id"]
+            connections.append(reader_id)
+            ai.headers["Authorization"] = f"Bearer {r.json()['token']}"
+
             # ---- read-all: reads everywhere, still writes only in its folders ----
             loose = user_note("loose", "top level note", None)
             assert call("GET", f"/api/agent/v1/notes/{loose['id']}", key=None).status_code == 404
-            on = user.patch(f"/api/agent-tokens/{connections[0]}", json={"read_all": True})
+            on = user.patch(f"/api/agent-tokens/{reader_id}", json={"read_all": True})
             assert on.status_code == 200 and on.json()["read_all"] is True and on.json()["folder_ids"] == [root], on.text
             seen = call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None)
             assert seen.status_code == 200 and seen.json()["content"] == "do not touch" and seen.json()["writable"] is False, seen.text
@@ -234,7 +243,7 @@ def main() -> None:
             assert call("PATCH", f"/api/agent/v1/notes/{mine['id']}", {"folder_id": other, "expected_revision": rev}).status_code == 404
             assert user.get(f"/api/notes/{secret['id']}").json()["content"] == "do not touch"
             assert user.get(f"/api/notes/{loose['id']}").json()["title"] == loose["title"]
-            off = user.patch(f"/api/agent-tokens/{connections[0]}", json={"read_all": False})
+            off = user.patch(f"/api/agent-tokens/{reader_id}", json={"read_all": False})
             assert off.status_code == 200 and off.json()["read_all"] is False, off.text
             assert call("GET", f"/api/agent/v1/notes/{secret['id']}", key=None).status_code == 404
             assert call("GET", f"/api/agent/v1/notes/{loose['id']}", key=None).status_code == 404
@@ -255,7 +264,7 @@ def main() -> None:
                         )
 
                 deep = user_note("deep", "inside the locked subfolder", sub)
-                user.patch(f"/api/agent-tokens/{connections[0]}", json={"read_all": True})
+                user.patch(f"/api/agent-tokens/{reader_id}", json={"read_all": True})
                 assert call("GET", f"/api/agent/v1/notes/{deep['id']}", key=None).status_code == 200
                 # Lock a folder outside the connection's folders: read-all no longer reaches it.
                 set_lock(other, True)
@@ -279,8 +288,10 @@ def main() -> None:
                 assert user.get(f"/api/notes/{deep['id']}").json()["content"] == "inside the locked subfolder"
                 set_lock(root, False)
                 assert call("GET", f"/api/agent/v1/notes/{deep['id']}", key=None).status_code == 200
-                user.patch(f"/api/agent-tokens/{connections[0]}", json={"read_all": False})
+                user.patch(f"/api/agent-tokens/{reader_id}", json={"read_all": False})
                 engine.dispose()
+
+            ai.headers["Authorization"] = writer_auth
 
             # ---- the same through MCP ----
             def tool(name: str, arguments: dict) -> dict:
