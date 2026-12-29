@@ -3,7 +3,7 @@
 
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 import type { Attachment } from "@/lib/api";
-import { api } from "@/lib/api";
+import { api } from "@/lib/offlineApi";
 import { buildAttachmentMarker, insertMarkerAtCursor } from "./editorInsert";
 import { useAudioRecorder } from "./useAudioRecorder";
 import type { EditorSession } from "./useEditorSession";

@@ -1,12 +1,15 @@
 // 지난 데일리 노트에서 못 끝낸 할 일을 오늘 노트에 이어 넣는다. 고르고 넣는 일은 서버가 한다
 // (api/app/services/daily_auto.py) — 서버가 혼자 노트를 만들 때와 결과가 같아야 한다.
 
-import { api, type CarriedTodos } from "@/lib/api";
+import type { CarriedTodos } from "@/lib/api";
+import { api } from "@/lib/offlineApi";
 import type { DayKey } from "./calendarDates";
 
 type Filled = { content: string; cursor: number | null };
+/** later: 연결이 없어 아직 못 넣었다. createDailyNote 에 넘기면 연결됐을 때 넣는다. */
+type Carried = Filled & { carried: CarriedTodos | null; later?: boolean };
 
-export async function carryUnfinished(token: string, today: DayKey, { content, cursor }: Filled): Promise<Filled & { carried: CarriedTodos | null }> {
+export async function carryUnfinished(token: string, today: DayKey, { content, cursor }: Filled): Promise<Carried> {
   const result = await api.carryDailyTodos(token, { date: today, content });
   return { ...result, cursor: moveCursor(content, result.content, cursor) };
 }

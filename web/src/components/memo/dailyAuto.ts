@@ -3,7 +3,8 @@
 // 수 있어, 그런 템플릿은 켜져 있는 앱이나 바탕화면 위젯이 만든다. 겹쳐도 하루에 하나만 생기게 하는 일은
 // 서버(POST /api/notes/daily)가 맡는다. 화면은 건드리지 않는다.
 
-import { ApiError, api, type Folder, type NoteListItem, type NoteTemplate, type TemplateSettings } from "@/lib/api";
+import { ApiError, type Folder, type NoteListItem, type NoteTemplate, type TemplateSettings } from "@/lib/api";
+import { api, getNoteOrCopy, listAllNotesOrCopies } from "@/lib/offlineApi";
 import { toDayKey } from "./calendarDates";
 import { dailyNoteTitle, dailyTemplate, findDailyNote, nameKey, newNoteInput } from "./dailyNote";
 import { carryUnfinished } from "./dailyCarry";
@@ -15,13 +16,7 @@ import { buildLinkCandidates, folderNames, resolveLink } from "./wikilinkPaths";
 /** 입력창이나 클립보드를 쓰는 템플릿. 사람이 있어야 하므로 오늘 노트를 직접 열 때 만든다. */
 class NeedsPerson extends Error {}
 
-export async function listAllNotes(token: string): Promise<NoteListItem[]> {
-  const [live, archived] = await Promise.all([
-    api.listNotes(token, { archived: false }),
-    api.listNotes(token, { archived: true }),
-  ]);
-  return [...live, ...archived];
-}
+export const listAllNotes: (token: string) => Promise<NoteListItem[]> = listAllNotesOrCopies;
 
 export async function listLiveFolders(token: string): Promise<Folder[]> {
   return (await api.listFolders(token)).filter((folder) => !folder.deleted_at);
@@ -82,7 +77,7 @@ function unattendedHost(token: string, template: NoteTemplate, settings: Templat
       const other = settings.templates.find((item) => nameKey(item.name) === nameKey(link));
       if (other) return { kind: "template", content: (await withBody(token, other)).content };
       const note = findNote(link);
-      return note ? { kind: "note", content: (await api.getNote(token, note.id)).content } : null;
+      return note ? { kind: "note", content: (await getNoteOrCopy(token, note.id)).content } : null;
     },
     prompt: needsPerson,
     pick: needsPerson,

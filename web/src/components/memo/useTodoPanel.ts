@@ -2,7 +2,8 @@
 // 그 노트에 저장한다 (열린 노트면 에디터·저장 기준점도 같이 맞춘다). Workbench 에서 분리.
 
 import { useCallback, useEffect, useState, type MutableRefObject } from "react";
-import { api, type NoteDetail } from "@/lib/api";
+import { ApiError, type NoteDetail } from "@/lib/api";
+import { api, getNoteOrCopy, keepEdit, localNotes } from "@/lib/offlineApi";
 import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
 import { offlineStore } from "@/lib/offlineStore";
 import { toggledTodoLine } from "./todoLines";
@@ -27,8 +28,8 @@ type Options = {
 /** 체크박스가 있는 노트들. 기기에 받아 둔 사본이 있으면 그것을, 없으면 서버에서 찾아 그 노트만 읽는다. */
 async function notesWithTodos(token: string): Promise<NoteDetail[]> {
   // cacheSeq 는 사본을 끝까지 받은 뒤에만 적힌다.
-  if (offlineStore.isActive() && (await offlineStore.getKv<number>("cacheSeq")) !== undefined) {
-    return (await offlineStore.listNotes())
+  if (offlineStore.isActive() && (await offlineStore.getKv<number | null>("cacheSeq")) != null) {
+    return (await localNotes())
       .filter((note) => !note.deleted_at && !note.is_archived)
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
@@ -77,7 +78,7 @@ export function useTodoPanel(options: Options) {
     async (item: Pick<TodoPanelItem, "id" | "noteId" | "lineIndex" | "text">) => {
       try {
         const isActive = activeNoteId === item.noteId && !!activeNote;
-        const note = isActive ? activeNote : await api.getNote(token, item.noteId);
+        const note = isActive ? activeNote : await getNoteOrCopy(token, item.noteId);
         const sourceContent = isActive ? content : note.content;
         const lines = sourceContent.split("\n");
         const nextLine = toggledTodoLine(lines[item.lineIndex] ?? "", item.text === EMPTY_TODO_TEXT ? "" : item.text);
@@ -92,14 +93,24 @@ export function useTodoPanel(options: Options) {
         const base = isActive
           ? baseRef.current
           : { revision: note.revision, title: note.title, content: note.content };
-        const updated = await patchNote(token, item.noteId, {
-          content: nextContent,
-          title: nextTitle,
-          base_revision: base.revision,
-          base_title: base.title,
-          base_content: base.content,
-        });
-        if (isActive) {
+        let updated: NoteDetail | null = null;
+        try {
+          updated = await patchNote(token, item.noteId, {
+            content: nextContent,
+            title: nextTitle,
+            base_revision: base.revision,
+            base_title: base.title,
+            base_content: base.content,
+          });
+        } catch (e) {
+          // 연결이 없으면 초안으로 남긴다. 열린 노트는 화면도 고쳐 두면 자동 저장이 이어서 보낸다.
+          if (e instanceof ApiError || !(await keepEdit(note, nextContent))) throw e;
+          if (isActive) {
+            replaceEditorDoc(nextContent);
+            setSaveState("offline");
+          }
+        }
+        if (isActive && updated) {
           // 서버가 다른 기기의 변경과 병합했을 수 있으므로 응답 본문을 기준으로 맞춘다.
           replaceEditorDoc(updated.content);
           setActiveNote(updated);

@@ -19,6 +19,8 @@ class UserOut(BaseModel):
 
 
 class FolderCreate(BaseModel):
+    # 오프라인에서 먼저 만든 기기가 정한 id. 응답을 못 받아 다시 보내도 하나만 생긴다.
+    id: Optional[uuid.UUID] = None
     name: str = Field(min_length=1, max_length=512)
     parent_id: Optional[uuid.UUID] = None
     sort_order: int = 0
@@ -44,6 +46,7 @@ class FolderOut(BaseModel):
 
 
 class TagCreate(BaseModel):
+    id: Optional[uuid.UUID] = None
     name: str = Field(min_length=1, max_length=128)
 
 
@@ -57,6 +60,8 @@ class TagOut(BaseModel):
 
 
 class NoteCreate(BaseModel):
+    # 오프라인에서 먼저 만든 기기가 정한 id. 응답을 못 받아 다시 보내도 하나만 생긴다.
+    id: Optional[uuid.UUID] = None
     title: str = ""
     content: str = ""
     folder_id: Optional[uuid.UUID] = None

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState, type MutableRefObject } from "react";
 import type { Folder } from "@/lib/api";
 import { ApiError, api } from "@/lib/api";
+import { localNotes } from "@/lib/offlineApi";
 import { offlineStore } from "@/lib/offlineStore";
 import { parseWikilinks } from "./markdown";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
@@ -68,7 +69,7 @@ export function useBacklinks(options: Options) {
         setBrokenLinks(findBrokenLinks(linkCandidatesRef.current));
         return;
       }
-      const all = (await offlineStore.listNotes()).filter((n) => !n.deleted_at);
+      const all = (await localNotes()).filter((n) => !n.deleted_at);
       const candidates = buildLinkCandidates(all, folders);
       setBacklinks(
         all

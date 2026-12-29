@@ -283,11 +283,13 @@ type StatusBannersProps = {
   offline: boolean;
   /** 이 기기에 노트 사본을 보관 중인지 (오프라인 문구가 달라진다). */
   keepsDeviceCopy: boolean;
+  /** 아직 서버에 보내지 못한 편집과 변경의 수. */
+  unsent: number;
   warning: string | null;
   onDismissWarning: () => void;
 };
 
-export function StatusBanners({ linkNotice, dailySetupPlace, onChangeDailySetup, onDismissDailySetup, offline, keepsDeviceCopy, warning, onDismissWarning }: StatusBannersProps) {
+export function StatusBanners({ linkNotice, dailySetupPlace, onChangeDailySetup, onDismissDailySetup, offline, keepsDeviceCopy, unsent, warning, onDismissWarning }: StatusBannersProps) {
   return (
     <>
       {linkNotice ? (
@@ -300,7 +302,7 @@ export function StatusBanners({ linkNotice, dailySetupPlace, onChangeDailySetup,
       {offline ? (
         <div className="border-b border-slate-300 bg-slate-100 px-4 py-1.5 text-[12px] text-slate-700">
           {keepsDeviceCopy
-            ? "오프라인 — 이 기기에 보관한 사본으로 작업 중입니다. 고친 내용은 연결되면 서버에 반영됩니다."
+            ? `오프라인 — 이 기기에 보관한 사본으로 작업 중입니다. ${unsent > 0 ? `아직 보내지 못한 변경 ${unsent}개는 연결되면 서버에 반영됩니다.` : "고친 내용은 연결되면 서버에 반영됩니다."}`
             : "오프라인 — 서버에 연결할 수 없습니다. 이 기기는 노트 보관이 꺼져 있어, 지금 열린 노트만 이어서 쓸 수 있고 연결되면 저장됩니다."}
         </div>
       ) : null}

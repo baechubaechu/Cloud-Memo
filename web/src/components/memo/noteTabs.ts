@@ -98,6 +98,12 @@ export function stepHistory(state: NoteTabsState, delta: 1 | -1): NoteTabsState 
   return replaceActive(state, { ...tab, index: tab.index + delta });
 }
 
+/** 노트의 id 가 바뀌었다 (오프라인에서 만든 오늘 노트가 서버의 것과 합쳐짐). */
+export function replaceNote(state: NoteTabsState, from: string, to: string): NoteTabsState {
+  if (!state.tabs.some((tab) => tab.history.includes(from))) return state;
+  return { ...state, tabs: state.tabs.map((tab) => ({ ...tab, history: tab.history.map((id) => (id === from ? to : id)) })) };
+}
+
 /** 지워진 노트를 모든 기록에서 빼고, 그 노트를 보여 주던 탭은 닫는다. */
 export function forgetNotes(state: NoteTabsState, gone: ReadonlySet<string>): NoteTabsState {
   if (!state.tabs.some((tab) => tab.history.some((id) => gone.has(id)))) return state;

@@ -10,6 +10,7 @@ from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Tag
 from app.schemas import TagCreate, TagOut
+from app.services.note_names import lock_note_names
 from app.services.sync import touch_meta
 
 router = APIRouter(prefix="/tags", tags=["tags"])
@@ -35,7 +36,12 @@ def list_tags(db: Db, me: CurrentUser, trash: bool = False):
 
 @router.post("", response_model=TagOut)
 def create_tag(body: TagCreate, db: Db, me: CurrentUser):
-    row = Tag(user_id=me.id, name=body.name.strip(), meta={})
+    lock_note_names(db, me.id)
+    if body.id is not None and (sent_before := db.get(Tag, body.id)) is not None:
+        if sent_before.user_id != me.id:
+            raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
+        return TagOut.model_validate(sent_before)
+    row = Tag(id=body.id or uuid_pkg.uuid4(), user_id=me.id, name=body.name.strip(), meta={})
     db.add(row)
     touch_meta(db)
     db.commit()

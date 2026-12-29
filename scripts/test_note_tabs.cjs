@@ -75,3 +75,10 @@ for (const bad of [null, "", "{", "null", "[]", '{"tabs":[],"activeId":"t1"}',
   '{"tabs":[{"id":"t1","history":["a"],"index":3}],"activeId":"t1"}',
   '{"tabs":[{"id":"t1","history":["a"],"index":0}],"activeId":"t2"}']) assert.equal(T.parseTabs(bad), null);
 console.log("PASS: note tabs open, history, close, deleted notes, restore");
+
+// 오프라인에서 만든 오늘 노트가 서버의 것과 합쳐지면 기록 속 id 도 바뀐다.
+{
+  const before = T.visitNote(T.visitNote(T.emptyTabs(), "local"), "b");
+  assert.equal(historyOf(T.replaceNote(before, "local", "server")), "server,b");
+  assert.equal(T.replaceNote(before, "none", "server"), before);
+}

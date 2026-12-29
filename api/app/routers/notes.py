@@ -267,6 +267,12 @@ def list_notes(
 @router.post("", response_model=NoteDetail)
 def create_note(body: NoteCreate, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
+    if body.id is not None and db.get(Note, body.id) is not None:
+        # 같은 요청이 다시 왔다 (첫 응답을 기기가 받지 못함). 그 사이 고쳤거나 지웠어도 그대로 둔다.
+        sent_before = _load_with_relations(db, body.id, me.id, include_trashed=True)
+        if sent_before is None:
+            raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
+        return _detail(sent_before)
     template = None
     if body.template_id:
         settings = load_settings(db, me)
@@ -287,7 +293,7 @@ def create_note(body: NoteCreate, db: Db, me: CurrentUser):
             number += 1
     title = choose_note_title(db, me.id, body.folder_id, requested_title)
     content = render_template(template.content, title, now) if template and "content" not in body.model_fields_set else body.content
-    n = create_note_record(db, me.id, title=title, content=content, folder_id=body.folder_id)
+    n = create_note_record(db, me.id, title=title, content=content, folder_id=body.folder_id, note_id=body.id)
     _sync_tags(n, body.tag_ids, db)
     db.commit()
     n = _load_with_relations(db, n.id, me.id)

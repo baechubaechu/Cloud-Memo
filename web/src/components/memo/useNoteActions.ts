@@ -3,7 +3,7 @@
 
 import type { ChangeEvent, Dispatch, SetStateAction } from "react";
 import type { NoteDetail, NoteVersion, Tag } from "@/lib/api";
-import { api } from "@/lib/api";
+import { api } from "@/lib/offlineApi";
 import type { EditorSession } from "./useEditorSession";
 import { REASON_LABEL } from "./utils";
 

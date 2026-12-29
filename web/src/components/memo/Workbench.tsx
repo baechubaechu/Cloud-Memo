@@ -22,7 +22,8 @@ import type {
   ShortcutSettings,
   TemplateSettings,
 } from "@/lib/api";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
+import { OfflineStorageError, api, localNotes, sendOutbox, subscribeOffline } from "@/lib/offlineApi";
 import { offlineStore } from "@/lib/offlineStore";
 import { type OverlayDrawingLayerHandle, type OverlayDrawingTool } from "./OverlayDrawingLayer";
 import type {
@@ -241,7 +242,11 @@ export function MemoWorkbench({
         // fetch 자체가 실패 = 서버에 닿지 않음.
         setOffline(true);
         setError(
-          "서버에 연결할 수 없습니다. 오프라인에서는 내려받아 둔 노트를 열고 고치는 것만 됩니다 (새 노트·삭제·폴더 변경은 연결 후에).",
+          e instanceof OfflineStorageError
+            ? e.message
+            : offlineStore.isActive()
+              ? "서버에 연결할 수 없어 이 작업은 하지 못했습니다. 첨부 올리기, 휴지통, 버전 기록은 연결된 뒤에 쓸 수 있습니다."
+              : "서버에 연결할 수 없습니다. 이 기기는 노트 보관이 꺼져 있어, 새 노트와 삭제, 폴더 변경은 연결된 뒤에 할 수 있습니다.",
         );
       }
     },
@@ -405,7 +410,7 @@ export function MemoWorkbench({
       }
       // 오프라인: 기기에 내려받은 사본으로 같은 목록을 만든다.
       setOffline(true);
-      const cached = await offlineStore.listNotes();
+      const cached = await localNotes();
       if (cached.length === 0) {
         fail();
         return;
@@ -739,6 +744,18 @@ export function MemoWorkbench({
   }, []);
 
   const onLogout = async () => {
+    // 로그아웃하면 기기 사본을 지운다. 못 보낸 것이 있으면 먼저 보내 보고, 안 되면 물어본다.
+    if (offlineStore.isActive()) {
+      await flushAutosave();
+      await sendOutbox(token).catch(() => false);
+      await pushPendingDrafts();
+      const left = await offlineStore.countUnsent();
+      if (left > 0 && !(await askConfirm({
+        title: "보내지 못한 변경",
+        message: `서버에 보내지 못한 변경이 ${left}개 있습니다. 지금 로그아웃하면 이 기기에서 지워지고 되살릴 수 없습니다.`,
+        confirmLabel: "지우고 로그아웃",
+      }))) return;
+    }
     // 삭제 실패를 완료로 표시하지 않고, 다른 탭을 닫은 뒤 다시 시도할 수 있게 한다.
     try {
       await offlineStore.setKeepOnDevice(false);
@@ -896,6 +913,7 @@ export function MemoWorkbench({
     activateFreshDraft,
     flushDraftForNote,
     flushOverlayForNote,
+    draftKeptOnDeviceRef,
     refreshMeta,
     setExpandedFolders,
     setSelectedFolderId,
@@ -907,6 +925,19 @@ export function MemoWorkbench({
     linkNotes.map((note) => ({ id: note.id, title: note.title, path: folderLinkPath(note.folder_id, folders) || "최상위" }));
 
   const online = metaStatus === "ready" && !offline;
+
+  // ---------- 못 보낸 변경 ----------
+  const [unsent, setUnsent] = useState(0);
+  useEffect(() => {
+    const count = () => void offlineStore.countUnsent().then(setUnsent);
+    count();
+    return offlineStore.onUnsentChange(count);
+  }, []);
+  useEffect(() => subscribeOffline({
+    rejected: (message) => { setTitleWarning(message); void refreshMeta(); void reloadNotes(); },
+    conflictCopy: setConflictCopyTitle,
+  }), [refreshMeta, reloadNotes]);
+
   // 오늘 노트 템플릿을 정한 적이 없으면 앱을 켤 때 한 번 자동으로 정해 본다.
   const dailyChosen = !!templateSettings.daily_configured || !!dailyTemplate(templateSettings);
   useEffect(() => {
@@ -1263,6 +1294,7 @@ export function MemoWorkbench({
         }}
         onDismissDailySetup={() => setDailySetupPlace(null)}
         offline={offline}
+        unsent={unsent}
         keepsDeviceCopy={offlineStore.isActive()}
         warning={
           conflictCopyTitle

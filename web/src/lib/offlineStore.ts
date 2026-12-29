@@ -14,6 +14,7 @@
  * 저장소
  *  - notes:  서버에서 내려받은 노트 사본 (암호화).
  *  - drafts: 서버에 아직 닿지 못한 편집과 그 기준점 (암호화).
+ *  - outbox: 연결이 없을 때 한 일 (새 노트, 삭제, 이동 등)을 한 순서대로 (암호화). ./offlineApi 가 보낸다.
  *  - kv:     폴더·태그 목록, 사본을 어디까지 받았는지(cacheSeq) (암호화).
  *  - seqs:   노트 id → change_seq. 사본이 낡았는지 비교용 (내용 없음, 평문).
  */
@@ -33,12 +34,15 @@ export type PendingDraft = {
 type Sealed = { iv: Uint8Array; data: ArrayBuffer };
 
 const DB_NAME = "cloud-memo-offline";
-// v4: 암호화 도입. 올리면서 이전(평문) 저장소를 모두 지운다.
-const DB_VERSION = 4;
+// v4: 암호화 도입. 그 전 버전에서 올라오면 이전(평문) 저장소를 모두 지운다.
+// v5: outbox 추가. v4 의 사본과 못 보낸 편집은 그대로 둔다.
+const DB_VERSION = 5;
+const FIRST_ENCRYPTED_VERSION = 4;
 const DRAFTS = "drafts";
 const NOTES = "notes";
 const KV = "kv";
 const SEQS = "seqs";
+const OUTBOX = "outbox";
 
 const PREF_KEY = "cloud_memo_keep_on_device";
 const SALT_KEY = "cloud_memo_vault_salt";
@@ -349,14 +353,18 @@ function openDb(): Promise<IDBDatabase | null> {
     }, 5000);
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = () => {
+      req.onupgradeneeded = (event) => {
         const db = req.result;
-        // 이전 버전은 평문이었다. 남기지 않고 새로 만든다.
-        for (const name of Array.from(db.objectStoreNames)) db.deleteObjectStore(name);
-        db.createObjectStore(DRAFTS);
-        db.createObjectStore(NOTES);
-        db.createObjectStore(KV);
-        db.createObjectStore(SEQS);
+        if (event.oldVersion < FIRST_ENCRYPTED_VERSION) {
+          // 이전 버전은 평문이었다. 남기지 않고 새로 만든다.
+          for (const name of Array.from(db.objectStoreNames)) db.deleteObjectStore(name);
+          db.createObjectStore(DRAFTS);
+          db.createObjectStore(NOTES);
+          db.createObjectStore(KV);
+          db.createObjectStore(SEQS);
+        }
+        // 키는 넣은 순서대로 커진다 — 보내는 순서가 된다.
+        db.createObjectStore(OUTBOX, { autoIncrement: true });
       };
       req.onsuccess = () => {
         window.clearTimeout(timer);
@@ -408,7 +416,7 @@ async function run<T>(
   });
 }
 
-async function putSealed(storeName: string, key: string, value: unknown): Promise<boolean> {
+async function putSealed(storeName: string, key: IDBValidKey | undefined, value: unknown): Promise<boolean> {
   const k = vaultKey;
   if (!k || !isActive()) return false;
   try {
@@ -427,7 +435,7 @@ async function putSealed(storeName: string, key: string, value: unknown): Promis
   }
 }
 
-async function getSealed<T>(storeName: string, key: string): Promise<T | undefined> {
+async function getSealed<T>(storeName: string, key: IDBValidKey): Promise<T | undefined> {
   const k = vaultKey;
   if (!k) return undefined;
   const sealed = await run<Sealed | undefined>(storeName, "readonly", (s) => s.get(key), undefined);
@@ -446,10 +454,66 @@ async function getAllSealed<T>(storeName: string): Promise<T[]> {
   return out;
 }
 
+// ---------- 못 보낸 것 ----------
+
+const unsentListeners = new Set<() => void>();
+
+/** 못 보낸 편집이나 변경이 늘거나 줄 때 부른다. 돌려주는 함수로 그만 듣는다. */
+function onUnsentChange(listener: () => void): () => void {
+  unsentListeners.add(listener);
+  return () => void unsentListeners.delete(listener);
+}
+
+function unsentChanged(): void {
+  for (const listener of unsentListeners) listener();
+}
+
+/** 아직 서버에 보내지 못한 편집과 변경의 수. */
+async function countUnsent(): Promise<number> {
+  const drafts = await run<number>(DRAFTS, "readonly", (s) => s.count(), 0);
+  return drafts + (await countOutbox());
+}
+
+async function countOutbox(): Promise<number> {
+  return run<number>(OUTBOX, "readonly", (s) => s.count(), 0);
+}
+
+/** 맨 뒤에 넣는다. key 를 주면 그 자리의 것을 바꾼다. 실제로 적혔을 때만 true. */
+async function putOutbox(op: unknown, key?: number): Promise<boolean> {
+  const stored = await putSealed(OUTBOX, key, op);
+  unsentChanged();
+  return stored;
+}
+
+/** 가장 먼저 한 일. 풀 수 없는 것도 value 없이 돌려준다 (없는 것과 다르다). */
+async function firstOutbox<T>(): Promise<{ key: number; value: T | undefined } | undefined> {
+  const keys = await run<IDBValidKey[]>(OUTBOX, "readonly", (s) => s.getAllKeys(undefined, 1), []);
+  if (keys.length === 0) return undefined;
+  const key = keys[0] as number;
+  return { key, value: await getSealed<T>(OUTBOX, key) };
+}
+
+async function listOutbox<T>(): Promise<{ key: number; value: T }[]> {
+  const keys = await run<IDBValidKey[]>(OUTBOX, "readonly", (s) => s.getAllKeys(), []);
+  const out: { key: number; value: T }[] = [];
+  for (const key of keys as number[]) {
+    const value = await getSealed<T>(OUTBOX, key);
+    if (value !== undefined) out.push({ key, value });
+  }
+  return out;
+}
+
+async function deleteOutbox(key: number): Promise<void> {
+  await run<undefined>(OUTBOX, "readwrite", (s) => s.delete(key), undefined);
+  unsentChanged();
+}
+
 // ---------- drafts ----------
 
 async function putDraft(draft: PendingDraft): Promise<boolean> {
-  return putSealed(DRAFTS, draft.noteId, draft);
+  const stored = await putSealed(DRAFTS, draft.noteId, draft);
+  unsentChanged();
+  return stored;
 }
 
 async function getDraft(noteId: string): Promise<PendingDraft | undefined> {
@@ -458,6 +522,7 @@ async function getDraft(noteId: string): Promise<PendingDraft | undefined> {
 
 async function deleteDraft(noteId: string): Promise<void> {
   await run<undefined>(DRAFTS, "readwrite", (s) => s.delete(noteId), undefined);
+  unsentChanged();
 }
 
 async function listDrafts(): Promise<PendingDraft[]> {
@@ -535,6 +600,13 @@ async function requestPersistence(): Promise<boolean> {
 }
 
 export const offlineStore = {
+  onUnsentChange,
+  countUnsent,
+  countOutbox,
+  putOutbox,
+  firstOutbox,
+  listOutbox,
+  deleteOutbox,
   isSupported,
   keepOnDevice,
   setKeepOnDevice,

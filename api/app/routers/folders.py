@@ -39,7 +39,13 @@ def list_folders(db: Db, me: CurrentUser, trash: bool = False):
 
 @router.post("", response_model=FolderOut)
 def create_folder(body: FolderCreate, db: Db, me: CurrentUser):
+    lock_note_names(db, me.id)
+    if body.id is not None and (sent_before := db.get(Folder, body.id)) is not None:
+        if sent_before.user_id != me.id:
+            raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
+        return sent_before
     f = Folder(
+        id=body.id or uuid_pkg.uuid4(),
         user_id=me.id,
         name=body.name.strip(),
         parent_id=body.parent_id,
