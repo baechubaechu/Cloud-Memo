@@ -12,6 +12,8 @@ import {
   IconFolder,
   IconFolderOpen,
   IconFolderPlus,
+  IconLock,
+  IconLockOpen,
   IconMoreHorizontal,
   IconSearch,
   IconStar,
@@ -52,6 +54,10 @@ export type WorkbenchSidebarProps = {
   notes: NoteListItem[];
   expandedFolders: Set<string>;
   toggleFolderExpanded: (folderId: string) => void;
+  /** 비밀번호로 잠근 폴더를 열어 둔 상태인지. */
+  locksOpen: boolean;
+  openLockedFolder: (folderId: string) => void;
+  relockFolders: () => void;
   childrenOf: (parentId: string | null) => Folder[];
   notesInFolder: (folderId: string | null) => NoteListItem[];
   showTree: boolean;
@@ -144,6 +150,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     notes,
     expandedFolders,
     toggleFolderExpanded,
+    locksOpen,
+    openLockedFolder,
+    relockFolders,
     childrenOf,
     notesInFolder,
     showTree,
@@ -348,7 +357,8 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     const items: ReactElement[] = [];
     const folders = childrenOf(parentId);
     for (const f of folders) {
-      const expanded = expandedFolders.has(f.id);
+      const closed = f.locked && !locksOpen;
+      const expanded = expandedFolders.has(f.id) && !closed;
       const isRenaming = renaming?.kind === "folder" && renaming.id === f.id;
       const isDragging = draggedItem?.kind === "folder" && draggedItem.id === f.id;
       const isDropTarget = folderDropHoverId === f.id;
@@ -409,6 +419,10 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             }}
             onClick={() => {
               if (isRenaming) return;
+              if (closed) {
+                openLockedFolder(f.id);
+                return;
+              }
               setSelectedFolderId(f.id);
               toggleFolderExpanded(f.id);
             }}
@@ -418,6 +432,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                   kind: "folder",
                   id: f.id,
                   label: f.name,
+                  closed,
                   folderCount: folderOptions.filter((x) => x.parent_id === f.id).length,
                   noteCount: notes.filter((n) => n.folder_id === f.id).length,
                 },
@@ -451,7 +466,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             </span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-left">
               <span className="shrink-0 text-ink-900/55">
-                {expanded ? <IconFolderOpen size={15} /> : <IconFolder size={15} />}
+                {closed ? <IconLock size={15} /> : expanded ? <IconFolderOpen size={15} /> : <IconFolder size={15} />}
               </span>
               {isRenaming && renaming ? (
                 <input
@@ -482,7 +497,21 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 <span className="truncate text-[14px] text-ink-900/85">{f.name}</span>
               )}
             </span>
-            <span className="hidden gap-0.5 group-hover:flex touch:!hidden">
+            {f.locked && !closed && !isRenaming ? (
+              <button
+                type="button"
+                title="지금 다시 잠그기"
+                aria-label="지금 다시 잠그기"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  relockFolders();
+                }}
+                className="grid h-5 w-5 shrink-0 place-items-center rounded text-emerald-700 hover:bg-black/10 touch:-my-1 touch:h-11 touch:w-11"
+              >
+                <IconLockOpen size={13} />
+              </button>
+            ) : null}
+            <span className={`hidden gap-0.5 touch:!hidden ${closed ? "" : "group-hover:flex"}`}>
               <button
                 type="button"
                 title="이 폴더에 새 노트"

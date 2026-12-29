@@ -57,6 +57,8 @@ export type HoverMeta = {
   updatedAt?: string | null;
   folderCount?: number;
   noteCount?: number;
+  /** 잠겨 있어 안에 무엇이 있는지 모르는 폴더. */
+  closed?: boolean;
   x: number;
   y: number;
 };

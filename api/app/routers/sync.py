@@ -16,6 +16,7 @@ from app.deps import CurrentUser
 from app.models import Note, NoteTombstone, SyncCounter
 from app.routers.notes import list_item
 from app.schemas import SyncChanges
+from app.services import locks
 
 router = APIRouter(prefix="/sync", tags=["sync"])
 
@@ -51,6 +52,15 @@ def changes(db: Db, me: CurrentUser, since: Optional[int] = Query(default=None, 
         .scalars()
         .all()
     )
+    # 잠금을 풀지 않은 화면에는 잠긴 노트를 지워진 것으로 알린다. 그래서 다른 기기에서 폴더를 잠그면
+    # 이 기기의 목록과 오프라인 사본에서도 빠진다.
+    scope = locks.hidden(db)
+    if scope is not None:
+        deleted = [*deleted, *db.scalars(
+            select(Note.id)
+            .where(Note.user_id == me.id, Note.change_seq > since, Note.folder_id.in_(scope.folders))
+            .execution_options(include_locked=True)
+        )]
     return SyncChanges(
         seq=seq,
         meta_changed=bool(counter and counter.meta_seq > since),

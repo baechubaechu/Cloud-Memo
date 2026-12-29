@@ -22,7 +22,7 @@ import type {
   ShortcutSettings,
   TemplateSettings,
 } from "@/lib/api";
-import { ApiError } from "@/lib/api";
+import { ApiError, StaleUnlockError } from "@/lib/api";
 import { OfflineStorageError, api, localNotes, sendOutbox, subscribeOffline } from "@/lib/offlineApi";
 import { offlineStore } from "@/lib/offlineStore";
 import { type OverlayDrawingLayerHandle, type OverlayDrawingTool } from "./OverlayDrawingLayer";
@@ -59,6 +59,8 @@ import { useAttachments } from "./useAttachments";
 import { insertTextAtCursor } from "./editorInsert";
 import { useSlashMenu } from "./useSlashMenu";
 import { useBacklinks } from "./useBacklinks";
+import { FolderLockDialog, type FolderLockDialogState } from "./FolderLockDialog";
+import { useFolderLock } from "./useFolderLock";
 import { useNoteSync } from "./useNoteSync";
 import { useAutosave } from "./useAutosave";
 import { useSidebarTree } from "./useSidebarTree";
@@ -133,6 +135,7 @@ export function MemoWorkbench({
   // 실행 중인 템플릿이 띄운 입력창.
   const [templatePrompt, setTemplatePrompt] = useState<TemplatePromptState | null>(null);
   const [agentDialog, setAgentDialog] = useState(false);
+  const [lockDialog, setLockDialog] = useState<FolderLockDialogState | null>(null);
   // 캘린더는 본문 자리를 덮는다. 에디터는 그 아래에 그대로 살아 있다.
   // 구글 로그인에서 돌아오면 주소에 `?calendar=결과` 가 붙어 온다 (docs/CALENDAR.md).
   const [googleResult, setGoogleResult] = useState(() => new URLSearchParams(window.location.search).get("calendar"));
@@ -226,7 +229,7 @@ export function MemoWorkbench({
   const [drawingWidth, setDrawingWidth] = useState(2.5);
   const overlayHandleRef = useRef<OverlayDrawingLayerHandle | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const modalOpen = !!templateDialog || !!shortcutDialog || agentDialog || !!confirmDialog || !!templatePrompt;
+  const modalOpen = !!templateDialog || !!shortcutDialog || agentDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
   const palette = useCommandPalette({ suspended: modalOpen });
   // 위키링크 자동완성은 ./wikilinkExtension 의 CodeMirror autocomplete 확장이
   // 직접 들고 있다. 메뉴 상태 / 키보드 선택 / DOM 좌표 추적 모두 CodeMirror 가
@@ -236,6 +239,11 @@ export function MemoWorkbench({
     (e: unknown) => {
       if (e instanceof ApiError && e.status === 401) {
         onUnauthorized();
+      } else if (e instanceof StaleUnlockError) {
+        return;
+      } else if (e instanceof ApiError && e.status === 423) {
+        // 잠긴 폴더를 건드렸거나, 풀어 둔 잠금이 서버에서 끝났다.
+        setLockDialog((prev) => prev ?? { mode: "unlock", folderId: null });
       } else if (e instanceof ApiError) {
         setError(String(e.message ?? e.payload ?? "요청 오류"));
       } else {
@@ -274,7 +282,11 @@ export function MemoWorkbench({
       setMetaStatus("ready");
       void offlineStore.setKv("templates", templates);
       void offlineStore.setKv("shortcuts", shortcuts);
-      void offlineStore.setKv("folders", liveFolders);
+      // 새로 잠근 폴더가 있으면, 전에 받아 둔 달력에 그 노트가 남아 있을 수 있다.
+      const before = new Set((await offlineStore.getKv<Folder[]>("folders"))?.filter((f) => f.locked).map((f) => f.id));
+      if (liveFolders.some((f) => f.locked && !before.has(f.id))) void offlineStore.deleteKv("calendar-days:");
+      // 잠근 폴더 안의 폴더 이름은 기기에 남기지 않는다.
+      void offlineStore.setKv("folders", liveFolders.filter((f) => f.locked || !f.in_locked));
       void offlineStore.setKv("tags", liveTags);
     } catch (e) {
       const fail = () => setMetaStatus((prev) => (prev === "ready" ? prev : "failed"));
@@ -627,6 +639,41 @@ export function MemoWorkbench({
     setDrawingMode,
   });
 
+  // ---------- 잠금 폴더 ----------
+  const folderLock = useFolderLock({
+    token,
+    folders,
+    session,
+    setDialog: setLockDialog,
+    flushDraftForNote,
+    flushOverlayForNote,
+    flushAutosaveRef,
+    pushPendingDrafts,
+    forgetNote,
+    setFolders,
+    setNotes,
+    dropLinkNotes: (folderIds) => {
+      const locked = (note: LinkNote) => !!note.folder_id && folderIds.has(note.folder_id);
+      const gone = linkNotes.filter(locked).map((note) => note.id);
+      for (const id of gone) seenTitlesRef.current.delete(id);
+      setLinkNotes((prev) => prev.filter((note) => !locked(note)));
+      return gone;
+    },
+    setVersions,
+    clearPanels: () => {
+      setRightPanel(null);
+      forgetTodoItems();
+      forgetBacklinks();
+      calendar.forgetDays();
+    },
+    expandFolder,
+    refreshMeta,
+    reloadNotes,
+    askConfirm,
+    handleApiError,
+    setError,
+  });
+
   useEffect(() => {
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -663,7 +710,7 @@ export function MemoWorkbench({
   };
 
   // ---------- 할 일 패널 ----------
-  const { todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel } = useTodoPanel({
+  const { forgetTodoItems, todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel } = useTodoPanel({
     token,
     session,
     rightPanel,
@@ -694,7 +741,7 @@ export function MemoWorkbench({
   }, [rightPanel, activeNoteId, activeNote?.revision, token, handleApiError]);
 
   // ---------- 백링크 ----------
-  const { backlinks, brokenLinks, backlinksLoading, refreshBacklinks } = useBacklinks({
+  const { forgetBacklinks, backlinks, brokenLinks, backlinksLoading, refreshBacklinks } = useBacklinks({
     token,
     folders,
     linkCandidatesRef,
@@ -861,6 +908,14 @@ export function MemoWorkbench({
   }
 
   async function handleExport() {
+    if (!folderLock.unlocked && folders.some((folder) => folder.locked)) {
+      const ok = await askConfirm({
+        title: "잠긴 폴더 빼고 내보내기",
+        message: "잠긴 폴더의 노트는 내보내기에 들어가지 않습니다. 함께 내보내려면 먼저 폴더를 열어 주세요.",
+        confirmLabel: "빼고 내보내기",
+      });
+      if (!ok) return;
+    }
     try {
       await api.downloadMarkdownExport(token);
     } catch (e) {
@@ -1012,6 +1067,13 @@ export function MemoWorkbench({
 
   // ---------- 에디터 확장 (위키링크 이동·자동완성, 첨부 넣기, 슬래시 메뉴) ----------
   const { navigateToWikilink, codeMirrorExtensions } = useEditorExtensions({
+    mayCreateLinked: async (title) =>
+      folderLock.unlocked || !folders.some((folder) => folder.locked) ||
+      askConfirm({
+        title: "없는 노트의 링크",
+        message: `'${title}' 노트를 찾지 못했습니다. 잠긴 폴더 안에 있는 노트일 수 있습니다. 새로 만들까요?`,
+        confirmLabel: "새로 만들기",
+      }),
     token,
     session,
     folders,
@@ -1088,6 +1150,8 @@ export function MemoWorkbench({
       tabActions.openNote(id);
     },
     handleExport: () => void handleExport(),
+    openLockedFolder: (id: string) => setLockDialog({ mode: "unlock", folderId: id }),
+    relockFolders: () => void folderLock.relock(),
     handleRestoreNote: (id: string) => void handleRestoreNote(id),
     handlePurgeNote: (id: string, noteTitle: string) => void handlePurgeNote(id, noteTitle),
     handleEmptyTrash: () => void handleEmptyTrash(),
@@ -1115,6 +1179,9 @@ export function MemoWorkbench({
       notes={notesWithLiveTitle}
       expandedFolders={expandedFolders}
       toggleFolderExpanded={toggleFolderExpanded}
+      locksOpen={folderLock.unlocked}
+      openLockedFolder={sidebarHandlers.openLockedFolder}
+      relockFolders={sidebarHandlers.relockFolders}
       childrenOf={childrenOf}
       notesInFolder={notesInFolder}
       showTree={showTree}
@@ -1335,6 +1402,15 @@ export function MemoWorkbench({
         onTemplates={(settings) => { setTemplateSettings(settings); void offlineStore.setKv("templates", settings); }}
         onClose={() => setShortcutDialog(null)}
       /> : null}
+      {lockDialog ? (
+        <FolderLockDialog
+          key={`${lockDialog.mode}:${lockDialog.folderId}`}
+          token={token}
+          mode={lockDialog.mode}
+          onDone={(unlockToken) => void folderLock.dialogDone(lockDialog, unlockToken)}
+          onClose={() => setLockDialog(null)}
+        />
+      ) : null}
       {agentDialog ? (
         <AgentManager
           token={token}
@@ -1431,6 +1507,12 @@ export function MemoWorkbench({
           onNewSubfolder={(id) => beginCreateFolder(id)}
           onRenameFolder={(id) => beginRename("folder", id)}
           onDeleteFolder={(id) => void handleDeleteFolder(id)}
+          lockState={folderLock.lockState}
+          onLockFolder={(id) => void folderLock.lockFolder(id)}
+          onOpenLockedFolder={sidebarHandlers.openLockedFolder}
+          onRelock={sidebarHandlers.relockFolders}
+          onChangeLockPassword={() => setLockDialog({ mode: "change", folderId: null })}
+          onRemoveLock={(id) => void folderLock.removeLock(id)}
           onOpenNoteInNewTab={sidebarHandlers.openNoteInNewTab}
           onRenameNote={(id) => beginRename("note", id)}
           onNoteToTemplate={(id) => void handleNoteToTemplate(id)}

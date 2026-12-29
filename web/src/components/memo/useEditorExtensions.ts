@@ -36,6 +36,8 @@ type Options = {
   linkCandidatesRef: MutableRefObject<LinkCandidate[]>;
   loadNote: (id: string, update?: TabsUpdate) => Promise<void>;
   reloadNotes: () => Promise<void>;
+  /** 없는 노트의 링크를 눌렀을 때 만들어도 되는지. 잠긴 폴더에 있어 안 보이는 것일 수 있다. */
+  mayCreateLinked: (title: string) => Promise<boolean>;
   /** 링크에서 노트를 만든다. 폴더에 정한 템플릿이 실패했으면 failure 에 이유가 온다. */
   createLinkedNote: (title: string, folderId: string | null) => Promise<{ note: NoteDetail; failure: string | null }>;
   /** 붙여넣거나 끌어 놓은 파일을 올리고 캐럿 위치에 넣는다. */
@@ -54,6 +56,7 @@ export function useEditorExtensions(options: Options) {
     linkCandidatesRef,
     loadNote,
     reloadNotes,
+    mayCreateLinked,
     createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
@@ -67,6 +70,8 @@ export function useEditorExtensions(options: Options) {
 
   const createLinkedNoteRef = useRef(createLinkedNote);
   createLinkedNoteRef.current = createLinkedNote;
+  const mayCreateLinkedRef = useRef(mayCreateLinked);
+  mayCreateLinkedRef.current = mayCreateLinked;
 
   // 같은 제목의 노트가 이미 있으면 그걸 열고, 없으면 새로 만들고 본문에 링크만
   // 박는다. autocomplete 확장에서 "새 노트 만들기" 항목을 고를 때 이 함수를
@@ -114,6 +119,7 @@ export function useEditorExtensions(options: Options) {
           setError("링크의 폴더 경로를 찾을 수 없거나 같은 경로가 여러 개 있습니다.");
           return;
         }
+        if (!(await mayCreateLinkedRef.current(location.title))) return;
         const { note, failure } = await createLinkedNoteRef.current(location.title, location.folderId);
         await reloadNotes();
         await openNote(note.id);

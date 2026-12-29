@@ -257,12 +257,12 @@ def authorize_submit(
         "scope": scope,
     }
     # 로그인과 같은 잠금을 쓴다 — 이 화면이 비밀번호 대입의 우회로가 되지 않게.
-    wait = auth_router.seconds_locked()
+    wait = auth_router.login_throttle.seconds_locked()
     if wait > 0:
         return _consent_form(db, client, fields, f"비밀번호를 여러 번 틀렸습니다. {wait}초 뒤에 다시 시도해 주세요.", 429)
     user = db.execute(select(User).order_by(User.created_at.asc(), User.id.asc())).scalars().first()
     ok = user is not None and verify_password(password, user.hashed_password)
-    auth_router.record_login(ok)
+    auth_router.login_throttle.record(ok)
     if not ok:
         return _consent_form(db, client, fields, "비밀번호가 맞지 않습니다.", 401)
     try:

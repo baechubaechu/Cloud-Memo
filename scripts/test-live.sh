@@ -69,12 +69,12 @@ curl -sf -m 2 http://127.0.0.1:8000/api/health >/dev/null || { echo "API did not
 failed=0
 run() {
   local name="$1"; shift
-  if "$@" >"$LOG_DIR/$name.log" 2>&1; then echo "ok    $name"
+  if "$@" </dev/null >"$LOG_DIR/$name.log" 2>&1; then echo "ok    $name"
   else echo "FAIL  $name"; tail -15 "$LOG_DIR/$name.log"; failed=1; fi
 }
 
 cd scripts
-for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_daily_server test_shortcuts_api test_agent_api test_agent_full_access test_obsidian_import test_calendar test_google_account test_many_requests test_auth; do
+for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_daily_server test_shortcuts_api test_agent_api test_agent_full_access test_locked_folders test_obsidian_import test_calendar test_google_account test_many_requests test_auth; do
   run "$t" "$PY" "$t.py"
 done
 # These import the app without a database server.

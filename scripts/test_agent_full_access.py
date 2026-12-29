@@ -285,8 +285,8 @@ def main() -> None:
                 assert call("POST", f"/api/agent/v1/notes/{deep['id']}/append", {"content": "x"}).status_code == 404
                 assert call("DELETE", f"/api/agent/v1/notes/{deep['id']}").status_code == 404
                 assert call("POST", "/api/agent/v1/folders", {"name": "x", "parent_id": sub}).status_code == 404
-                assert user.get(f"/api/notes/{deep['id']}").json()["content"] == "inside the locked subfolder"
                 set_lock(root, False)
+                assert user.get(f"/api/notes/{deep['id']}").json()["content"] == "inside the locked subfolder"
                 assert call("GET", f"/api/agent/v1/notes/{deep['id']}", key=None).status_code == 200
                 user.patch(f"/api/agent-tokens/{reader_id}", json={"read_all": False})
                 engine.dispose()

@@ -8,6 +8,7 @@ const ts = require("../web/node_modules/typescript");
 class ApiError extends Error {
   constructor(status, message = `HTTP ${status}`) { super(message); this.status = status; }
 }
+class StaleUnlockError extends ApiError {}
 const source = fs.readFileSync(path.join(__dirname, "../web/src/lib/offlineApi.ts"), "utf8");
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
@@ -98,7 +99,7 @@ function setup() {
   }]));
   const context = {
     exports: {}, crypto: { randomUUID: () => `local-${++counter}` }, Date: FakeDate, console,
-    require: (name) => (name.endsWith("/api") ? { ApiError, api: server } : { offlineStore: store }),
+    require: (name) => (name.endsWith("/api") ? { ApiError, StaleUnlockError, api: server } : { offlineStore: store }),
   };
   vm.runInNewContext(compiled, context);
   const offline = context.exports.createOfflineApi(server, store);
@@ -269,6 +270,35 @@ const tests = {
     assert.equal(s.drafts.get(bad.id).content, "소중한 글");
     assert.deepEqual([...s.db.notes.values()].map((n) => n.title), ["good"]);
     assert.equal(s.events.length, 1);
+  },
+  async "잠근 폴더 안에는 연결 없이 만들거나 옮기지 않는다"() {
+    const s = setup();
+    await s.store.setKv("folders", [{ id: "secret", name: "s", parent_id: null, locked: true, in_locked: true }, { id: "open", name: "o", parent_id: null, in_locked: false }]);
+    await s.store.putNote(await s.api.createNote("t", { id: "a", title: "a" }));
+    s.net.up = false;
+    for (const folder of ["secret", "secret-child"]) {
+      await assert.rejects(s.api.createNote("t", { title: "x", content: "비밀", folder_id: folder }));
+      await assert.rejects(s.api.createFolder("t", "x", folder));
+      await assert.rejects(s.api.patchNote("t", "a", { folder_id: folder }));
+      await assert.rejects(s.api.patchFolder("t", "open", { parent_id: folder }));
+      await assert.rejects(s.api.createDailyNote("t", { date: "2026-01-01", title: "d", content: "비밀", folder_id: folder }));
+    }
+    await assert.rejects(s.api.deleteFolder("t", "secret"));
+    assert.equal(s.outbox.size, 0);
+    assert.deepEqual([...s.notes.keys()], ["a"]);
+  },
+  async "그 사이 잠긴 노트의 글은 초안으로 남기고 뒤의 것을 보낸다"() {
+    const s = setup();
+    await s.store.putNote(await s.api.createNote("t", { id: "a", title: "a", content: "1" }));
+    s.net.up = false;
+    await s.store.putDraft({ noteId: "a", title: "a", content: "12", baseRevision: 1, baseTitle: "a", baseContent: "1", updatedAt: 0 });
+    await s.api.deleteNote("t", "a");
+    await s.api.createNote("t", { title: "b" });
+    s.net.fail = (name) => (name === "patchNote" || name === "deleteNote" || name === "getNote" ? 423 : 0);
+    await s.reconnect();
+    assert.equal(s.outbox.size, 0);
+    assert.equal(s.drafts.get("a").content, "12");
+    assert.deepEqual([...s.db.notes.values()].map((n) => n.title), ["a", "b"]);
   },
   async "폴더를 지우면 안의 노트는 최상위로"() {
     const s = setup();

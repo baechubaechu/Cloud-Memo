@@ -244,7 +244,9 @@ export function useNoteLoader(options: Options) {
           if (seq !== openSeqRef.current) return;
           if (e instanceof ApiError) {
             goBack();
-            if (e.status === 404) forgetNoteRef.current(id);
+            if (e.status === 404 || e.status === 423) forgetNoteRef.current(id);
+            // 앱을 새로 열 때 남아 있던 잠긴 노트의 탭은 묻지 않고 닫는다.
+            if (e.status === 423 && update) return;
             throw e;
           }
           // 오프라인: 기기에 내려받은 사본으로 연다.

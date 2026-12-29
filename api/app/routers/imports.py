@@ -28,6 +28,7 @@ from app.config import settings
 from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Attachment, Folder, Note, Tag
+from app.services import locks
 from app.services.note_names import UNTITLED, lock_note_names, name_key
 from app.services.storage import (
     build_attachment_path,
@@ -39,7 +40,14 @@ from app.services.sync import next_seq, remove_tombstone, touch_meta
 from app.services.versions import maybe_snapshot_before_update
 from app.services.wikilinks import FolderRef, encode_part, folder_path
 
-router = APIRouter(prefix="/import/obsidian", tags=["import"])
+
+def _require_unlocked(db: Annotated[Session, Depends(get_db)], _: CurrentUser) -> None:
+    """이미 가져온 노트가 잠긴 폴더에 있으면 못 알아보고 한 벌 더 만들게 되므로, 잠금을 푼 요청만 받는다."""
+    if locks.hidden(db) is not None:
+        raise locks.locked_error()
+
+
+router = APIRouter(prefix="/import/obsidian", tags=["import"], dependencies=[Depends(_require_unlocked)])
 
 Db = Annotated[Session, Depends(get_db)]
 

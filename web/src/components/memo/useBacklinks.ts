@@ -111,5 +111,8 @@ export function useBacklinks(options: Options) {
     void refreshBacklinks();
   }, [rightPanel, activeNote?.id, activeNote?.title, cacheTick, refreshBacklinks]);
 
-  return { backlinks, brokenLinks, backlinksLoading, refreshBacklinks };
+  /** 폴더를 잠글 때. 패널을 다시 열면 새로 찾는다. */
+  const forgetBacklinks = () => setBacklinks([]);
+
+  return { forgetBacklinks, backlinks, brokenLinks, backlinksLoading, refreshBacklinks };
 }

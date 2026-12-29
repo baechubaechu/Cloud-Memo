@@ -51,6 +51,7 @@ class Api:
     def __init__(self, server: str):
         self.base = server.rstrip("/") + "/api"
         self.token = ""
+        self.unlock_token = ""
 
     def call(self, method: str, path: str, *, params: dict | None = None, body: object = None,
              data: bytes | None = None, content_type: str = "application/json"):
@@ -60,6 +61,8 @@ class Api:
         headers = {"Content-Type": content_type}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
+        if self.unlock_token:
+            headers["X-Folder-Unlock"] = self.unlock_token
         # 모든 요청은 두 번 보내도 결과가 같아서, 끊기면 그대로 다시 보낸다.
         for attempt in range(4):
             try:
@@ -79,6 +82,12 @@ class Api:
         form = urlencode({"username": "local", "password": password, "grant_type": "password"}).encode()
         self.token = self.call("POST", "/auth/login", data=form, content_type="application/x-www-form-urlencoded")["access_token"]
 
+    def open_locked_folders(self) -> None:
+        """잠근 폴더가 있으면 그 안에 이미 가져온 노트도 알아봐야 해서 잠금 비밀번호를 묻는다."""
+        if not self.call("GET", "/lock")["unlocked"]:
+            password = os.environ.get("MEMO_LOCK_PASSWORD") or getpass.getpass("잠금 폴더 비밀번호: ")
+            self.unlock_token = self.call("POST", "/lock/unlock", body={"password": password})["token"]
+
 
 def say(text: str = "") -> None:
     print(text, flush=True)
@@ -94,8 +103,9 @@ def run(args: argparse.Namespace) -> int:
         say("주의: https 가 아닌 주소라 비밀번호와 노트가 암호화되지 않은 채 전송됩니다.")
     try:
         api.login(os.environ.get("MEMO_PASSWORD") or getpass.getpass("Cloud Memo 비밀번호: "))
+        api.open_locked_folders()
     except ApiFailure as exc:
-        say("비밀번호가 맞지 않습니다." if exc.status == 401 else f"로그인하지 못했습니다: {exc}")
+        say("비밀번호가 맞지 않습니다." if exc.status in (401, 403) else f"로그인하지 못했습니다: {exc}")
         return 2
 
     say(f"볼트를 읽는 중: {args.vault}")

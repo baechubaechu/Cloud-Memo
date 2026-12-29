@@ -32,6 +32,24 @@ export function IconPlus(p: IconProps) {
   );
 }
 
+export function IconLock(p: IconProps) {
+  return (
+    <Base {...p}>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </Base>
+  );
+}
+
+export function IconLockOpen(p: IconProps) {
+  return (
+    <Base {...p}>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 7.6-1.7" />
+    </Base>
+  );
+}
+
 export function IconSearch(p: IconProps) {
   return (
     <Base {...p}>

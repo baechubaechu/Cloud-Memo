@@ -41,6 +41,9 @@ class FolderOut(BaseModel):
     updated_at: datetime
     deleted_at: Optional[datetime] = None
     updated_link_note_count: Optional[int] = None
+    # 직접 잠근 폴더 / 잠근 폴더이거나 그 하위 폴더.
+    locked: bool = False
+    in_locked: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -213,6 +216,8 @@ class NoteListItem(BaseModel):
     tags: List[TagOut] = []
     revision: int = 1
     change_seq: int = 0
+    # 잠근 폴더 안의 노트. 화면은 이 노트를 기기에 보관하지 않는다.
+    in_locked: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -233,6 +238,8 @@ class NoteDetail(BaseModel):
     overlay_strokes: List[dict] = []
     revision: int = 1
     change_seq: int = 0
+    # 잠근 폴더 안의 노트. 화면은 이 노트를 기기에 보관하지 않는다.
+    in_locked: bool = False
     updated_link_note_count: Optional[int] = None
     # 다른 기기의 변경과 합치지 못한 내 변경이 있어 내 본문을 따로 남긴 노트의 제목.
     conflict_copy_title: Optional[str] = None

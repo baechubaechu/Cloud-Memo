@@ -9,6 +9,7 @@ from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Folder, Note
 from app.schemas import FolderCreate, FolderOut, FolderUpdate
+from app.services import locks
 from app.services.sync import touch_meta, touch_note
 from app.services.note_names import choose_note_title, lock_note_names, name_key
 from app.services.versions import maybe_snapshot_before_update
@@ -39,10 +40,14 @@ def list_folders(db: Db, me: CurrentUser, trash: bool = False):
 
 @router.post("", response_model=FolderOut)
 def create_folder(body: FolderCreate, db: Db, me: CurrentUser):
+    locks.require_open(db, body.parent_id)
     lock_note_names(db, me.id)
-    if body.id is not None and (sent_before := db.get(Folder, body.id)) is not None:
+    if body.id is not None and (
+        sent_before := db.get(Folder, body.id, execution_options={"include_locked": True})
+    ) is not None:
         if sent_before.user_id != me.id:
             raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
+        locks.require_open(db, sent_before.id)
         return sent_before
     f = Folder(
         id=body.id or uuid_pkg.uuid4(),
@@ -66,6 +71,7 @@ def update_folder(body: FolderUpdate, folder_id: Annotated[str, Path()], db: Db,
     if not folder or folder.user_id != me.id:
         raise HTTPException(status_code=404, detail="Not found")
 
+    locks.require_open(db, fid)
     data = body.model_dump(exclude_unset=True)
     if folder.deleted_at is not None:
         raise HTTPException(status_code=400, detail="Restore the folder first")
@@ -73,7 +79,11 @@ def update_folder(body: FolderUpdate, folder_id: Annotated[str, Path()], db: Db,
     if not next_name:
         raise HTTPException(status_code=400, detail="폴더 이름을 입력해 주세요.")
     next_parent = data.get("parent_id", folder.parent_id)
-    all_folders = list(db.scalars(select(Folder).where(Folder.user_id == me.id, Folder.deleted_at.is_(None))))
+    locks.require_open(db, next_parent)
+    # 잠긴 폴더의 노트에 있는 링크도 함께 고친다.
+    all_folders = list(db.scalars(
+        select(Folder).where(Folder.user_id == me.id, Folder.deleted_at.is_(None)).execution_options(include_locked=True)
+    ))
     by_id = {f.id: f for f in all_folders}
     seen = {fid}
     ancestor = next_parent
@@ -89,7 +99,9 @@ def update_folder(body: FolderUpdate, folder_id: Annotated[str, Path()], db: Db,
                             for f in all_folders):
         raise HTTPException(status_code=409, detail="같은 위치에 같은 이름의 폴더가 이미 있습니다.")
     old_folders = [FolderRef(f.id, f.name, f.parent_id) for f in all_folders]
-    link_notes = list(db.scalars(select(Note).where(Note.user_id == me.id, Note.deleted_at.is_(None)))) if path_changed else []
+    link_notes = list(db.scalars(
+        select(Note).where(Note.user_id == me.id, Note.deleted_at.is_(None)).execution_options(include_locked=True)
+    )) if path_changed else []
     note_refs = [NoteRef(n.id, n.title, n.folder_id) for n in link_notes]
     old_index = LinkIndex(note_refs, old_folders)
     if "name" in data and data["name"]:
@@ -98,6 +110,10 @@ def update_folder(body: FolderUpdate, folder_id: Annotated[str, Path()], db: Db,
         folder.parent_id = data["parent_id"]
     if "sort_order" in data:
         folder.sort_order = int(data["sort_order"])
+    locked_before = locks.locked_folder_ids(db, me.id)
+    db.flush()
+    # 잠근 폴더 안으로 옮기거나 밖으로 꺼냈으면 그 안의 노트가 숨거나 나타난다.
+    locks.touch_notes_in(db, set(locked_before ^ locks.locked_folder_ids(db, me.id)))
     updated_count = None
     if path_changed:
         new_folders = [FolderRef(f.id, f.name, f.parent_id) for f in all_folders]
@@ -124,6 +140,7 @@ def update_folder(body: FolderUpdate, folder_id: Annotated[str, Path()], db: Db,
     touch_meta(db)
     db.commit()
     db.refresh(folder)
+    locks.apply_scope(db, me, unlocked=locks.hidden(db) is None)
     result = FolderOut.model_validate(folder)
     result.updated_link_note_count = updated_count
     return result
@@ -136,6 +153,7 @@ def delete_folder(folder_id: Annotated[str, Path()], db: Db, me: CurrentUser):
     folder = db.get(Folder, fid)
     if not folder or folder.user_id != me.id:
         raise HTTPException(status_code=404, detail="Not found")
+    locks.require_open(db, fid)
     # 폴더 삭제 시 내부 항목은 유지하고 소속만 해제한다.
     child_folders = db.execute(
         select(Folder).where(Folder.user_id == me.id, Folder.parent_id == fid)
@@ -143,6 +161,11 @@ def delete_folder(folder_id: Annotated[str, Path()], db: Db, me: CurrentUser):
     child_notes = db.execute(
         select(Note).where(Note.user_id == me.id, Note.folder_id == fid)
     ).scalars().all()
+    if (child_folders or child_notes) and fid in locks.locked_folder_ids(db, me.id):
+        raise HTTPException(status_code=409, detail=(
+            "잠긴 폴더를 지우면 안에 있던 것이 잠기지 않은 채 최상위로 나옵니다. "
+            "안의 노트(휴지통에 있는 것 포함)와 하위 폴더를 먼저 옮기거나 완전히 지워 주세요."
+        ))
     incoming_names: set[str] = set()
     for n in child_notes:
         if n.deleted_at is not None:

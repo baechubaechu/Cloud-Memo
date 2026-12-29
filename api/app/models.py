@@ -4,9 +4,18 @@ from typing import List, Optional
 
 from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, String, Table, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, object_session, relationship
 
 from app.database import Base
+
+
+# 세션에 적어 둔 잠긴 폴더 id (services/locks.py). AI 입구처럼 적지 않은 세션에서는 비어 있다.
+LOCKED_FOLDERS_INFO = "locked_folders"
+
+
+def _in_locked_folder(row, folder_id) -> bool:
+    session = object_session(row)
+    return session is not None and folder_id in session.info.get(LOCKED_FOLDERS_INFO, ())
 
 
 def text_default_false():
@@ -57,6 +66,16 @@ class Folder(Base):
     meta: Mapped[dict] = mapped_column("metadata_json", JSONB, nullable=False, default=dict)
 
     notes: Mapped[List["Note"]] = relationship(back_populates="folder")
+
+    @property
+    def locked(self) -> bool:
+        """이 폴더에 직접 건 잠금."""
+        return bool((self.meta or {}).get("locked"))
+
+    @property
+    def in_locked(self) -> bool:
+        """잠근 폴더이거나 그 안에 있다."""
+        return _in_locked_folder(self, self.id)
 
 
 class Tag(Base):
@@ -118,6 +137,10 @@ class Note(Base):
         back_populates="note",
         order_by="NoteVersion.version_index",
     )
+
+    @property
+    def in_locked(self) -> bool:
+        return _in_locked_folder(self, self.folder_id)
 
 
 class NoteVersion(Base):

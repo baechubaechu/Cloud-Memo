@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Folder, Note, User
+from app.services.locks import require_open
 
 UNTITLED = "무제 노트"
 
@@ -47,6 +48,7 @@ def choose_note_title(
     fallback_on_conflict: bool = False,
 ) -> str:
     """Call under lock_note_names, before mutating a note's title or folder."""
+    require_open(db, folder_id)
     if folder_id is not None:
         folder = db.get(Folder, folder_id)
         if not folder or folder.user_id != user_id or folder.deleted_at is not None:

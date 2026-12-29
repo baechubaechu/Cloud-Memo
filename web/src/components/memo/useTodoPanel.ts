@@ -140,5 +140,8 @@ export function useTodoPanel(options: Options) {
     [activeNote, activeNoteId, content, handleApiError, refreshTodoItems, reloadNotes, rightPanel, token],
   );
 
-  return { todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel };
+  /** 폴더를 잠글 때. 패널을 다시 열면 새로 찾는다. */
+  const forgetTodoItems = () => setTodoItems([]);
+
+  return { forgetTodoItems, todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel };
 }

@@ -532,6 +532,8 @@ async function listDrafts(): Promise<PendingDraft[]> {
 // ---------- 노트 사본 ----------
 
 async function putNote(note: NoteDetail): Promise<void> {
+  // 잠근 폴더의 노트는 기기에 두지 않는다. 사본의 키를 이 브라우저가 기억하고 있어 비밀번호 없이 읽힌다.
+  if (note.in_locked) return deleteNote(note.id);
   const k = vaultKey;
   if (!k || !isActive()) return;
   const sealed = await seal(k, note);
@@ -578,6 +580,11 @@ async function noteSeqs(): Promise<Map<string, number>> {
 
 async function setKv(key: string, value: unknown): Promise<void> {
   await putSealed(KV, key, value);
+}
+
+/** 이름이 prefix 로 시작하는 것을 모두 지운다. */
+async function deleteKv(prefix: string): Promise<void> {
+  await run<undefined>(KV, "readwrite", (s) => s.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`)), undefined);
 }
 
 async function getKv<T>(key: string): Promise<T | undefined> {
@@ -628,4 +635,5 @@ export const offlineStore = {
   requestPersistence,
   setKv,
   getKv,
+  deleteKv,
 };

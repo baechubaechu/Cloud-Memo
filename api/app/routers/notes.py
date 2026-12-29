@@ -42,6 +42,7 @@ from app.schemas import (
     NoteVersionOut,
     TagOut,
 )
+from app.services.locks import require_note_open
 from app.services.search_query import split_query as _split_query
 from app.services.storage import resolve_storage_path
 from app.services.note_ops import create_note_record
@@ -107,6 +108,7 @@ def _detail(n: Note) -> NoteDetail:
         overlay_strokes=list(n.overlay_strokes or []),
         revision=n.revision,
         change_seq=n.change_seq,
+        in_locked=n.in_locked,
     )
 
 
@@ -123,6 +125,7 @@ def list_item(n: Note) -> NoteListItem:
         tags=[TagOut.model_validate(t) for t in n.tags if t.deleted_at is None],
         revision=n.revision,
         change_seq=n.change_seq,
+        in_locked=n.in_locked,
     )
 
 
@@ -137,7 +140,10 @@ def _load_with_relations(
     )
     if not include_trashed:
         stmt = stmt.where(Note.deleted_at.is_(None))
-    return db.execute(stmt).unique().scalar_one_or_none()
+    found = db.execute(stmt).unique().scalar_one_or_none()
+    if found is None:
+        require_note_open(db, note_id, user_id)
+    return found
 
 
 def _hard_delete(db: Session, n: Note) -> None:
@@ -167,6 +173,7 @@ def _purge_expired_trash(db: Session, user_id: uuid_pkg.UUID) -> None:
             select(Note)
             .options(selectinload(Note.tags), selectinload(Note.attachments))
             .where(Note.user_id == user_id, Note.deleted_at.isnot(None), Note.deleted_at < cutoff)
+            .execution_options(include_locked=True)
         )
         .unique()
         .scalars()
@@ -267,7 +274,8 @@ def list_notes(
 @router.post("", response_model=NoteDetail)
 def create_note(body: NoteCreate, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
-    if body.id is not None and db.get(Note, body.id) is not None:
+    if body.id is not None and db.get(Note, body.id, execution_options={"include_locked": True}) is not None:
+        require_note_open(db, body.id, me.id)
         # 같은 요청이 다시 왔다 (첫 응답을 기기가 받지 못함). 그 사이 고쳤거나 지웠어도 그대로 둔다.
         sent_before = _load_with_relations(db, body.id, me.id, include_trashed=True)
         if sent_before is None:
@@ -402,11 +410,14 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
             n.meta = {k: v for k, v in (n.meta or {}).items() if k != PENDING_LINK_KEY}
         link_folders = [FolderRef(f.id, f.name, f.parent_id) for f in db.scalars(
             select(Folder).where(Folder.user_id == me.id, Folder.deleted_at.is_(None))
+            .execution_options(include_locked=True)
         )]
+        # 잠긴 폴더의 노트에 있는 링크도 함께 고쳐야 나중에 열었을 때 끊어져 있지 않다.
         # 링크 해석에는 모든 노트의 제목·위치가 필요하지만(같은 제목이 여럿이면 고치지
         # 않는다), 본문은 링크가 있는 노트만 읽는다.
         refs = db.execute(
             select(Note.id, Note.title, Note.folder_id).where(Note.user_id == me.id, Note.deleted_at.is_(None))
+            .execution_options(include_locked=True)
         ).all()
         old_link_index = LinkIndex(
             [
@@ -422,6 +433,7 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
                 Note.deleted_at.is_(None),
                 Note.content.contains("[[", autoescape=True),
             )
+            .execution_options(include_locked=True)
         ))
     content_changed = "content" in data and data["content"] is not None and data["content"] != n.content
     if merged and content_changed:

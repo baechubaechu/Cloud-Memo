@@ -9,10 +9,12 @@
  *    같이 기기 사본을 쓴다.
  *  - 제목·본문 편집은 쌓지 않는다. 노트마다 하나인 초안(offlineStore 의 drafts)이 맡고, 서버가 병합한다.
  *
+ *  - 잠근 폴더 안의 것은 기기에 두지 않으므로, 연결 없이 그 안을 바꾸는 일은 쌓지 않고 실패한다.
+ *
  * 서버에 닿았는데 응답만 잃은 요청도 다시 보낸다. 그래서 새로 만드는 것은 id 를 기기가 정한다.
  */
 
-import { ApiError, api as serverApi, type CarriedTodos, type Folder, type NoteDetail, type NoteListItem, type Tag } from "@/lib/api";
+import { ApiError, StaleUnlockError, api as serverApi, type CarriedTodos, type Folder, type NoteDetail, type NoteListItem, type Tag } from "@/lib/api";
 import { offlineStore, type PendingDraft } from "@/lib/offlineStore";
 
 type ServerApi = typeof serverApi;
@@ -115,6 +117,13 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     return (await store.getKv<Tag[]>("tags")) ?? [];
   }
 
+  /** 잠근 폴더와 그 안인지. 안쪽 폴더는 기기의 폴더 목록에 없다 (docs/LOCKED_FOLDERS.md). */
+  async function inLocked(folderId: string | null | undefined): Promise<boolean> {
+    if (!folderId) return false;
+    const folder = (await localFolders()).find((item) => item.id === folderId);
+    return !folder || folder.in_locked;
+  }
+
   async function saveLocal(note: NoteDetail): Promise<NoteDetail> {
     const changed = { ...note, change_seq: LOCAL_SEQ, updated_at: new Date().toISOString() };
     await store.putNote(changed);
@@ -131,6 +140,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
       // 서버의 버전 번호는 1부터다. 0 이면 첫 저장 때 서버가 늘 병합하므로, 서버가 정한 제목이 남는다.
       revision: 0,
       change_seq: LOCAL_SEQ,
+      in_locked: false,
     });
   }
 
@@ -327,9 +337,13 @@ export function createOfflineApi(server: ServerApi, store: Store) {
           return false;
         }
         if (error.status === 401) throw error;
+        // 보내는 사이 폴더를 다시 잠갔다. 처리됐는지 모르니 다음에 다시 보낸다.
+        if (error instanceof StaleUnlockError) return false;
         const failures = (op.failures ?? 0) + 1;
         const gone = error.status === 404;
-        if ((error.status === 429 || error.status >= 500 || (holdsText(op) && !gone)) && failures < MAX_FAILURES) {
+        // 잠긴 폴더의 글은 다시 보내도 안 된다. 바로 초안으로 옮겨 두면 폴더를 열 때 올라간다.
+        const locked = error.status === 423;
+        if ((error.status === 429 || error.status >= 500 || (holdsText(op) && !gone && !locked)) && failures < MAX_FAILURES) {
           await store.putOutbox({ ...op, failures }, key);
           downUntil = Date.now() + DOWN_MS;
           return false;
@@ -409,6 +423,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     const online = async () => server.createNote(token, { ...input, folder_id: await current(input.folder_id), tag_ids: await Promise.all((input.tag_ids ?? []).map(current)) });
     return orQueue(token, online, async () => {
       const folderId = payload.folder_id ?? null;
+      if (await inLocked(folderId)) return null;
       const wanted = payload.title?.trim() ?? "";
       const taken = new Set((await localNotes()).filter((note) => (note.folder_id ?? null) === folderId).map((note) => nameKey(note.title)));
       const title = freeName(wanted || UNTITLED, taken);
@@ -442,6 +457,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
         return server.createDailyNote(token, { ...payload, ...filled });
       },
       async () => {
+        if (await inLocked(payload.folder_id)) return null;
         await newLocalNote(id!, payload.title, payload.content, payload.folder_id, []);
         return { op: { kind: "daily", id: id!, payload, carryLater }, result: { created: true, note_id: id! } };
       },
@@ -458,7 +474,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
       // 본문이 든 저장은 초안이 맡는다.
       if (body.content !== undefined) return null;
       const note = await store.getNote(id);
-      if (!note) return null;
+      if (!note || (await inLocked(body.folder_id))) return null;
       const { title } = body;
       // 병합 기준점과 이름 확정 여부는 본문 저장에만 쓴다.
       const fields: Pick<NotePatch, "folder_id" | "is_favorite" | "is_archived" | "overlay_strokes" | "tag_ids"> = {};
@@ -521,8 +537,9 @@ export function createOfflineApi(server: ServerApi, store: Store) {
   async function createFolder(token: string, name: string, parentId?: string | null): Promise<Folder> {
     const id = newId();
     return orQueue(token, async () => server.createFolder(token, name, await current(parentId), id), async () => {
+      if (await inLocked(parentId)) return null;
       const now = new Date().toISOString();
-      const folder: Folder = { id: id!, parent_id: parentId ?? null, name: name.trim(), sort_order: 0, created_at: now, updated_at: now };
+      const folder: Folder = { id: id!, parent_id: parentId ?? null, name: name.trim(), sort_order: 0, created_at: now, updated_at: now, locked: false, in_locked: false };
       await store.setKv("folders", [...(await localFolders()), folder]);
       return { op: { kind: "folder", id: id!, name: folder.name, parent_id: folder.parent_id }, result: folder };
     });
@@ -532,7 +549,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     return orQueue(token, () => server.patchFolder(token, id, body), async () => {
       const folders = await localFolders();
       const folder = folders.find((item) => item.id === id);
-      if (!folder) return null;
+      if (!folder || (await inLocked(body.parent_id))) return null;
       const updated = { ...folder, ...body };
       await store.setKv("folders", folders.map((item) => (item.id === id ? updated : item)));
       return { op: { kind: "folder-patch", id, name: folder.name, body }, result: updated };
@@ -543,13 +560,16 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     return orQueue(token, () => server.deleteFolder(token, id), async () => {
       const folders = await localFolders();
       const folder = folders.find((item) => item.id === id);
-      if (!folder) return null;
+      if (!folder || folder.in_locked) return null;
       // 서버와 같게: 안에 있던 것은 지우지 않고 최상위로 나온다.
       await store.setKv("folders", folders.filter((item) => item.id !== id).map((item) => (item.parent_id === id ? { ...item, parent_id: null } : item)));
       for (const note of await store.listNotes()) if (note.folder_id === id) await saveLocal({ ...note, folder_id: null });
       return { op: { kind: "folder-delete", id, name: folder.name }, result: folder };
     });
   }
+
+  /** 오프라인에서 만든 폴더일 수 있으니 쌓인 것을 보낸 뒤, 서버가 아는 id 로 잠근다. */
+  const setFolderLock = guarded(async (token: string, id: string, locked: boolean) => server.setFolderLock(token, await current(id), locked));
 
   async function createTag(token: string, name: string): Promise<Tag> {
     const id = newId();
@@ -622,6 +642,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
       listVersions: guarded(server.listVersions),
       restoreVersion: guarded(server.restoreVersion),
       uploadAttachment: guarded(server.uploadAttachment),
+      setFolderLock,
     },
     getNoteOrCopy,
     listAllNotesOrCopies,

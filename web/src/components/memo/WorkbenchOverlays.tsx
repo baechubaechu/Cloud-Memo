@@ -5,6 +5,7 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { formatDateTime } from "./utils";
+import type { FolderLockState } from "./useFolderLock";
 import type { ConfirmDialogState, ContextMenuTarget, HoverMeta } from "./workbenchTypes";
 
 // ---------- 컨텍스트 메뉴 ----------
@@ -24,6 +25,13 @@ type ContextMenuProps = {
   onRenameFolder: (folderId: string) => void;
   /** 폴더 우클릭 → 폴더 삭제 */
   onDeleteFolder: (folderId: string) => void;
+  /** 폴더 잠금 (./useFolderLock) */
+  lockState: (folderId: string) => FolderLockState;
+  onLockFolder: (folderId: string) => void;
+  onOpenLockedFolder: (folderId: string) => void;
+  onRelock: () => void;
+  onChangeLockPassword: () => void;
+  onRemoveLock: (folderId: string) => void;
   /** 노트 우클릭 → 새 탭에서 열기 */
   onOpenNoteInNewTab: (noteId: string) => void;
   /** 노트 우클릭 → 이름 변경 */
@@ -45,6 +53,12 @@ export function ContextMenu({
   onNewSubfolder,
   onRenameFolder,
   onDeleteFolder,
+  lockState,
+  onLockFolder,
+  onOpenLockedFolder,
+  onRelock,
+  onChangeLockPassword,
+  onRemoveLock,
   onOpenNoteInNewTab,
   onRenameNote,
   onNoteToTemplate,
@@ -60,6 +74,7 @@ export function ContextMenu({
     menu.style.top = `${Math.max(8, Math.min(target.y, window.innerHeight - menu.offsetHeight - 8))}px`;
   }, [target]);
   if (!target) return null;
+  const lock = target.kind === "folder" ? lockState(target.id) : null;
   return (
     <div
       ref={menuRef}
@@ -126,6 +141,69 @@ export function ContextMenu({
           >
             이름 변경
           </button>
+          {lock === "none" ? (
+            <button
+              type="button"
+              className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+              onClick={() => {
+                const id = target.id;
+                onClose();
+                onLockFolder(id);
+              }}
+            >
+              비밀번호로 잠그기
+            </button>
+          ) : null}
+          {lock === "closed" ? (
+            <button
+              type="button"
+              className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+              onClick={() => {
+                const id = target.id;
+                onClose();
+                onOpenLockedFolder(id);
+              }}
+            >
+              잠긴 폴더 열기
+            </button>
+          ) : null}
+          {lock === "open" ? (
+            <button
+              type="button"
+              className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+              onClick={() => {
+                onClose();
+                onRelock();
+              }}
+            >
+              지금 다시 잠그기
+            </button>
+          ) : null}
+          {lock === "open" ? (
+            <button
+              type="button"
+              className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+              onClick={() => {
+                onClose();
+                onChangeLockPassword();
+              }}
+            >
+              잠금 비밀번호 바꾸기
+            </button>
+          ) : null}
+          {lock === "open" ? (
+            <button
+              type="button"
+              className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+              onClick={() => {
+                const id = target.id;
+                onClose();
+                onRemoveLock(id);
+              }}
+            >
+              잠금 없애기
+            </button>
+          ) : null}
           <button
             type="button"
             className="block w-full px-3 py-1.5 text-left text-red-600 hover:bg-red-50"
@@ -212,7 +290,9 @@ export function HoverTooltip({ meta }: { meta: HoverMeta | null }) {
       style={{ left: meta.x + 14, top: meta.y + 14 }}
     >
       <p className="mb-1 truncate font-semibold">{meta.label}</p>
-      {meta.kind === "folder" ? (
+      {meta.closed ? (
+        <p className="text-ink-900/70">잠긴 폴더입니다. 누르면 비밀번호를 묻습니다.</p>
+      ) : meta.kind === "folder" ? (
         <>
           <p className="text-ink-900/70">하위 폴더: {meta.folderCount ?? 0}개</p>
           <p className="text-ink-900/70">파일: {meta.noteCount ?? 0}개</p>

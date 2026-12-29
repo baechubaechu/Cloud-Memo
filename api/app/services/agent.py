@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.models import AgentLog, AgentToken, AgentWrite, Folder, Note, OAuthToken, Tag, User
+from app.services.locks import FOLDER_LOCK_KEY
 from app.services.note_names import UNTITLED, free_title, lock_note_names
 from app.services.note_ops import append_text, create_note_record, move_to_trash
 from app.services.sync import touch_meta, touch_note
@@ -134,12 +135,9 @@ def record_auth_failure(db: Session, action: str = "auth") -> None:
 # ---------- 허용 폴더 ----------
 
 
-# 폴더 metadata 의 이 키가 참이면 잠긴 폴더다 (앱에서 비밀번호로 여는 폴더). 잠긴 폴더와 그 하위 폴더는
-# 어떤 AI 연결에도 보이지 않는다 — 허용 폴더로 지정돼 있어도, "모든 노트 읽기" 가 켜져 있어도.
-FOLDER_LOCK_KEY = "locked"
-
-
 def _locked_folder_ids(folders: list[Folder]) -> set[uuid.UUID]:
+    """앱에서 비밀번호로 여는 폴더(services/locks.py)와 그 하위 폴더. 어떤 AI 연결에도 보이지 않는다 —
+    허용 폴더로 지정돼 있어도, "모든 노트 읽기" 가 켜져 있어도, 앱에서 잠금을 풀어 둔 동안에도."""
     children: dict[Optional[uuid.UUID], list[Folder]] = {}
     for folder in folders:
         children.setdefault(folder.parent_id, []).append(folder)

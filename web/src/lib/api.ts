@@ -1,3 +1,5 @@
+import { authHeaders, folderUnlockToken } from "./folderUnlock";
+
 // 배포에서는 화면과 API 가 같은 주소다 (Caddy 가 `/api/*` 를 API 로 넘긴다) — 그래서 빌드에
 // 주소를 넣지 않아도 되고, 같은 빌드가 어떤 주소로 접속하든 동작한다. 개발(next dev)에서는
 // API 가 다른 포트에 떠 있으므로 NEXT_PUBLIC_API_URL 로 알려 준다.
@@ -14,6 +16,10 @@ export type Folder = {
   updated_at: string;
   deleted_at?: string | null;
   updated_link_note_count?: number | null;
+  /** 비밀번호로 잠근 폴더. */
+  locked: boolean;
+  /** 잠근 폴더이거나 그 하위 폴더. */
+  in_locked: boolean;
 };
 
 export type Tag = {
@@ -83,6 +89,8 @@ export type NoteListItem = {
   revision: number;
   /** 이 노트에 마지막으로 변경이 생긴 전역 seq. */
   change_seq: number;
+  /** 잠근 폴더 안의 노트. 기기에 사본을 두지 않는다. */
+  in_locked: boolean;
 };
 
 export type OverlayStrokeTool = "pen" | "highlighter";
@@ -113,6 +121,7 @@ export type NoteDetail = {
   overlay_strokes: OverlayStroke[];
   revision: number;
   change_seq: number;
+  in_locked: boolean;
   updated_link_note_count?: number | null;
   /** 다른 기기의 변경과 합치지 못한 내 변경이 있어, 내 본문을 따로 남긴 노트의 제목. */
   conflict_copy_title?: string | null;
@@ -261,10 +270,15 @@ export class ApiError extends Error {
   }
 }
 
+/** 잠금을 푼 동안 보낸 요청의 답이 다시 잠근 뒤에 왔다. 사용자에게 알릴 일이 아니다. */
+export class StaleUnlockError extends ApiError {
+  constructor() {
+    super("폴더를 다시 잠갔습니다.", 423);
+  }
+}
+
 function authHeader(token?: string): HeadersInit {
-  const headers: HeadersInit = { Accept: "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  return headers;
+  return { Accept: "application/json", ...(token ? authHeaders(token) : {}) };
 }
 
 async function parseJson(resp: Response) {
@@ -289,6 +303,7 @@ function timeoutSignal(path: string): AbortSignal | undefined {
 }
 
 async function fetchJson(path: string, init: RequestInit = {}, token?: string) {
+  const unlock = folderUnlockToken();
   const resp = await fetch(`${API_URL}${path}`, {
     signal: timeoutSignal(path),
     ...init,
@@ -298,6 +313,8 @@ async function fetchJson(path: string, init: RequestInit = {}, token?: string) {
   // 앞단(Caddy)만 답하고 API 는 꺼져 있다 (배포로 다시 켜는 중 등). 닿지 않은 것과 같게 다룬다.
   if ([502, 503, 504].includes(resp.status) && !data?.detail) throw new TypeError("서버에 닿지 않음");
   if (!resp.ok) throw new ApiError(String(data?.detail || resp.statusText), resp.status, data);
+  // 기다리는 사이 다시 잠갔으면 열려 있을 때의 응답을 화면에 되살리지 않는다.
+  if (unlock && !folderUnlockToken()) throw new StaleUnlockError();
   return data;
 }
 
@@ -352,6 +369,36 @@ async function patchFolder(
 
 async function deleteFolder(token: string, id: string) {
   return fetchJson(`/api/folders/${id}`, { method: "DELETE" }, token) as Promise<Folder>;
+}
+
+/** 잠금 비밀번호를 정했는지, 이 요청이 잠금을 푼 상태인지. */
+async function lockStatus(token: string) {
+  return fetchJson("/api/lock", {}, token) as Promise<{ has_password: boolean; unlocked: boolean }>;
+}
+
+async function unlockFolders(token: string, password: string) {
+  return fetchJson(
+    "/api/lock/unlock",
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) },
+    token,
+  ) as Promise<{ token: string }>;
+}
+
+/** 처음이 아니면 지금 비밀번호(current)나 로그인 비밀번호가 필요하다. */
+async function setLockPassword(token: string, body: { password: string; current?: string; login_password?: string }) {
+  return fetchJson(
+    "/api/lock/password",
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    token,
+  ) as Promise<{ token: string }>;
+}
+
+async function setFolderLock(token: string, id: string, locked: boolean) {
+  return fetchJson(
+    `/api/folders/${id}/lock`,
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locked }) },
+    token,
+  ) as Promise<Folder>;
 }
 
 async function listTemplates(token: string) {
@@ -515,7 +562,7 @@ async function uploadAttachment(token: string, noteId: string, file: File) {
   fd.append("file", file);
   const resp = await fetch(`${API_URL}/api/notes/${noteId}/attachments`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+    headers: { ...authHeaders(token), Accept: "application/json" },
     body: fd,
   });
   const data = await parseJson(resp);
@@ -654,7 +701,7 @@ async function deleteGoogleEvent(token: string, event: { calendar_id: string; ev
 
 async function downloadMarkdownExport(token: string) {
   const resp = await fetch(`${API_URL}/api/export/markdown`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: authHeaders(token),
   });
   if (!resp.ok) throw new ApiError("export failed", resp.status);
   const blob = await resp.blob();
@@ -675,6 +722,10 @@ export const api = {
   listFolders,
   createFolder,
   patchFolder,
+  lockStatus,
+  unlockFolders,
+  setLockPassword,
+  setFolderLock,
   listTemplates,
   saveTemplate,
   deleteTemplate,

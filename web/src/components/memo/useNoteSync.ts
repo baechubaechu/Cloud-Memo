@@ -98,6 +98,10 @@ export function useNoteSync(options: Options) {
       const have = await offlineStore.noteSeqs();
       let changed = false;
       for (const row of rows) {
+        if (row.in_locked) {
+          await offlineStore.deleteNote(row.id);
+          continue;
+        }
         if (have.get(row.id) === row.change_seq) continue;
         await offlineStore.putNote(await api.getNote(token, row.id));
         changed = true;

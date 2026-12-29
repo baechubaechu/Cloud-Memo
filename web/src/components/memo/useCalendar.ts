@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, type CalendarDay, type CalendarDays, type CalendarEvents, type CalendarSource, type GoogleStatus } from "@/lib/api";
+import { folderUnlockToken } from "@/lib/folderUnlock";
 import { offlineStore } from "@/lib/offlineStore";
 import { monthGrid, toDayKey, type DayKey } from "./calendarDates";
 
@@ -38,7 +39,8 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
     try {
       const data = await api.calendarDays(token, start, end);
       if (seq === daysSeq.current) setDays({ start, rows: data.days, configured: data.configured });
-      void offlineStore.setKv(key, data);
+      // 잠금을 풀었을 때 받은 것에는 잠긴 노트가 들어 있을 수 있다.
+      if (!folderUnlockToken()) void offlineStore.setKv(key, data);
     } catch (e) {
       if (seq !== daysSeq.current) return;
       if (e instanceof ApiError) {
@@ -144,6 +146,8 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
       void loadGoogle();
     },
     reloadDays: loadDays,
+    /** 폴더를 잠글 때: 받아 둔 노트를 치운다. 열려 있으면 다시 받는다. */
+    forgetDays: () => setDays(null),
     markTodo,
   };
 }

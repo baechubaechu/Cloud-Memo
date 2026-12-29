@@ -63,6 +63,24 @@ def decode_token_claims(token: str) -> Optional[tuple[str, int]]:
     return str(sub), version
 
 
+# 잠금 폴더를 푼 표시. aud 가 달라서 로그인 토큰으로는 쓸 수 없고, 로그인 토큰도 이 자리에 쓸 수 없다.
+UNLOCK_AUDIENCE = "folder-unlock"
+UNLOCK_LIFETIME = timedelta(hours=12)
+
+
+def create_unlock_token(subject: str, version: int) -> str:
+    payload = {"sub": subject, "aud": UNLOCK_AUDIENCE, "ver": version, "exp": datetime.now(timezone.utc) + UNLOCK_LIFETIME}
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def unlock_token_valid(token: str, subject: str, version: int) -> bool:
+    try:
+        data = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm], audience=UNLOCK_AUDIENCE)
+    except jwt.PyJWTError:
+        return False
+    return data.get("sub") == subject and data.get("ver") == version
+
+
 def decode_token(token: str) -> Optional[str]:
     claims = decode_token_claims(token)
     return claims[0] if claims else None

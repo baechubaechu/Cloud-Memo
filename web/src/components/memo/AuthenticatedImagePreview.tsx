@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
+import { authHeaders } from "@/lib/folderUnlock";
 
 export function AuthenticatedImagePreview({
   attachmentId,
@@ -19,7 +20,7 @@ export function AuthenticatedImagePreview({
     let revoke: string | null = null;
     (async () => {
       const resp = await fetch(api.attachmentThumbnailUrl(attachmentId), {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: authHeaders(token),
       });
       if (!resp.ok) return;
       const blob = await resp.blob();

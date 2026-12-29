@@ -86,6 +86,7 @@ export function buildOfflineNoteList(
       id: n.id,
       title: n.title,
       folder_id: n.folder_id,
+      in_locked: n.in_locked,
       is_favorite: n.is_favorite,
       is_archived: n.is_archived,
       created_at: n.created_at,

@@ -3,7 +3,7 @@
 앞으로 할 일을 모아 둔 하나뿐인 문서다. 위에 있을수록 먼저 한다. 끝난 항목은 지운다 (이력은 `git log`).
 2026-12-28 에 여러 파일로 나뉘어 있던 로드맵을 코드와 대조해 하나로 합쳤다.
 
-- 지금 어떻게 동작하는지: [동기화와 기기 보관](./SYNC.md) · [템플릿](./TEMPLATES.md) · [단축키](./SHORTCUTS.md) ·
+- 지금 어떻게 동작하는지: [동기화와 기기 보관](./SYNC.md) · [템플릿](./TEMPLATES.md) · [단축키](./SHORTCUTS.md) · [잠금 폴더](./LOCKED_FOLDERS.md) ·
   [캘린더](./CALENDAR.md) · [AI 통로](./AI_CHANNEL.md) · [옵시디언 가져오기](./OBSIDIAN_IMPORT.md) ·
   [바탕화면 위젯](../desktop/README.md)
 - 사람이 직접 확인할 것: [`BROWSER_CHECKLIST.md`](./BROWSER_CHECKLIST.md)

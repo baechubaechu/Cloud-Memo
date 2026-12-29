@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { authHeaders } from "@/lib/folderUnlock";
 import type { AttachmentImageAlign } from "./markdown";
 import {
   parseAttachmentLine,
@@ -21,7 +22,7 @@ function getBlobUrlFor(
   if (!ctx) return Promise.resolve(null);
   // 본문 이미지는 최대 1200px 까지 키울 수 있어 480px 썸네일로는 흐려진다.
   const url = `${ctx.apiUrl}/api/attachments/${attId}/download`;
-  return fetch(url, { headers: { Authorization: `Bearer ${ctx.token}` } })
+  return fetch(url, { headers: authHeaders(ctx.token) })
     .then(async (resp) => {
       if (!resp.ok) return null;
       const blob = await resp.blob();
