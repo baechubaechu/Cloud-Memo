@@ -54,7 +54,7 @@ export function CommandPalette({
               }
             }}
             placeholder="명령 검색... 새 노트, 오늘 노트, 이미지, 그리기"
-            className="h-11 w-full rounded-xl border border-ink-900/10 bg-[#fafaf9] px-3 text-[15px] outline-none focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
+            className="h-11 w-full rounded-xl border border-ink-900/10 bg-panel px-3 text-[15px] outline-none focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
           />
         </div>
         <div className="max-h-[50vh] overflow-y-auto p-2">

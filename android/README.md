@@ -76,6 +76,7 @@ keytool -genkeypair -keystore cloudmemo.jks -alias cloudmemo -keyalg RSA -keysiz
 - 앱이 화면에서 읽는 것: 로그인 표 하나 (`localStorage` 의 `cloud_memo_token`). 위젯이 쓰도록 앱 전용 저장소에 둔다. 백업되지 않는다.
 - 화면 → 앱: `window.cloudMemoAndroid.saveBegin/saveChunk/saveEnd` 로 내려받을 파일을 조각으로 넘긴다 (`web/src/lib/saveFile.ts`).
   앱 안의 화면은 blob 주소를 내려받지 못한다. 메모 앱 주소가 떠 있을 때만 받는다.
+- 화면 → 앱: `window.cloudMemoAndroid.setTheme("dark" | "light")` 로 상태 표시줄과 창 바탕을 맞춘다 (`web/src/lib/theme.ts`).
 - 화면이 여는 메모 앱 밖의 주소는 브라우저로 넘긴다.
 
 ## 아직 없는 것

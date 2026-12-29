@@ -31,7 +31,7 @@ export function applyInlineHighlight(text: HTMLElement, from: number, to: number
     if (start > 0) target = target.splitText(start);
     if (end - start < target.data.length) target.splitText(end - start);
     const wrap = document.createElement("span");
-    wrap.style.backgroundColor = "#cfd0e8";
+    wrap.style.backgroundColor = "var(--memo-selection)";
     wrap.style.borderRadius = "2px";
     target.parentNode?.insertBefore(wrap, target);
     wrap.appendChild(target);

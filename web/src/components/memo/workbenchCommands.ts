@@ -10,6 +10,9 @@
 //  - 추후 단축키나 라벨이 늘어나면 같은 파일에 정의를 늘려가면 된다.
 
 import { type Dispatch, type RefObject, type SetStateAction } from "react";
+import type { RightPanelKind } from "./WorkbenchRightPanel";
+import { timeText, type FormatCommand } from "./editorFormat";
+import { toggleTheme } from "@/lib/theme";
 import { todayNoteTitle } from "./workbenchHelpers";
 import type { AppCommand, SlashCommand } from "./workbenchTypes";
 
@@ -17,8 +20,8 @@ import type { AppCommand, SlashCommand } from "./workbenchTypes";
 export type AppCommandDeps = {
   activeNoteId: string | undefined;
   drawingMode: boolean;
-  rightPanel: "files" | "todos" | "versions" | "backlinks" | null;
-  setRightPanel: (next: "files" | "todos" | "versions" | "backlinks" | null) => void;
+  rightPanel: RightPanelKind | null;
+  setRightPanel: (next: RightPanelKind | null) => void;
   setDrawingMode: Dispatch<SetStateAction<boolean>>;
   setSidebarCollapsed: (next: boolean) => void;
   imageInputRef: RefObject<HTMLInputElement | null>;
@@ -29,8 +32,20 @@ export type AppCommandDeps = {
   closeCurrentTab: () => void;
   openCalendar: () => void;
   openShortcuts: () => void;
+  openQuickOpen: () => void;
+  /** 본문에 쓸 수 있는 상태인지. */
+  canWrite: boolean;
+  format: (command: FormatCommand) => void;
   handleExport: () => void | Promise<void>;
 };
+
+const FORMATS: Array<Omit<AppCommand, "run"> & { command: FormatCommand }> = [
+  { id: "insert-date", command: "date", title: "날짜 넣기", description: "커서 자리에 오늘 날짜", shortcut: "Ctrl+D", keywords: "date today 오늘" },
+  { id: "insert-time", command: "time", title: "시간 넣기", description: "커서 자리에 지금 시각", shortcut: "Ctrl+T", keywords: "time now 시각 지금" },
+  { id: "bold", command: "bold", title: "굵게", description: "고른 글을 굵게 하거나 되돌리기", shortcut: "Ctrl+B", keywords: "bold strong 서식" },
+  { id: "italic", command: "italic", title: "기울임", description: "고른 글을 기울이거나 되돌리기", shortcut: "Ctrl+I", keywords: "italic 서식 기울이기" },
+  { id: "toggle-checklist", command: "checklist", title: "체크박스 바꾸기", description: "지금 줄을 체크박스로, 체크박스면 끝냄 표시", shortcut: "Ctrl+L", keywords: "todo checklist checkbox 할일 체크리스트" },
+];
 
 export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
   const {
@@ -46,11 +61,22 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     handleOpenTodayNote,
     openCalendar,
     openShortcuts,
+    openQuickOpen,
+    canWrite,
+    format,
     openNewTab,
     closeCurrentTab,
     handleExport,
   } = deps;
   return [
+    {
+      id: "quick-open",
+      title: "이름으로 노트 열기",
+      description: "최근 노트를 보고, 몇 글자로 찾아 열거나 새로 만들기",
+      shortcut: "Ctrl+O",
+      keywords: "open quick switcher 노트 찾기 열기 최근 이동",
+      run: openQuickOpen,
+    },
     {
       id: "new-note",
       title: "새 노트",
@@ -72,6 +98,13 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       description: "월간 달력에서 데일리 노트, 할 일, 구글 일정 보기",
       keywords: "calendar schedule 캘린더 달력 일정 구글",
       run: openCalendar,
+    },
+    {
+      id: "toggle-theme",
+      title: "밝은 화면·어두운 화면 바꾸기",
+      description: "지금과 반대쪽으로 바꾸기",
+      keywords: "dark light theme 다크 모드 라이트 어둡게 밝게 테마",
+      run: toggleTheme,
     },
     {
       id: "shortcuts",
@@ -130,6 +163,14 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       run: () => setRightPanel(rightPanel === "backlinks" ? null : "backlinks"),
     },
     {
+      id: "outline-panel",
+      title: "목차 보기",
+      description: "이 노트의 제목 목록",
+      keywords: "outline toc heading 목차 제목 개요",
+      disabled: !activeNoteId,
+      run: () => setRightPanel(rightPanel === "outline" ? null : "outline"),
+    },
+    {
       id: "files-panel",
       title: "첨부 패널 열기",
       description: "현재 노트의 첨부 파일 보기",
@@ -156,6 +197,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
         searchInputRef.current?.focus();
       },
     },
+    ...FORMATS.map(({ command, ...rest }) => ({ ...rest, disabled: !canWrite, run: () => format(command) })),
     {
       id: "export-markdown",
       title: "Markdown 내보내기",
@@ -215,6 +257,13 @@ export function buildSlashCommands(deps: SlashCommandDeps): SlashCommand[] {
       description: `[[${todayNoteTitle()}]] 삽입`,
       keywords: "date today daily 날짜 오늘",
       run: () => replaceSlashCommand(`[[${todayNoteTitle()}]]`),
+    },
+    {
+      id: "time",
+      title: "지금 시각",
+      description: `${timeText(new Date())} 삽입`,
+      keywords: "time now 시간 시각",
+      run: () => replaceSlashCommand(timeText(new Date())),
     },
     {
       id: "image",

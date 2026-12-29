@@ -53,7 +53,7 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
   return (
     <nav
       aria-label="열린 탭"
-      className={`flex h-9 shrink-0 items-end border-b border-ink-900/10 bg-[#f4f4f3] pl-1 text-ink-900/60 touch:h-12 ${
+      className={`flex h-9 shrink-0 items-end border-b border-ink-900/10 bg-ribbon pl-1 text-ink-900/60 touch:h-12 ${
         state.tabs.length > 1 ? "" : "compact:hidden"
       }`}
     >

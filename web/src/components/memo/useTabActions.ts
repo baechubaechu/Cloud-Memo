@@ -50,7 +50,11 @@ export function useTabActions({ tabs, goToTabs, activeNoteId, activeNote, suspen
         else if (ev.code === "ArrowRight") run = () => actions.step(1);
       } else if (ev.code === "Tab") run = () => actions.cycle(ev.shiftKey ? -1 : 1);
       else if (ev.shiftKey) return;
-      else if (ev.code === "KeyT") run = actions.open;
+      else if (ev.code === "KeyT") {
+        // 본문을 쓰는 중에는 시간 넣기다 (./editorFormat).
+        if ((ev.target as HTMLElement | null)?.closest?.(".cm-content")) return;
+        run = actions.open;
+      }
       else if (ev.code === "KeyW") run = actions.closeCurrent;
       if (!run) return;
       ev.preventDefault();

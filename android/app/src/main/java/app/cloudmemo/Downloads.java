@@ -1,6 +1,5 @@
 package app.cloudmemo;
 
-import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.net.Uri;
@@ -15,13 +14,13 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 화면이 넘기는 파일을 「내려받기」 폴더에 적는다. 화면에서는 window.cloudMemoAndroid (web/src/lib/saveFile.ts).
- * 앱 안의 화면은 blob 주소를 내려받지 못해서, 화면이 내용을 조각으로 나눠 직접 넘긴다.
+ * 화면이 앱에 부탁하는 것. 화면이 넘기는 파일을 「내려받기」 폴더에 적는다. 화면에서는 window.cloudMemoAndroid (web/src/lib/saveFile.ts).
+ * 앱 안의 화면은 blob 주소를 내려받지 못해서, 화면이 내용을 조각으로 나눠 직접 넘긴다. 화면의 밝기도 여기로 온다 (theme.ts).
  */
 final class Downloads {
     private static final int MAX_OPEN = 4;
 
-    private final Activity activity;
+    private final MainActivity activity;
     private final Map<String, Open> open = new HashMap<>();
     private volatile boolean trusted;
     private int next;
@@ -32,13 +31,18 @@ final class Downloads {
         String name;
     }
 
-    Downloads(Activity activity) {
+    Downloads(MainActivity activity) {
         this.activity = activity;
     }
 
     /** 지금 창에 뜬 것이 메모 앱일 때만 파일을 받는다. */
     void setTrusted(boolean value) {
         trusted = value;
+    }
+
+    @JavascriptInterface
+    public void setTheme(String theme) {
+        activity.runOnUiThread(() -> activity.showTheme("dark".equals(theme)));
     }
 
     @JavascriptInterface

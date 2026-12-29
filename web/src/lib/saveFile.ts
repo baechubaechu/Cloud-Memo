@@ -6,6 +6,8 @@ type AndroidHost = {
   saveChunk: (id: string, base64: string) => boolean;
   /** ok 가 false 면 쓰던 파일을 버린다. */
   saveEnd: (id: string, ok: boolean) => boolean;
+  /** 상태 표시줄을 화면과 같은 밝기로 맞춘다 (./theme.ts). 옛 버전의 앱에는 없다. */
+  setTheme?: (theme: "light" | "dark") => void;
 };
 
 declare global {

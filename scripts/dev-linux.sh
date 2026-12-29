@@ -129,7 +129,7 @@ cmd_test() {
   for t in "$REPO_ROOT"/scripts/test_*.cjs; do
     node "$t" || failed=1
   done
-  for t in test_backlinks test_wikilink_paths test_template_variables; do
+  for t in test_backlinks test_wikilink_paths test_template_variables test_search_snippets; do
     (cd "$API_DIR" && "$VENV_PY" "$REPO_ROOT/scripts/$t.py") || failed=1
   done
 

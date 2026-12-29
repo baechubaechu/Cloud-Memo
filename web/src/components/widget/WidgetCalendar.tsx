@@ -141,7 +141,7 @@ function DayCell({ day, row, events, inMonth, isToday, room, onOpen }: {
   }
 
   const dots = [
-    ...(row ? [open.length ? "#d97706" : "rgb(16 23 39 / 0.35)"] : []),
+    ...(row ? [open.length ? "#d97706" : "rgb(var(--ink-900, 16 23 39) / 0.35)"] : []),
     ...events.slice(0, 2).map((event) => event.color),
   ];
   return (

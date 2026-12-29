@@ -3,6 +3,7 @@
 
 import { parseChecklistLine } from "./markdown";
 import type { NoteDetail, NoteListItem, OverlayStroke } from "@/lib/api";
+import { findMatches, searchText } from "./searchText";
 import type { ListMode, TodoPanelItem } from "./workbenchTypes";
 
 /**
@@ -66,6 +67,7 @@ export function buildOfflineNoteList(
 ): NoteListItem[] {
   const { mode, selectedTagId, selectedFolderId } = opts;
   const q = opts.query.trim().toLowerCase();
+  const needle = searchText(opts.query);
   const useTreeMode = mode === "active" && !selectedTagId;
   // 휴지통은 서버에만 있다 (기기 사본은 휴지통으로 간 노트를 지운다).
   if (mode === "trash") return [];
@@ -95,5 +97,6 @@ export function buildOfflineNoteList(
       tags: n.tags,
       revision: n.revision,
       change_seq: n.change_seq,
+      ...(needle ? findMatches(n.content, needle) : {}),
     }));
 }

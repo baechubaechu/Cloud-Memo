@@ -116,6 +116,8 @@ def main() -> None:
         assert got["updated_at"] >= n1["updated_at"]
         two = ok(client.get(f"/api/notes/{n2['id']}", headers=opened))
         assert two["updated_at"] == n2["updated_at"], "locking must not change the modification date"
+        hits = {n["id"]: n for n in ok(client.get("/api/search", params={"q": secret}, headers=opened))}
+        assert [m["line_index"] for m in hits[n1["id"]]["matches"]] == [0, 1] and hits[n1["id"]]["match_count"] == 2, hits
         ids = {n["id"] for n in ok(client.get("/api/notes", headers=opened))}
         assert {n1["id"], n2["id"], visible["id"]} <= ids
         assert n3["id"] in {n["id"] for n in ok(client.get("/api/notes", params={"trash": "true"}, headers=opened))}

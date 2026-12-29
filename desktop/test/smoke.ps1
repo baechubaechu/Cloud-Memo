@@ -125,6 +125,13 @@ try {
   Check "widget is hidden from Alt+Tab" (([W]::GetWindowLong($h, -20) -band 0x80) -ne 0)
   Check "widget is visible on the desktop" (OnTopAtCenter $h)
 
+  # 화면이 어둡다고 알리면 위젯의 가장자리도 같은 색이 되고, 다음에 켤 때를 위해 기억한다.
+  $r = Rect $h; $image = New-Object Drawing.Bitmap 1, 1
+  [Drawing.Graphics]::FromImage($image).CopyFromScreen(($r.L + 3), ($r.B - 60), 0, 0, $image.Size)
+  Write-Host "      edge $($image.GetPixel(0, 0).Name)"
+  Check "window follows the dark page" ($image.GetPixel(0, 0).ToArgb() -eq [Drawing.Color]::FromArgb(0x1b, 0x1c, 0x1f).ToArgb())
+  Check "dark is remembered" ((Get-Content (Join-Path $data "settings.txt")) -contains "dark=1")
+
   # 다른 창으로 덮는다.
   $cover = Start-Process powershell -PassThru -ArgumentList '-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = \"WidgetCover\"; $f.WindowState = \"Maximized\"; [void]$f.ShowDialog()'
   Check "another window opens" (WaitUntil { [W]::FindWindow([NullString]::Value, "WidgetCover") -ne [IntPtr]::Zero })

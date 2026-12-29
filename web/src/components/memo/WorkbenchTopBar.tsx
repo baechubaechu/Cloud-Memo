@@ -24,7 +24,7 @@ const BUTTON = "grid h-11 w-11 shrink-0 place-items-center rounded-md active:bg-
 
 export function WorkbenchTopBar(props: Props): ReactElement {
   return (
-    <div className="hidden h-12 shrink-0 items-center border-b border-ink-900/10 bg-[#fafaf9] px-1 text-ink-900/70 compact:flex">
+    <div className="hidden h-12 shrink-0 items-center border-b border-ink-900/10 bg-panel px-1 text-ink-900/70 compact:flex">
       <button type="button" aria-label="노트 목록 열기" aria-expanded={props.drawerOpen} onClick={props.onOpenDrawer} className={BUTTON}>
         <IconMenu size={20} />
       </button>

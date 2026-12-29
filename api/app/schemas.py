@@ -222,6 +222,19 @@ class NoteListItem(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class SearchMatch(BaseModel):
+    """본문에서 찾은 한 줄 (line_index 는 0부터). 길면 찾은 자리 둘레만 온다."""
+
+    line_index: int
+    text: str
+
+
+class SearchHit(NoteListItem):
+    matches: List[SearchMatch] = []
+    # 본문에서 찾은 줄의 전체 개수. matches 에는 앞의 몇 줄만 온다.
+    match_count: int = 0
+
+
 class NoteDetail(BaseModel):
     id: uuid.UUID
     title: str

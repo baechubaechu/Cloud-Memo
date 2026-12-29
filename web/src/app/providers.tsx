@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { keepPagesForOffline } from "@/lib/offlineShell";
 import { offlineStore } from "@/lib/offlineStore";
 import { clearLegacyNoteCaches } from "@/lib/privacyCache";
+import { watchTheme } from "@/lib/theme";
 
 type AuthCtx = {
   token: string | null;
@@ -26,6 +27,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [privacyError, setPrivacyError] = useState(false);
 
   useEffect(() => keepPagesForOffline(), []);
+  useEffect(() => watchTheme(), []);
 
   // 이전 평문 캐시를 먼저 정리한 뒤 인증 상태를 공개한다.
   useLayoutEffect(() => {
