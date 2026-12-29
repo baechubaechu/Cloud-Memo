@@ -162,6 +162,7 @@ public class MainActivity extends Activity {
         @Override
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             // 화면을 그리던 프로세스가 죽으면(메모리 부족 등) 앱이 같이 죽지 않게 창을 새로 만든다.
+            android.util.Log.w("CloudMemo", "render process gone, crashed=" + detail.didCrash());
             root.removeView(web);
             web.destroy();
             web = null;

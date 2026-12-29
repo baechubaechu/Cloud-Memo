@@ -122,17 +122,17 @@ function launch(...extra) {
   const said = adb("shell", "am", "start", "-W", "-n", ACTIVITY, ...extra);
   if (!/Status: ok/.test(said)) console.log("am start:", said.trim());
 }
-/** 앱과 시스템이 남긴 기록 중 앱이 왜 꺼졌는지 알려 줄 줄만. */
-function systemLog() {
-  const lines = adb("logcat", "-d", "-t", "3000").split("\n");
-  return lines.filter((line) => /cloudmemo|FATAL|lowmemorykiller|lmkd|Killing|has died|Force stopping|chromium|AndroidRuntime| F DEBUG/.test(line))
-    .slice(-120).map((line) => line.slice(0, 260)).join("\n");
+/** 폰이 남긴 기록 중 앱이 왜 꺼졌는지 알려 줄 줄만. 기록은 시작할 때부터 파일로 받는다. */
+let recorder = null;
+function record() {
+  adb("logcat", "-c");
+  recorder = spawn("adb", ["logcat", "-v", "time"], { stdio: ["ignore", fs.openSync(path.join(OUT, "logcat.txt"), "w"), "ignore"] });
 }
-async function restart() {
-  adb("shell", "am", "force-stop", PACKAGE);
-  await sleep(1000);
-  launch();
-  await attach();
+function systemLog() {
+  const wanted = /cloudmemo|CloudMemo|FATAL EXCEPTION|AndroidRuntime|has died|Killing \d+|Force stopping|lowmemorykiller|lmkd|RenderProcess|Fatal signal|F DEBUG|crashpad|SIGTRAP|SIGSEGV/;
+  const noise = /StrictMode|AppsFilter|cronet|PackageConfigPersister|CompatibilityChangeReporter/;
+  return fs.readFileSync(path.join(OUT, "logcat.txt"), "utf8").split("\n")
+    .filter((line) => wanted.test(line) && !noise.test(line)).slice(-150).map((line) => line.slice(0, 240)).join("\n");
 }
 const focused = () => adb("shell", "dumpsys", "window").split("\n").filter((line) => /mCurrentFocus|mFocusedApp/.test(line)).join(" ").trim();
 let shots = 0;
@@ -159,6 +159,7 @@ const BIG = crypto.randomBytes(1_200_000);
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
+  record();
   const tag = `P${Date.now() % 1e6}`;
 
   // 다른 기기에서 만든 것처럼 서버에 노트를 둔다. 이 폰에서는 한 번도 열지 않는다.
@@ -234,7 +235,6 @@ async function main() {
   await until("연결 없이 연 노트 목록", () => page(`return document.body.textContent.includes("${tag}사진")`), 40)
     .then(() => check("연결 없이 앱이 열리고 노트 목록이 보임", true), (error) => {
       check("연결 없이 앱이 열리고 노트 목록이 보임", false, String(error));
-      console.log(systemLog());
     });
   shot("offline-list");
   await page(`withText("${tag}사진").click()`);
@@ -331,12 +331,13 @@ main()
     try {
       shot("failed");
       console.log("화면:", JSON.stringify(await page(`return [location.href, document.body.innerText.slice(0, 400)]`).catch(String)));
-      console.log(systemLog());
     } catch { /* 폰이 없으면 그림도 없다 */ }
   })
   .finally(() => {
     if (socket) socket.close();
     if (server) server.kill();
+    if (recorder) recorder.kill();
+    console.log("── 폰 기록 ──\n" + systemLog());
     clearInterval(alive);
     finished = true;
     console.log(failures ? `${failures} FAILED` : "ALL PASSED");
