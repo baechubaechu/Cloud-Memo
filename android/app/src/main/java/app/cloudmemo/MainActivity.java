@@ -7,6 +7,7 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
@@ -39,6 +40,7 @@ import java.net.URL;
 public class MainActivity extends Activity {
     private static final String PREFS = "app";
     private static final String KEY_ADDRESS = "address";
+    private static final String KEY_DARK = "dark";
     private static final int REQUEST_FILES = 1;
     private static final int REQUEST_MICROPHONE = 2;
 
@@ -59,6 +61,7 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setFitsSystemWindows(true);
         setContentView(root);
+        paint();
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
 
         address = Address.clean(prefs().getString(KEY_ADDRESS, BuildConfig.DEFAULT_ADDRESS), BuildConfig.DEBUG);
@@ -68,6 +71,33 @@ public class MainActivity extends Activity {
 
     private SharedPreferences prefs() {
         return getSharedPreferences(PREFS, MODE_PRIVATE);
+    }
+
+    /** 화면이 마지막으로 알려 준 밝기. 아직 없으면 폰의 설정. */
+    private boolean dark() {
+        boolean phone = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return prefs().getBoolean(KEY_DARK, phone);
+    }
+
+    /** 화면이 밝거나 어둡게 바뀌었다. 다음에 켤 때도 처음부터 그 색으로 뜨게 기억한다. */
+    void showTheme(boolean dark) {
+        prefs().edit().putBoolean(KEY_DARK, dark).apply();
+        paint();
+    }
+
+    /** 창 바탕과 위아래 표시줄을 화면과 같은 밝기로. */
+    @SuppressWarnings("deprecation") // 새 방법(WindowInsetsController)은 Android 11 부터라 10 에서 쓸 수 없다.
+    private void paint() {
+        boolean dark = dark();
+        int paper = getColor(dark ? R.color.paper_dark : R.color.paper);
+        root.setBackgroundColor(paper);
+        if (web != null) web.setBackgroundColor(paper);
+        getWindow().setStatusBarColor(paper);
+        getWindow().setNavigationBarColor(paper);
+        int light = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        View decor = getWindow().getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        decor.setSystemUiVisibility(dark ? flags & ~light : flags | light);
     }
 
     /** 앱 아이콘의 바로 가기가 연 것이면 화면에 넘길 주소 뒷부분, 아니면 "". */
@@ -85,7 +115,7 @@ public class MainActivity extends Activity {
 
     private void createWeb() {
         web = new WebView(this);
-        web.setBackgroundColor(getColor(R.color.paper));
+        paint();
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         WebSettings settings = web.getSettings();
@@ -313,13 +343,15 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("메모 앱을 열지 못했습니다");
         title.setTextSize(20);
-        title.setTextColor(getColor(R.color.ink));
+        int text = getColor(dark() ? R.color.text_dark : R.color.ink);
+        title.setTextColor(text);
         title.setGravity(Gravity.CENTER);
         box.addView(title);
 
         TextView body = new TextView(this);
         body.setText("인터넷 연결을 확인해 주세요. 한 번 연 뒤에는 연결이 없어도 열립니다.\n\n" + address);
         body.setTextSize(15);
+        body.setTextColor(text);
         body.setGravity(Gravity.CENTER);
         body.setPadding(0, dp(12), 0, dp(20));
         box.addView(body);

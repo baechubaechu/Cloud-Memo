@@ -233,6 +233,19 @@ async function main() {
   await sleep(12000); // 노트 사본과 첨부를 미리 받는 시간
   shot("memo");
 
+  // 폰을 어두운 테마로 바꾸면 화면과 상태 표시줄이 따라가고, 되돌리면 돌아온다.
+  const barColor = () => execFileSync("python3", ["-c",
+    "import sys,io;from PIL import Image;im=Image.open(io.BytesIO(sys.stdin.buffer.read())).convert('RGB');print('%02x%02x%02x'%im.getpixel((im.width//3,8)))"],
+    { input: execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 }), encoding: "utf8" }).trim();
+  for (const [night, theme, bar] of [["yes", "dark", "1b1c1f"], ["no", "light", "fbfaf8"]]) {
+    adb("shell", "cmd", "uimode", "night", night);
+    const shown = await until(`${theme} 화면`, () => page(`return document.documentElement.dataset.theme === "${theme}"`), 15).catch((error) => String(error));
+    await sleep(1500);
+    const color = barColor();
+    check(`폰 설정을 따라 ${theme} 화면이 됨`, shown === true && color === bar, `${shown} ${color}`);
+    if (theme === "dark") shot("dark");
+  }
+
   // 뒤로 가기 단추는 열린 서랍부터 닫는다.
   const drawer = `[...document.querySelectorAll("div[aria-hidden=true]")].some((el) => el.className.includes("bg-black/30"))`;
   await page(`named("노트 목록 열기").click()`);

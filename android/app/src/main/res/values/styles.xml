@@ -2,6 +2,9 @@
 <resources>
     <color name="paper">#FBFAF8</color>
     <color name="ink">#101727</color>
+    <!-- 어두운 화면의 바탕과 글자. 웹 화면의 globals.css 와 같은 값. -->
+    <color name="paper_dark">#1B1C1F</color>
+    <color name="text_dark">#E2E4E9</color>
 
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/paper</item>

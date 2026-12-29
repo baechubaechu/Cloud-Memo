@@ -6,7 +6,7 @@ header{height:60px;-webkit-app-region:drag;app-region:drag;background:#054}butto
 const pages = {
   "/widget": `${style}<body style="background:#0a7f5a"><header>drag</header>
 <button onclick="window.open('/memo?today=1','_blank','noopener')">open</button>
-<script>localStorage.setItem("login","widget");addEventListener("load",()=>fetch("/ready-widget"))</script>`,
+<script>localStorage.setItem("login","widget");addEventListener("load",()=>{chrome.webview.postMessage("theme:dark");fetch("/ready-widget")})</script>`,
   "/memo": `${style}<body style="background:#246"><button onclick="window.open('http://localhost:8099/outside','_blank','noopener')">outside</button>
 <script>window.cloudMemoHost={open:(search)=>{fetch("/opened"+search);fetch("/login-from-"+localStorage.getItem("login"));return true},
 save:()=>{fetch("/saved");return true}};addEventListener("load",()=>fetch("/ready-memo"))</script>`,
