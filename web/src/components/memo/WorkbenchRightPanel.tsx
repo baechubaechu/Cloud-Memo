@@ -2,17 +2,22 @@
 // MemoWorkbench 가 활성 노트와 패널 키 (`rightPanel`) 가 있을 때만 이 컴포넌트를
 // 그린다. 컴포넌트 내부에서는 항상 활성 노트 + 패널이 있다고 가정한다.
 
-import { type ReactElement } from "react";
+import { useDeferredValue, useMemo, type ReactElement } from "react";
 import { IconX } from "./Icons";
 import { AuthenticatedImagePreview } from "./AuthenticatedImagePreview";
+import { noteOutline } from "./outline";
 import { REASON_LABEL, formatBytes } from "./utils";
 import type { Attachment, NoteDetail, NoteVersion } from "@/lib/api";
 import type { BacklinkItem, TodoPanelItem } from "./workbenchTypes";
 
-export type RightPanelKind = "files" | "todos" | "versions" | "backlinks";
+export type RightPanelKind = "files" | "todos" | "versions" | "backlinks" | "outline";
 
 export type WorkbenchRightPanelProps = {
   activeNote: NoteDetail;
+  /** 지금 편집 중인 본문 (목차를 뽑는다). */
+  content: string;
+  /** 목차에서 고른 제목으로 간다. */
+  goToHeading: (lineIndex: number) => void;
   rightPanel: RightPanelKind;
   setRightPanel: (next: RightPanelKind | null) => void;
   token: string;
@@ -37,6 +42,8 @@ export type WorkbenchRightPanelProps = {
 export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactElement {
   const {
     activeNote,
+    content,
+    goToHeading,
     rightPanel,
     setRightPanel,
     token,
@@ -59,6 +66,15 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
   return (
     <aside className="flex h-full min-w-0 flex-col border-l border-ink-900/10 bg-[#fafaf9] panelover:absolute panelover:inset-y-0 panelover:right-0 panelover:z-[32] panelover:w-[min(380px,100%)] panelover:shadow-xl">
       <header className="touch-targets flex h-9 touch:h-12 touch:text-[14px] items-center gap-1 border-b border-ink-900/10 px-2 text-[12px]">
+        <button
+          type="button"
+          onClick={() => setRightPanel("outline")}
+          className={`rounded px-2 py-0.5 ${
+            rightPanel === "outline" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
+          }`}
+        >
+          목차
+        </button>
         <button
           type="button"
           onClick={() => setRightPanel("files")}
@@ -107,7 +123,9 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
       </header>
 
       <div className="flex-1 overflow-y-auto p-3 text-[13px]">
-        {rightPanel === "files" ? (
+        {rightPanel === "outline" ? (
+          <OutlinePanel content={content} goToHeading={goToHeading} />
+        ) : rightPanel === "files" ? (
           <FilesPanel
             activeNote={activeNote}
             token={token}
@@ -136,6 +154,41 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
         )}
       </div>
     </aside>
+  );
+}
+
+// ---------- 목차 ----------
+
+function OutlinePanel({ content, goToHeading }: { content: string; goToHeading: (lineIndex: number) => void }): ReactElement {
+  // 글자를 치는 것이 먼저고, 목차는 틈이 날 때 따라온다.
+  const settled = useDeferredValue(content);
+  const items = useMemo(() => noteOutline(settled), [settled]);
+  if (items.length === 0) {
+    return (
+      <p className="text-[12px] leading-5 text-ink-900/55">
+        제목이 없습니다. 줄 앞에 <span className="font-mono">#</span> 과 빈칸을 넣으면 제목이 됩니다.
+      </p>
+    );
+  }
+  return (
+    <nav aria-label="목차">
+      <ul>
+        {items.map((item) => (
+          <li key={item.lineIndex}>
+            <button
+              type="button"
+              onClick={() => goToHeading(item.lineIndex)}
+              className={`block w-full break-words rounded px-2 py-1 text-left leading-5 hover:bg-black/5 touch:min-h-11 touch:text-[15px] ${
+                item.depth === 0 ? "font-semibold text-ink-900" : "text-ink-900/75"
+              }`}
+              style={{ paddingLeft: 8 + item.depth * 14 }}
+            >
+              {item.text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }
 

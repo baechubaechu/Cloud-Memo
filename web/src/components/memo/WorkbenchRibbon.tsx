@@ -32,13 +32,14 @@ type Props = {
   onOpenTemplates: () => void;
   onOpenAgents: () => void;
   onOpenShortcuts: () => void;
+  onOpenQuick: () => void;
   /** 단축키(Ctrl+K)를 쓸 수 없는 터치 기기용. */
   onOpenPalette: () => void;
   onLogout: () => void;
 };
 
 export function WorkbenchRibbon(props: Props): ReactElement {
-  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, calendarOpen, onToggleCalendar, onOpenPalette, onLogout } = props;
+  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, calendarOpen, onToggleCalendar, onOpenQuick, onOpenPalette, onLogout } = props;
   return (
     <div className="flex h-full w-11 flex-col items-center gap-1 overflow-y-auto border-r compact:w-[68px] compact:shrink-0 compact:gap-0 border-ink-900/10 bg-[#f4f4f3] py-2 text-ink-900/55">
       <button
@@ -60,6 +61,15 @@ export function WorkbenchRibbon(props: Props): ReactElement {
         className={`${BUTTON} hover:bg-black/5 hover:text-ink-900 disabled:opacity-30`}
       >
         <IconPlus size={16} /><span className={LABEL}>새 노트</span>
+      </button>
+      <button
+        type="button"
+        title="이름으로 노트 열기 (Ctrl+O)"
+        aria-label="이름으로 노트 열기"
+        onClick={onOpenQuick}
+        className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}
+      >
+        <IconSearch size={16} /><span className={LABEL}>노트 열기</span>
       </button>
       <button
         type="button"

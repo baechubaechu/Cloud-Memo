@@ -226,33 +226,3 @@ export const editorUndoRedoKeymap = Prec.highest(
     { key: "Mod-Shift-z", run: redo },
   ]),
 );
-
-export const editorChecklistAutoTrigger = Prec.high(
-  keymap.of([
-    {
-      key: "Space",
-      run(view) {
-        const { state } = view;
-        const sel = state.selection.main;
-        if (!sel.empty) return false;
-        const line = state.doc.lineAt(sel.head);
-        const m = line.text.match(/^(\s*)\[\]$/);
-        if (!m) return false;
-
-        const indent = m[1] ?? "";
-        const cursorInEmptyBox = sel.head === line.from + indent.length + 1;
-        const cursorAfterEmptyBox = sel.head === line.to;
-        if (!cursorInEmptyBox && !cursorAfterEmptyBox) return false;
-
-        const prefix = `${indent}- [ ] `;
-        view.dispatch({
-          changes: { from: line.from, to: line.to, insert: prefix },
-          selection: { anchor: line.from + prefix.length },
-          scrollIntoView: true,
-          userEvent: "input.checklist.create",
-        });
-        return true;
-      },
-    },
-  ]),
-);

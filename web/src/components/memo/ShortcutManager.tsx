@@ -12,10 +12,13 @@ import { TODAY_COMMAND, shortcutLabel } from "./templateShortcuts";
 import { useModalDialog } from "./useModalDialog";
 
 const FIXED: Array<[string, string]> = [
+  ["이름으로 노트 열기", "Ctrl/Cmd+O"],
   ["명령 찾기", "Ctrl/Cmd+K, Ctrl/Cmd+P"],
+  ["본문: 굵게 / 기울임 / 체크박스", "Ctrl/Cmd+B / Ctrl/Cmd+I / Ctrl/Cmd+L"],
+  ["본문: 날짜 넣기 / 시간 넣기 (시간은 설치한 앱에서만)", "Ctrl/Cmd+D / Ctrl/Cmd+T"],
   ["되돌리기 / 다시 하기", "Ctrl/Cmd+Z / Ctrl/Cmd+Y"],
   ["앞뒤로 이동", "Ctrl/Cmd+Alt+←, →"],
-  ["새 탭 / 탭 닫기 / 다음 탭 (설치한 앱에서만)", "Ctrl+T / Ctrl+W / Ctrl+Tab"],
+  ["새 탭 (본문 밖에서) / 탭 닫기 / 다음 탭 (설치한 앱에서만)", "Ctrl+T / Ctrl+W / Ctrl+Tab"],
 ];
 const FIELD = "w-full min-w-0 rounded border border-ink-900/20 bg-white px-2.5 py-2 text-sm outline-none focus:border-emerald-600";
 

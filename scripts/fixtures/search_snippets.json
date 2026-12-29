@@ -1,0 +1,8 @@
+[
+  { "name": "줄 번호와 대소문자", "content": "첫 줄\n  - [ ] React 메모 고치기\n\n다른 줄\nREACT 다시", "text": "react", "matches": [[1, "- [ ] React 메모 고치기"], [4, "REACT 다시"]], "count": 2 },
+  { "name": "정규식 글자", "content": "값은 100% (정말) a.b\n값은 100원 a-b", "text": "100% (정말) a.b", "matches": [[0, "값은 100% (정말) a.b"]], "count": 1 },
+  { "name": "첨부 주소는 빼고", "content": "![사진 1](attachment://abcdef12-0000)\n본문 abc", "text": "abc", "matches": [[1, "본문 abc"]], "count": 1 },
+  { "name": "첨부 이름은 찾는다", "content": "![사진 1](attachment://abcdef12-0000)", "text": "사진", "matches": [[0, "![사진 1]"]], "count": 1 },
+  { "name": "없음", "content": "본문", "text": "제목", "matches": [], "count": 0 },
+  { "name": "빈 검색어", "content": "본문", "text": "", "matches": [], "count": 0 }
+]

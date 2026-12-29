@@ -35,9 +35,10 @@ export {
   editorNavAndDeleteKeymap,
   editorQuoteEnterKeymap,
   editorUndoRedoKeymap,
-  editorChecklistAutoTrigger,
 } from "./editorKeymaps";
 
+export { editorFormatExtension } from "./editorFormat";
+export { editorRevealExtension } from "./editorReveal";
 export { cmEditorVisualTheme } from "./editorTheme";
 export { editorBlockTheme } from "./editorBlockTheme";
 

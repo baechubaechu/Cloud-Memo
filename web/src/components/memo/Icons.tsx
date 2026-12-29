@@ -258,6 +258,16 @@ export function IconList(p: IconProps) {
   );
 }
 
+export function IconOutline(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M4 6h12" />
+      <path d="M8 12h12" />
+      <path d="M8 18h9" />
+    </Base>
+  );
+}
+
 export function IconSidebarToggle(p: IconProps) {
   return (
     <Base {...p}>
