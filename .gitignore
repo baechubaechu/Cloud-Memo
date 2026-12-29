@@ -40,3 +40,6 @@ data/
 # Windows 앱 (desktop)
 desktop/bin/
 desktop/obj/
+
+# 안드로이드 앱 (android)
+android/test/out/

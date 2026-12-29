@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘을 길게 눌렀을 때 나오는 항목. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="today"
+        android:shortcutShortLabel="@string/today_note">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="cloudmemo:today"
+            android:targetClass="app.cloudmemo.MainActivity"
+            android:targetPackage="app.cloudmemo.android" />
+    </shortcut>
+</shortcuts>

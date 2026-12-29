@@ -1,3 +1,4 @@
+import { saveFile } from "@/lib/saveFile";
 import { authHeaders, folderUnlockToken } from "./folderUnlock";
 
 // 배포에서는 화면과 API 가 같은 주소다 (Caddy 가 `/api/*` 를 API 로 넘긴다) — 그래서 빌드에
@@ -727,13 +728,7 @@ async function downloadMarkdownExport(token: string) {
     headers: authHeaders(token),
   });
   if (!resp.ok) throw new ApiError("export failed", resp.status);
-  const blob = await resp.blob();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "cloud-memo-export.zip";
-  a.click();
-  URL.revokeObjectURL(url);
+  await saveFile(await resp.blob(), "cloud-memo-export.zip");
 }
 
 export const api = {

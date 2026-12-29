@@ -1,0 +1,54 @@
+plugins {
+    id "com.android.application"
+}
+
+// 저장소가 공개라 메모 앱 주소와 서명 키는 빌드할 때 넣는다 (README).
+def address = (project.findProperty("defaultAddress") ?: "").toString()
+if (!(address ==~ /[A-Za-z0-9.:\/-]*/)) throw new GradleException("defaultAddress 에 쓸 수 없는 글자가 있습니다")
+// 새로 빌드한 것이 늘 더 높은 버전이 되게 2026-01-01 부터 지난 분으로 정한다.
+def minutes = (int) ((System.currentTimeMillis() - 1767225600000L) / 60000L)
+
+android {
+    namespace "app.cloudmemo"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "app.cloudmemo.android"
+        minSdk 29
+        targetSdk 34
+        versionCode minutes
+        versionName "1.0.${minutes}"
+        buildConfigField "String", "DEFAULT_ADDRESS", "\"${address}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (project.hasProperty("keystore")) {
+                storeFile file(project.property("keystore"))
+                storePassword project.property("keystorePassword")
+                keyAlias project.property("keyAlias")
+                keyPassword project.property("keystorePassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig project.hasProperty("keystore") ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds false
+    }
+}

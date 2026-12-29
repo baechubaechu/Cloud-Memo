@@ -1,4 +1,5 @@
 import { EditorView } from "@codemirror/view";
+import { saveFile } from "@/lib/saveFile";
 import type { AttachmentImageAlign } from "./markdown";
 import {
   parseAttachmentLine,
@@ -11,7 +12,7 @@ const __blobCache = new Map<string, string>();
 
 function getBlobUrlFor(
   view: EditorView,
-  kind: "image" | "audio" | "file",
+  kind: "image" | "audio",
   attId: string,
 ): Promise<string | null> {
   const key = `${kind}:${attId}`;
@@ -244,19 +245,14 @@ export function hydrateAttachmentsIn(
         ev.stopPropagation();
         // 새 탭으로 열지 않고 내려받는다. blob 주소는 이 앱과 같은 출처라서, HTML·SVG 첨부를
         // 열면 그 안의 스크립트가 로그인 토큰과 노트에 접근할 수 있다.
-        void getBlobUrlFor(view, "file", id).then((u) => {
-          if (!u) {
+        void (getMemoEditorContext(view)?.loadFile(id) ?? Promise.resolve(null))
+          .then((blob) => {
+            if (blob) return saveFile(blob, label || "첨부 파일");
             if (a.childElementCount === 0) a.append(missingNotice("파일을"));
-            return;
-          }
-          const dl = document.createElement("a");
-          dl.href = u;
-          dl.download = label || "첨부 파일";
-          dl.rel = "noopener";
-          document.body.appendChild(dl);
-          dl.click();
-          dl.remove();
-        });
+          })
+          .catch(() => {
+            if (a.childElementCount === 0) a.append(missingNotice("파일을"));
+          });
       });
       node.replaceChildren(a);
     }

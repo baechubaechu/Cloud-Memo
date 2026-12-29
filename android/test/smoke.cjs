@@ -1,0 +1,274 @@
+// 가상 폰에서 앱을 실제로 써 본다: 로그인, 내려받기, 바깥 링크, 연결 없이 다시 열기와 쓰기, 다시 연결.
+// GitHub Actions 의 "Android app" 이 돌린다. 직접 돌리려면:
+//   - API 가 127.0.0.1:8000 에 빈 시험 DB 로 떠 있고 (scripts/test-live.sh 가 쓰는 환경 변수와 같게), web 을 빌드해 두고
+//   - `./gradlew assembleDebug -PdefaultAddress=http://localhost:3000` 로 만든 앱과 켜진 에뮬레이터가 있을 때
+//   node android/test/smoke.cjs
+// 화면은 앱 안 WebView 의 개발자 도구 통로로 조작한다 (시험 빌드에서만 열린다).
+const { execFileSync, spawn } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+const PACKAGE = "app.cloudmemo.android";
+const ACTIVITY = `${PACKAGE}/app.cloudmemo.MainActivity`;
+const APK = path.join(__dirname, "..", "app", "build", "outputs", "apk", "debug", "app-debug.apk");
+const OUT = path.join(__dirname, "out");
+const API = "http://127.0.0.1:8000";
+const PASSWORD = process.env.INITIAL_USER_PASSWORD || "1234";
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const adb = (...args) => execFileSync("adb", args, { encoding: "utf8", maxBuffer: 1 << 27 });
+let failures = 0;
+function check(name, passed, detail = "") {
+  if (!passed) failures += 1;
+  console.log(passed ? "PASS" : "FAIL", name, detail);
+}
+async function until(what, probe, seconds = 30) {
+  const end = Date.now() + seconds * 1000;
+  let last;
+  while (Date.now() < end) {
+    try {
+      last = await probe();
+      if (last) return last;
+    } catch (error) {
+      last = error;
+    }
+    await sleep(500);
+  }
+  throw new Error(`기다리다 그만둠: ${what} (${last instanceof Error ? last.message : JSON.stringify(last)})`);
+}
+
+// ── 서버 ──────────────────────────────────────────────────────────────────────
+let server = null;
+async function serverUp() {
+  server = spawn(process.execPath, [path.join(__dirname, "serve.cjs"), "3000"], { stdio: "inherit" });
+  await until("시험 서버", async () => (await fetch("http://127.0.0.1:3000/api/health")).ok);
+}
+function serverDown() {
+  server.kill();
+  server = null;
+}
+
+// ── 화면 ──────────────────────────────────────────────────────────────────────
+let socket = null;
+let waiting = new Map();
+let nextId = 0;
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    waiting.set(id, [resolve, reject]);
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+/** 화면에서 코드를 돌린다. `body` 는 async 함수의 본문. */
+async function page(body) {
+  const answer = await send("Runtime.evaluate", {
+    expression: `(async () => { ${HELPERS}\n${body} })()`, awaitPromise: true, returnByValue: true, userGesture: true,
+  });
+  if (answer.exceptionDetails) throw new Error(answer.exceptionDetails.exception?.description || answer.exceptionDetails.text);
+  return answer.result.value;
+}
+const HELPERS = `
+  const named = (name) => [...document.querySelectorAll("button, [role=button], a")].find((el) =>
+    [el.getAttribute("aria-label"), el.getAttribute("title"), el.textContent].some((text) => (text || "").trim() === name));
+  const withText = (text) => [...document.querySelectorAll("button, a, li, span, div, p")].find((el) =>
+    el.childElementCount === 0 && (el.textContent || "").trim() === text);
+`;
+const type = (text) => send("Input.insertText", { text });
+
+async function attach() {
+  if (socket) socket.close();
+  socket = null;
+  const name = await until("앱 화면의 개발자 도구 통로", () => {
+    const pid = adb("shell", "pidof", PACKAGE).trim().split(/\s+/)[0];
+    const found = adb("shell", "cat", "/proc/net/unix").match(new RegExp(`webview_devtools_remote_${pid}\\b`));
+    return pid && found ? found[0] : null;
+  });
+  adb("forward", "tcp:9222", `localabstract:${name}`);
+  const target = await until("앱 화면", async () => {
+    const list = await (await fetch("http://127.0.0.1:9222/json")).json();
+    return list.find((entry) => entry.type === "page" && entry.url.startsWith("http://localhost:3000"));
+  });
+  socket = new WebSocket(target.webSocketDebuggerUrl);
+  waiting = new Map();
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    const entry = waiting.get(message.id);
+    if (!entry) return;
+    waiting.delete(message.id);
+    if (message.error) entry[1](new Error(message.error.message));
+    else entry[0](message.result);
+  };
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error("개발자 도구에 연결하지 못함"));
+  });
+}
+
+function launch(...extra) {
+  adb("shell", "am", "start", "-W", "-n", ACTIVITY, ...extra);
+}
+async function restart() {
+  adb("shell", "am", "force-stop", PACKAGE);
+  await sleep(1000);
+  launch();
+  await attach();
+}
+let shots = 0;
+function shot(name) {
+  shots += 1;
+  const file = path.join(OUT, `${shots}-${name}.png`);
+  fs.writeFileSync(file, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 }));
+  // 결과 파일을 못 받는 곳에서도 볼 수 있게 줄인 그림을 로그에 적는다.
+  try {
+    const small = execFileSync("convert", [file, "-resize", "300x", "-quality", "55", "jpg:-"], { maxBuffer: 1 << 27 });
+    console.log(`SHOT ${name} ${small.toString("base64")}`);
+  } catch {
+    console.log(`SHOT ${name} (줄이지 못함)`);
+  }
+}
+
+// ── 시험 ──────────────────────────────────────────────────────────────────────
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAUAAAAFCAYAAACNbyblAAAAHElEQVQI12P4//8/w38GIAXDIBKE0DHxgljNBAAO9TXL0Y4OHwAAAABJRU5ErkJggg==",
+  "base64",
+);
+const BIG = crypto.randomBytes(1_200_000);
+
+async function main() {
+  fs.mkdirSync(OUT, { recursive: true });
+  const tag = `P${Date.now() % 1e6}`;
+
+  // 다른 기기에서 만든 것처럼 서버에 노트를 둔다. 이 폰에서는 한 번도 열지 않는다.
+  const login = await (await fetch(`${API}/api/auth/login`, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `username=local&password=${encodeURIComponent(PASSWORD)}&grant_type=password`,
+  })).json();
+  const auth = { authorization: `Bearer ${login.access_token}` };
+  const json = { ...auth, "content-type": "application/json" };
+  const get = async (url) => (await fetch(API + url, { headers: auth })).json();
+  const note = await (await fetch(`${API}/api/notes`, { method: "POST", headers: json, body: JSON.stringify({ title: `${tag}사진` }) })).json();
+  const upload = async (bytes, name, mime) => {
+    const form = new FormData();
+    form.append("file", new File([bytes], name, { type: mime }));
+    return (await fetch(`${API}/api/notes/${note.id}/attachments`, { method: "POST", headers: auth, body: form })).json();
+  };
+  const photo = await upload(PNG, "pc.png", "image/png");
+  const file = await upload(BIG, `${tag}.bin`, "application/octet-stream");
+  await fetch(`${API}/api/notes/${note.id}`, {
+    method: "PATCH", headers: json,
+    body: JSON.stringify({ content: `위\n\n![pc.png](attachment://${photo.id})\n\n[${tag}.bin](attachment://${file.id})\n\n아래` }),
+  });
+
+  await serverUp();
+  adb("reverse", "tcp:3000", "tcp:3000");
+  adb("install", "-r", APK);
+  launch();
+  await attach();
+
+  // 1. 로그인 (노트 보관 켬)
+  await until("로그인 화면", () => page(`return !!document.querySelector("input[type=password]")`));
+  shot("login");
+  await page(`document.querySelector("input[type=password]").focus()`);
+  await type(PASSWORD);
+  await page(`
+    const keep = document.querySelector("input[type=checkbox]");
+    if (!keep.checked) keep.click();
+    document.querySelector("form").requestSubmit();
+  `);
+  await until("노트 목록", () => page(`return location.pathname.startsWith("/memo") && document.body.innerText.includes("${tag}사진")`), 60);
+  const screen = await page(`return { width: innerWidth, height: innerHeight, scroll: document.documentElement.scrollWidth,
+    agent: navigator.userAgent, host: typeof window.cloudMemoAndroid, secure: isSecureContext }`);
+  check("로그인하고 노트 목록이 보임", true, JSON.stringify(screen));
+  check("화면이 가로로 넘치지 않음", screen.scroll <= screen.width);
+  check("앱이 화면에 내려받기 통로를 줌", screen.host === "object" && /CloudMemoAndroid\//.test(screen.agent));
+  await until("오프라인 준비", () => page(`await navigator.serviceWorker.ready; return !!navigator.serviceWorker.controller`), 60);
+  await sleep(12000); // 노트 사본과 첨부를 미리 받는 시간
+  shot("memo");
+
+  // 2. 파일 내려받기: 앱이 「내려받기」 폴더에 적는다.
+  await page(`withText("${tag}사진").click()`);
+  await until("첨부 링크", () => page(`return !!document.querySelector(".memo-attachment-file-link")`));
+  shot("note");
+  await page(`document.querySelector(".memo-attachment-file-link").click()`);
+  const saved = await until("내려받은 파일", () => {
+    const sum = adb("shell", "sha256sum", `/sdcard/Download/${tag}.bin`).split(" ")[0];
+    return sum.length === 64 ? sum : null;
+  }, 40).catch((error) => String(error));
+  check("내려받은 파일이 원본과 같음", saved === crypto.createHash("sha256").update(BIG).digest("hex"), saved.slice(0, 80));
+
+  // 3. 바깥 링크는 이 창이 아니라 브라우저로 간다.
+  await page(`setTimeout(() => location.assign("https://example.org/"), 0)`);
+  await sleep(4000);
+  const focus = adb("shell", "dumpsys", "window").split("\n").filter((line) => /mCurrentFocus|mFocusedApp/.test(line)).join(" ").trim();
+  launch();
+  await sleep(1500);
+  const still = await page(`return location.href`).catch((error) => String(error));
+  check("바깥 링크를 눌러도 앱에는 메모 화면이 남음", still.startsWith("http://localhost:3000/memo"), `${still} | ${focus}`);
+  check("바깥 링크가 다른 앱에서 열림", !focus.includes(PACKAGE), focus);
+
+  // 4. 서버를 끄고 앱을 껐다 켠다.
+  serverDown();
+  await restart();
+  await until("연결 없이 연 노트 목록", () => page(`return document.body.innerText.includes("${tag}사진")`), 40)
+    .then(() => check("연결 없이 앱이 열리고 노트 목록이 보임", true), (error) => check("연결 없이 앱이 열리고 노트 목록이 보임", false, String(error)));
+  shot("offline-list");
+  await page(`withText("${tag}사진").click()`);
+  const widths = await until("사진", () => page(`
+    const all = [...document.querySelectorAll(".memo-attachment-img")].map((img) => img.naturalWidth);
+    return all.length && all.every(Boolean) ? all : null;`), 20).catch((error) => String(error));
+  check("한 번도 안 연 노트의 사진이 연결 없이 보임", Array.isArray(widths) && widths[0] === 5, JSON.stringify(widths));
+  shot("offline-note");
+
+  // 5. 연결 없이 새 노트를 쓴다.
+  await page(`named("새 노트").click()`);
+  await sleep(1500);
+  await page(`document.querySelector("main input").focus()`);
+  await type(`${tag}폰`);
+  await page(`document.querySelector(".cm-content").focus()`);
+  await type("앱에서 연결 없이 쓴 글");
+  await sleep(2500);
+  const typed = await page(`return [document.querySelector("main input").value, document.querySelector(".cm-content").innerText]`);
+  check("연결 없이 새 노트를 씀", typed[0] === `${tag}폰` && typed[1].includes("앱에서 연결 없이 쓴 글"), JSON.stringify(typed));
+  shot("offline-new");
+
+  // 6. 그대로 껐다 켜도 남아 있다.
+  await restart();
+  await until("다시 연 노트 목록", () => page(`return document.body.innerText.includes("${tag}폰")`), 40)
+    .then(() => check("껐다 켜도 쓴 노트가 남음", true), (error) => check("껐다 켜도 쓴 노트가 남음", false, String(error)));
+
+  // 7. 다시 연결되면 서버로 간다.
+  await serverUp();
+  const arrived = await until("서버에 온 노트", async () => {
+    const found = (await get("/api/notes")).find((entry) => entry.title === `${tag}폰`);
+    return found ? get(`/api/notes/${found.id}`) : null;
+  }, 90).catch((error) => String(error));
+  check("다시 연결되면 서버에 올라감", arrived?.content?.includes("앱에서 연결 없이 쓴 글"), JSON.stringify(arrived).slice(0, 200));
+  shot("online-again");
+
+  // 8. 아이콘의 「오늘 노트」 바로 가기. 무엇이 열리는지는 템플릿 설정에 달려 있어 화면만 남긴다.
+  launch("-a", "android.intent.action.VIEW", "-d", "cloudmemo:today");
+  await sleep(4000);
+  console.log("오늘 노트 바로 가기 뒤:", JSON.stringify(await page(`return [location.href, document.querySelector("main input")?.value]`).catch(String)));
+  shot("today");
+
+  for (const entry of await get("/api/notes")) {
+    if (entry.title.startsWith(tag)) await fetch(`${API}/api/notes/${entry.id}`, { method: "DELETE", headers: auth });
+  }
+}
+
+main()
+  .catch((error) => {
+    failures += 1;
+    console.error("FAIL", error);
+    try {
+      shot("failed");
+      console.log(adb("logcat", "-d", "-t", "200", "chromium:V", "AndroidRuntime:E", "*:S"));
+    } catch { /* 폰이 없으면 그림도 없다 */ }
+  })
+  .finally(() => {
+    if (socket) socket.close();
+    if (server) server.kill();
+    console.log(failures ? `${failures} FAILED` : "ALL PASSED");
+    process.exit(failures ? 1 : 0);
+  });
