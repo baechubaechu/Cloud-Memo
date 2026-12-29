@@ -246,10 +246,16 @@ async function main() {
 
   // 4. 연결 없이 새 노트를 쓴다.
   await page(`named("새 노트").click()`);
-  await sleep(1500);
-  await page(`document.querySelector("main input").focus()`);
+  // 새 노트는 준비되면 제목 칸을 스스로 잡는다. 그 전에 치면 글자가 엉뚱한 칸으로 간다.
+  await until("새 노트의 제목 칸", () => page(`return document.activeElement === document.querySelector("main input") && document.activeElement.value !== "${tag}사진"`));
+  await sleep(500);
   await type(`${tag}폰`);
-  await page(`document.querySelector(".cm-content").focus()`);
+  // 손가락으로 본문을 누른 것처럼 한다. 누르지 않고 칸만 옮기면 새 노트가 제목 칸을 도로 잡는다 (useNoteLoader 의 제목 포커스 가드).
+  await until("본문 칸", () => page(`
+    const body = document.querySelector(".cm-content");
+    body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    body.focus();
+    return !!document.activeElement.closest(".cm-content");`));
   await type("앱에서 연결 없이 쓴 글");
   await sleep(2500);
   const typed = await page(`return [document.querySelector("main input").value, document.querySelector(".cm-content").innerText]`);
