@@ -1,3 +1,4 @@
+import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { redo, undo } from "@codemirror/commands";
 import { Prec } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
@@ -182,6 +183,14 @@ export const editorNavAndDeleteKeymap = Prec.high(
         return true;
       },
     },
+  ]),
+);
+
+/** 목록 이어 쓰기. 기본 키맵은 두 번째 빈 항목에서 Enter 를 쳐도 목록을 벗어나지 않고 줄만 띄워서 설정을 바꿔 쓴다. */
+export const editorListKeymap = Prec.high(
+  keymap.of([
+    { key: "Enter", run: insertNewlineContinueMarkupCommand({ nonTightLists: false }) },
+    { key: "Backspace", run: deleteMarkupBackward },
   ]),
 );
 

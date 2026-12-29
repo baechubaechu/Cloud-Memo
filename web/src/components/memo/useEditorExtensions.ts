@@ -16,6 +16,7 @@ import {
   editorCursorBackupSync,
   editorCursorTracker,
   editorFormatExtension,
+  editorListKeymap,
   editorMediaInputHandlers,
   editorMouseHandlers,
   editorNavAndDeleteKeymap,
@@ -168,7 +169,8 @@ export function useEditorExtensions(options: Options) {
   const codeMirrorExtensions = useMemo(
     () => [
       memoEditorContextExt,
-      markdown({ base: markdownLanguage, codeLanguages: languages }),
+      editorListKeymap,
+      markdown({ addKeymap: false, base: markdownLanguage, codeLanguages: languages }),
       hybridMarkdownField,
       EditorView.lineWrapping,
       cmEditorVisualTheme,

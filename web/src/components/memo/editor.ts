@@ -33,6 +33,7 @@ export { editorMouseHandlers } from "./editorMouseHandlers";
 
 export {
   editorNavAndDeleteKeymap,
+  editorListKeymap,
   editorQuoteEnterKeymap,
   editorUndoRedoKeymap,
 } from "./editorKeymaps";
