@@ -127,7 +127,8 @@ try {
 
   # 화면이 어둡다고 알리면 위젯의 가장자리도 같은 색이 되고, 다음에 켤 때를 위해 기억한다.
   $r = Rect $h; $image = New-Object Drawing.Bitmap 1, 1
-  [Drawing.Graphics]::FromImage($image).CopyFromScreen(($r.L + 3), (($r.T + $r.B) / 2), 0, 0, $image.Size)
+  [Drawing.Graphics]::FromImage($image).CopyFromScreen(($r.L + 3), ($r.B - 60), 0, 0, $image.Size)
+  Write-Host "      edge $($image.GetPixel(0, 0).Name)"
   Check "window follows the dark page" ($image.GetPixel(0, 0).ToArgb() -eq [Drawing.Color]::FromArgb(0x1b, 0x1c, 0x1f).ToArgb())
   Check "dark is remembered" ((Get-Content (Join-Path $data "settings.txt")) -contains "dark=1")
 

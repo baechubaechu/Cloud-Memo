@@ -237,12 +237,14 @@ async function main() {
   const barColor = () => execFileSync("python3", ["-c",
     "import sys,io;from PIL import Image;im=Image.open(io.BytesIO(sys.stdin.buffer.read())).convert('RGB');print('%02x%02x%02x'%im.getpixel((im.width//3,8)))"],
     { input: execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 }), encoding: "utf8" }).trim();
+  // 가상 폰은 색을 1 만큼 다르게 그리기도 한다.
+  const near = (a, b) => [0, 2, 4].every((at) => Math.abs(parseInt(a.slice(at, at + 2), 16) - parseInt(b.slice(at, at + 2), 16)) <= 2);
   for (const [night, theme, bar] of [["yes", "dark", "1b1c1f"], ["no", "light", "fbfaf8"]]) {
     adb("shell", "cmd", "uimode", "night", night);
     const shown = await until(`${theme} 화면`, () => page(`return document.documentElement.dataset.theme === "${theme}"`), 15).catch((error) => String(error));
     await sleep(1500);
     const color = barColor();
-    check(`폰 설정을 따라 ${theme} 화면이 됨`, shown === true && color === bar, `${shown} ${color}`);
+    check(`폰 설정을 따라 ${theme} 화면이 됨`, shown === true && near(color, bar), `${shown} ${color}`);
     if (theme === "dark") shot("dark");
   }
 
