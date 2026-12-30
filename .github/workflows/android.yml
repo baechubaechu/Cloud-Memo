@@ -45,6 +45,8 @@ jobs:
       INITIAL_USER_EMAIL: admin@local
       INITIAL_USER_PASSWORD: "1234"
       DAILY_CHECK_SECONDS: "0"
+      # 가상 폰의 시간대. 한 줄 적기는 서버의 오늘에 적으므로 둘의 오늘이 같아야 한다.
+      DAILY_TIMEZONE: UTC
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

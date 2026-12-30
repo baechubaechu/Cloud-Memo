@@ -201,8 +201,6 @@ async function main() {
     body: JSON.stringify({ content: `위\n\n![pc.png](attachment://${photo.id})\n\n[${tag}.bin](attachment://${file.id})\n\n아래` }),
   });
 
-  // 한 줄 적기는 서버의 오늘(서울)에 적으므로 폰도 서울 시각으로 맞춘다.
-  adb("shell", "cmd", "alarm", "set-timezone", "Asia/Seoul");
   // 홈 화면 위젯이 읽을 오늘 노트. 날짜는 폰의 오늘이다.
   const day = adb("shell", "date", "+%F").trim();
   const folder = await (await fetch(`${API}/api/folders`, { method: "POST", headers: json, body: JSON.stringify({ name: `${tag}매일` }) })).json();
