@@ -107,16 +107,18 @@ export function CalendarView(props: Props): ReactElement {
           오늘
         </button>
         <ModeToggle mode={mode} onChange={setMode} className="ml-1 h-8 text-[13px] touch:h-11" />
-        <span className="ml-auto" />
-        <button type="button" aria-label="구글 캘린더 연결" className={TEXT_BUTTON} onClick={() => setSourcesOpen(true)}>
-          구글<span className="compact:hidden"> 캘린더</span>
-        </button>
-        <button type="button" title="새로 고침" aria-label="새로 고침" disabled={refreshing} className={ICON_BUTTON} onClick={refresh}>
-          <IconRefresh />
-        </button>
-        <button type="button" title="캘린더 닫기 (Esc)" aria-label="캘린더 닫기" className={ICON_BUTTON} onClick={onClose}>
-          <IconX />
-        </button>
+        {/* 폰에서는 한 줄에 다 들어가지 않아 이 묶음이 통째로 다음 줄로 간다. */}
+        <div className="ml-auto flex items-center gap-1 compact:gap-0">
+          <button type="button" aria-label="구글 캘린더 연결" className={TEXT_BUTTON} onClick={() => setSourcesOpen(true)}>
+            구글<span className="compact:hidden"> 캘린더</span>
+          </button>
+          <button type="button" title="새로 고침" aria-label="새로 고침" disabled={refreshing} className={ICON_BUTTON} onClick={refresh}>
+            <IconRefresh />
+          </button>
+          <button type="button" title="캘린더 닫기 (Esc)" aria-label="캘린더 닫기" className={ICON_BUTTON} onClick={onClose}>
+            <IconX />
+          </button>
+        </div>
       </header>
 
       {events.errors.length > 0 ? (
