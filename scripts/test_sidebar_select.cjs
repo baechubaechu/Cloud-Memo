@@ -44,6 +44,10 @@ async function main() {
   const c = await folder("C", top);
   const inA = await note("a1", a);
   const n = [];
+  const star = await note(`즐겨찾기 ${run}`, null);
+  await api(`/notes/${star}`, { method: "PATCH", body: JSON.stringify({ is_favorite: true }) });
+  const thrown = await note(`버린 노트 ${run}`, null);
+  await api(`/notes/${thrown}`, { method: "DELETE" });
   for (let i = 0; i < 60; i += 1) n.push(await note(`n${String(i).padStart(2, "0")}`, top));
 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -65,6 +69,18 @@ async function main() {
     await row(top).click();
     await row(n[0]).waitFor();
     await page.waitForTimeout(400); // 펼치는 움직임
+
+    // 폴더를 누른 뒤에도 즐겨찾기와 휴지통에는 그 폴더 밖의 노트까지 모두 나온다.
+    const ribbon = (name) => page.getByRole("button", { name, exact: true }).first().click();
+    await ribbon("즐겨찾기");
+    await row(n[0]).waitFor({ state: "detached" }); // 전체 목록이 새 목록으로 바뀐 뒤에 본다
+    await row(star).waitFor({ timeout: 5000 });
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/favorite.png` });
+    await ribbon("휴지통");
+    await page.getByText(`버린 노트 ${run}`).waitFor({ timeout: 5000 });
+    await ribbon("전체");
+    await row(n[0]).waitFor();
+    await page.waitForTimeout(400);
 
     const box = async (id) => (await row(id).boundingBox());
     const frame = await list.boundingBox();

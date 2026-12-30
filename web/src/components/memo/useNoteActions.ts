@@ -20,7 +20,6 @@ type Options = {
   tags: Tag[];
   /** 태그를 골라 둔 목록에서 새 노트를 만들면 그 태그를 붙인다. */
   selectedTagId: string | undefined;
-  setSelectedFolderId: Dispatch<SetStateAction<string | undefined>>;
   expandFolder: (folderId: string) => void;
   setError: Dispatch<SetStateAction<string | null>>;
   setLinkNotice: Dispatch<SetStateAction<{ count: number } | null>>;
@@ -38,7 +37,6 @@ export function useNoteActions(options: Options) {
     refreshMeta,
     tags,
     selectedTagId,
-    setSelectedFolderId,
     expandFolder,
     setError,
     setLinkNotice,
@@ -68,7 +66,6 @@ export function useNoteActions(options: Options) {
         tag_ids: selectedTagId ? [selectedTagId] : [],
       });
       await activateFreshDraft(draft);
-      setSelectedFolderId(undefined);
     } catch (e) {
       handleApiError(e);
     }

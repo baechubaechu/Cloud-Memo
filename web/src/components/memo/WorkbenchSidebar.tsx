@@ -77,7 +77,6 @@ export type WorkbenchSidebarProps = {
   toggleFolderSelected: (folderId: string) => void;
   /** 고른 여러 개를 옮기거나 지우는 중. */
   bulkProgress: { done: number; total: number } | null;
-  setSelectedFolderId: (id: string | undefined) => void;
   handleSelectNote: (
     note: NoteListItem,
     opts: { shiftKey: boolean; toggleKey: boolean },
@@ -175,7 +174,6 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     setSelection,
     toggleFolderSelected,
     bulkProgress,
-    setSelectedFolderId,
     handleSelectNote,
     loadNote,
     openMatch,
@@ -490,7 +488,6 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 openLockedFolder(f.id);
                 return;
               }
-              setSelectedFolderId(f.id);
               toggleFolderExpanded(f.id);
             }}
             onMouseEnter={(ev) =>
