@@ -131,7 +131,8 @@ try {
   [Drawing.Graphics]::FromImage($image).CopyFromScreen(($r.L + 3), ($r.B - 60), 0, 0, $image.Size)
   Write-Host "      edge $($image.GetPixel(0, 0).Name)"
   Check "window follows the dark page" ($image.GetPixel(0, 0).ToArgb() -eq [Drawing.Color]::FromArgb(0x1b, 0x1c, 0x1f).ToArgb())
-  Check "dark is remembered" ((Get-Content (Join-Path $data "settings.txt")) -contains "dark=1")
+  $saved = Get-Content (Join-Path $data "settings.txt")
+  Check "dark is remembered for the widget only" (($saved -contains "widgetDark=1") -and -not ($saved -contains "dark=1"))
 
   # 다른 창으로 덮는다.
   $cover = Start-Process powershell -PassThru -ArgumentList '-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = \"WidgetCover\"; $f.WindowState = \"Maximized\"; [void]$f.ShowDialog()'

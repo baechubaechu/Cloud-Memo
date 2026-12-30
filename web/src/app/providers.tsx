@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { keepPagesForOffline } from "@/lib/offlineShell";
@@ -27,7 +28,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [privacyError, setPrivacyError] = useState(false);
 
   useEffect(() => keepPagesForOffline(), []);
-  useEffect(() => watchTheme(), []);
+  // 위젯은 화면 모드를 따로 가지므로, 로그인 화면에서 위젯으로 넘어갈 때처럼 주소가 바뀌면 다시 맞춘다.
+  const pathname = usePathname();
+  useEffect(() => watchTheme(), [pathname]);
 
   // 이전 평문 캐시를 먼저 정리한 뒤 인증 상태를 공개한다.
   useLayoutEffect(() => {

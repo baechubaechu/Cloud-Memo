@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ApiError, api, type CalendarDay, type CalendarEvent } from "@/lib/api";
 import { TODAY_LINK, noteLink } from "@/lib/appLinks";
 import { IconFile, IconPlus } from "../memo/Icons";
+import { WidgetThemeButton } from "../memo/ThemeButton";
 import { WEEKDAYS, dayToDate, eventTime, monthGrid, toDayKey } from "../memo/calendarDates";
 import { useDailyAuto } from "../memo/useDailyAuto";
 import { toggledTodoLine } from "../memo/todoLines";
@@ -193,6 +194,7 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
         <h1 className="flex-1 text-[17px] font-semibold tracking-tight">
           {now.getMonth() + 1}월 {now.getDate()}일 <span className="font-normal text-ink-900/65">{WEEKDAYS[now.getDay()]}요일</span>
         </h1>
+        <WidgetThemeButton className={`${iconButton} [-webkit-app-region:no-drag] [app-region:no-drag]`} />
         <button
           type="button"
           title="오늘 노트 열기"
