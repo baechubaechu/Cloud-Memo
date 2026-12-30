@@ -19,6 +19,7 @@ from app.models import Folder, Note, User
 from app.services.note_names import name_key
 from app.services.sync import touch_note
 from app.services.templates import load_settings, save_settings
+from app.services.todo_dates import todo_key
 from app.services.versions import maybe_snapshot_before_update
 
 # 2026-12-28, 2026.12.28, 2026년 12월 28일 / 20261228. 날짜 뒤에는 요일 같은 글이 붙어도 된다.
@@ -132,10 +133,6 @@ def existing_daily_note(db: Session, user: User, day: date, title: str, folder_i
     return None
 
 
-def _todo_key(text: str) -> str:
-    return " ".join(text.split()).lower()
-
-
 _EMPTY_ITEM = re.compile(r"^(\s*[-*](?:\s+\[ \])?)\s*$")
 _ANY_BOX = re.compile(r"^\s*[-*]\s+\[[ xX]\](?:\s|$)")
 
@@ -197,13 +194,13 @@ def add_todo(content: str, raw_text: str) -> str:
 
 
 def add_carried(content: str, texts: list[str]) -> tuple[str, list[str]]:
-    """본문에 없는 할 일만 더한다. 새 본문과 실제로 더한 것."""
-    seen = {_todo_key(item["text"]) for item in checklist(content)}
+    """본문에 없는 할 일만 더한다. 날짜와 반복 표시만 다른 것은 같은 할 일이다. 새 본문과 실제로 더한 것."""
+    seen = {todo_key(item["text"]) for item in checklist(content)}
     added = []
     for text in texts:
-        if _todo_key(text) in seen:
+        if todo_key(text) in seen:
             continue
-        seen.add(_todo_key(text))
+        seen.add(todo_key(text))
         added.append(text)
         content = add_todo(content, text)
     return content, added
@@ -220,8 +217,8 @@ def finish_carried(db: Session, user: User, source: Note) -> None:
     carried = settings.daily_carried
     if carried is None or carried.note_id != source.id:
         return
-    done = {_todo_key(item["text"]) for item in checklist(source.content or "") if item["checked"]}
-    finished = {key for key in map(_todo_key, carried.texts) if key in done}
+    done = {todo_key(item["text"]) for item in checklist(source.content or "") if item["checked"]}
+    finished = {key for key in map(todo_key, carried.texts) if key in done}
     if not finished:
         return
     target = db.get(Note, carried.to_note_id)
@@ -229,7 +226,7 @@ def finish_carried(db: Session, user: User, source: Note) -> None:
         lines = (target.content or "").split("\n")
         changed = False
         for item in checklist(target.content or ""):
-            if item["checked"] or _todo_key(item["text"]) not in finished:
+            if item["checked"] or todo_key(item["text"]) not in finished:
                 continue
             line = lines[item["line_index"]]
             lines[item["line_index"]] = (
@@ -240,5 +237,5 @@ def finish_carried(db: Session, user: User, source: Note) -> None:
             maybe_snapshot_before_update(db, target, reason="periodic_autosave")
             target.content = "\n".join(lines)
             touch_note(db, target, text_changed=True)
-    left = [text for text in carried.texts if _todo_key(text) not in finished]
+    left = [text for text in carried.texts if todo_key(text) not in finished]
     save_settings(user, settings.model_copy(update={"daily_carried": carried.model_copy(update={"texts": left}) if left else None}))

@@ -1623,10 +1623,11 @@ export function MemoWorkbench({
                   onClose={() => void goToTabs(leaveScreen)}
                   onOpenNote={(id) => void loadNote(id)}
                   onCreateNote={(day) => void handleOpenDailyNote(dayToDate(day))}
-                  onToggleTodo={(note, todo) => {
-                    calendar.markTodo(note.id, todo.line_index, !todo.checked);
+                  onOpenLink={(target, newTab, noteId) => void navigateToWikilink(target, newTab, noteFolder(noteId))}
+                  onToggleTodo={(noteId, todo) => {
+                    calendar.markTodo(noteId, todo.line_index, !todo.checked);
                     void toggleTodoFromPanel({
-                      id: `${note.id}:${todo.line_index}`, noteId: note.id, lineIndex: todo.line_index, text: todo.text,
+                      id: `${noteId}:${todo.line_index}`, noteId, lineIndex: todo.line_index, text: todo.text,
                     }).then(calendar.reloadDays);
                   }}
                   confirm={askConfirm}

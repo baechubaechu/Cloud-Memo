@@ -176,3 +176,8 @@ body {
   border: 2px solid transparent;
   background-clip: content-box;
 }
+
+/* 할 일에서 날짜로 알아본 글 (@1/10, @매주 월) */
+.memo-when {
+  color: rgb(var(--text-emerald-700, 4 120 87));
+}

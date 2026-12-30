@@ -4,11 +4,14 @@
 // 옆(작은 화면에서는 아래)에는 고른 날의 전부를 보인다. 데이터는 ./useCalendar, 일주일 보기는 ./WeekGrid.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import type { CalendarDay, CalendarEvent } from "@/lib/api";
+import type { CalendarDay, CalendarEvent, DayTodo } from "@/lib/api";
 import { CalendarSources } from "./CalendarSources";
 import { WEEKDAYS, addDays, addMonths, dayLabel, dayToDate, eventTime, groupByDay, monthLabel, type DayKey } from "./calendarDates";
 import { EventEditor } from "./EventEditor";
 import { IconArrowLeft, IconArrowRight, IconFile, IconPlus, IconRefresh, IconX } from "./Icons";
+import { LinkedText } from "./LinkedText";
+import { TodoLabel } from "./TodoLabel";
+import { byUrgency, todosOf, type ShownTodo } from "./todoWhen";
 import type { CalendarControl } from "./useCalendar";
 import { ModeToggle, WeekGrid, useCalendarMode } from "./WeekGrid";
 import { weekLabel, weekOf } from "./weekLayout";
@@ -24,7 +27,9 @@ type Props = {
   onOpenNote: (id: string) => void;
   /** 데일리 노트가 없는 날에 새로 만든다. */
   onCreateNote: (day: DayKey) => void;
-  onToggleTodo: (note: CalendarDay["note"], todo: CalendarDay["todos"][number]) => void;
+  /** 노트에 적힌 `[[target]]` 링크를 연다. */
+  onOpenLink: (target: string, newTab: boolean, noteId: string) => void;
+  onToggleTodo: (noteId: string, todo: DayTodo) => void;
   confirm: (opts: { title: string; message: string; confirmLabel: string }) => Promise<boolean>;
   /** 구글 로그인에서 막 돌아왔으면 그 결과. 연결 창을 열어 보여 준다. */
   googleResult: string | null;
@@ -39,8 +44,8 @@ function dayTone(day: DayKey): string {
 }
 
 export function CalendarView(props: Props): ReactElement {
-  const { token, calendar, onClose, onOpenNote, onCreateNote, onToggleTodo, confirm, googleResult, onGoogleResultSeen, suspended } = props;
-  const { selected, setSelected, today, grid, days, configured, events, sources, google, refreshing, refresh } = calendar;
+  const { token, calendar, onClose, onOpenNote, onCreateNote, onOpenLink, onToggleTodo, confirm, googleResult, onGoogleResultSeen, suspended } = props;
+  const { selected, setSelected, today, grid, days, due, configured, events, sources, google, refreshing, refresh } = calendar;
   const [mode, setMode] = useCalendarMode("cloud_memo_calendar_mode");
   const week = mode === "week";
   const move = (count: number) => setSelected(week ? addDays(selected, count * 7) : addMonths(selected, count));
@@ -88,6 +93,7 @@ export function CalendarView(props: Props): ReactElement {
   }
 
   const row = byDate.get(selected);
+  const dayTodos = byUrgency(todosOf(selected, row, due), today);
   const dayEvents = eventsByDay.get(selected) ?? [];
   const [year, monthNumber, date] = selected.split("-").map(Number);
 
@@ -134,6 +140,7 @@ export function CalendarView(props: Props): ReactElement {
               days={weekOf(selected)}
               today={today}
               rows={byDate}
+              due={due}
               events={eventsByDay}
               hourHeight={46}
               topLines={3}
@@ -142,6 +149,7 @@ export function CalendarView(props: Props): ReactElement {
               onDay={setSelected}
               onColumn={setSelected}
               onOpenNote={onOpenNote}
+              onOpenLink={onOpenLink}
               onEvent={(event, day) => {
                 setSelected(day);
                 if (event.editable) setEditing({ event });
@@ -169,12 +177,14 @@ export function CalendarView(props: Props): ReactElement {
                   key={day}
                   day={day}
                   row={byDate.get(day)}
+                  todos={todosOf(day, byDate.get(day), due)}
                   events={eventsByDay.get(day) ?? []}
                   inMonth={day.startsWith(month)}
                   isToday={day === today}
                   isSelected={day === selected}
                   onSelect={() => setSelected(day)}
                   onOpenNote={onOpenNote}
+                  onOpenLink={onOpenLink}
                 />
               ))}
             </div>
@@ -245,18 +255,20 @@ export function CalendarView(props: Props): ReactElement {
 
           {days && configured ? <section>
             <h4 className="mb-1.5 text-[12px] font-medium text-ink-900/55">할 일</h4>
-            {row && row.todos.length > 0 ? (
+            {dayTodos.length > 0 ? (
               <ul className="space-y-1">
-                {row.todos.map((todo) => (
-                  <li key={todo.line_index}>
+                {dayTodos.map((todo) => (
+                  <li key={`${todo.note_id}:${todo.line_index}`}>
                     <label className="flex cursor-pointer items-start gap-2 rounded py-0.5 text-[13px] leading-5 hover:bg-black/5 touch:min-h-11 touch:items-center">
                       <input
                         type="checkbox"
                         checked={todo.checked}
-                        onChange={() => onToggleTodo(row.note, todo)}
+                        disabled={todo.upcoming}
+                        title={todo.upcoming ? "그날 노트가 생기면 체크할 수 있습니다." : undefined}
+                        onChange={() => onToggleTodo(todo.note_id, todo)}
                         className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-emerald-600 touch:mt-0 touch:h-5 touch:w-5"
                       />
-                      <span className={`min-w-0 break-words ${todo.checked ? "text-ink-900/45 line-through" : ""}`}>{todo.text}</span>
+                      <TodoLabel todo={todo} doneClass="text-ink-900/45" onOpenLink={(target, newTab) => onOpenLink(target, newTab, todo.note_id)} />
                     </label>
                   </li>
                 ))}
@@ -323,20 +335,22 @@ function EventRow({ event, day, onEdit }: { event: CalendarEvent; day: DayKey; o
   return <div className={row}>{body}</div>;
 }
 
-function DayCell({ day, row, events, inMonth, isToday, isSelected, onSelect, onOpenNote }: {
+function DayCell({ day, row, todos, events, inMonth, isToday, isSelected, onSelect, onOpenNote, onOpenLink }: {
   day: DayKey;
   row: CalendarDay | undefined;
+  todos: ShownTodo[];
   events: CalendarEvent[];
   inMonth: boolean;
   isToday: boolean;
   isSelected: boolean;
   onSelect: () => void;
   onOpenNote: (id: string) => void;
+  onOpenLink: Props["onOpenLink"];
 }): ReactElement {
-  const open = row?.todos.filter((todo) => !todo.checked) ?? [];
+  const open = todos.filter((todo) => !todo.checked);
   const lines = [
-    ...events.map((event) => ({ key: `${event.source_id}:${event.id}`, event, text: event.title })),
-    ...open.map((todo) => ({ key: `todo:${todo.line_index}`, event: null, text: todo.text })),
+    ...events.map((event) => ({ key: `${event.source_id}:${event.id}`, event, noteId: "", text: event.title })),
+    ...open.map((todo) => ({ key: `todo:${todo.note_id}:${todo.line_index}`, event: null, noteId: todo.note_id, text: todo.time ? `${todo.time} ${todo.label}` : todo.label })),
   ];
   // 한 줄만 넘치면 "+1" 대신 그 줄을 보인다.
   const shown = lines.length <= CELL_LINES + 1 ? lines : lines.slice(0, CELL_LINES);
@@ -388,7 +402,7 @@ function DayCell({ day, row, events, inMonth, isToday, isSelected, onSelect, onO
               </p>
             ) : (
               <p key={line.key} className="flex items-center gap-1 pl-0.5 text-[11px] leading-[17px] text-ink-900/70">
-                <span className="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-ink-900/35" /><span className="truncate">{line.text}</span>
+                <span className="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-ink-900/35" /><span className="truncate"><LinkedText text={line.text} onOpen={(target, newTab) => onOpenLink(target, newTab, line.noteId)} /></span>
               </p>
             ),
           )}
@@ -396,7 +410,7 @@ function DayCell({ day, row, events, inMonth, isToday, isSelected, onSelect, onO
         </div>
         {/* 폰에서는 칸이 좁아 점으로만 보이고, 내용은 아래 목록에서 본다. */}
         <div className="hidden h-1.5 items-center gap-0.5 compact:flex">
-          {row ? <span className="h-1.5 w-1.5 rounded-[1px] bg-ink-900/40" /> : null}
+          {row || open.length ? <span className="h-1.5 w-1.5 rounded-[1px] bg-ink-900/40" /> : null}
           {events.slice(0, 3).map((event) => (
             <span key={`${event.source_id}:${event.id}`} className="h-1.5 w-1.5 rounded-full" style={{ background: event.color }} />
           ))}

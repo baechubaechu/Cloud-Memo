@@ -64,6 +64,14 @@ const overnight = at(wed, "23:00", "01:30", "2026-12-31");
 assert.equal(placed([overnight], wed), "1380-1440 0/1");
 assert.equal(placed([overnight], "2026-12-31"), "0-90 0/1");
 assert.equal(W.inHours(trip), false);
+// 할 일에 적은 시각: 날짜나 마감에 붙은 것은 그날만, 매일이거나 기간이면 날마다.
+const when = (kind, start, end = null) => ({ time: "14:00", when: kind && { kind, start, end } });
+assert.equal(W.timeOnDay(when("on", wed), wed), "14:00");
+assert.equal(W.timeOnDay(when("on", "2026-12-29"), wed), null);
+assert.equal(W.timeOnDay(when("until", null, "2027-01-02"), wed), null);
+assert.equal(W.timeOnDay(when("until", null, wed), wed), "14:00");
+assert.equal(W.timeOnDay(when("range", "2026-12-01", "2027-01-02"), wed), "14:00");
+assert.equal(W.timeOnDay(when(null), wed), "14:00");
 assert.equal(W.inHours({ ...trip, last_day: trip.first_day, all_day: true }), false);
 
 assert.equal(toggledTodoLine("- [ ] 장보기", "장보기"), "- [x] 장보기");

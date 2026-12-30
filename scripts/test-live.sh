@@ -78,7 +78,7 @@ for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test
   run "$t" "$PY" "$t.py"
 done
 # These import the app without a database server.
-for t in test_backlinks test_template_variables test_wikilink_paths test_search_snippets; do
+for t in test_todo_dates test_backlinks test_template_variables test_wikilink_paths test_search_snippets; do
   run "$t" env -u DATABASE_URL "$PY" "$t.py"
 done
 # test_editor_browser.cjs, test_sidebar_select.cjs and test_graph_browser.cjs need the web app too: `dev-linux.sh up`, or the "editor" job in CI.

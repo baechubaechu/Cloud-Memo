@@ -182,8 +182,9 @@ export function useTemplates(options: Options) {
     if (daily) {
       const day = toDayKey(daily.date);
       let carried: CarriedTodos | null = null;
-      let later: boolean | undefined;
-      if (template.daily_carry && day === toDayKey(new Date())) ({ content, cursor, carried, later } = await carryUnfinished(token, day, result));
+      let later: boolean | "dated" | undefined;
+      const today = toDayKey(new Date());
+      if (day >= today) ({ content, cursor, carried, later } = await carryUnfinished(token, day, result, day === today && template.daily_carry));
       // 다른 기기나 위젯이 그 사이 만들었으면 또 만들지 않고 그 노트를 연다.
       const { created, note_id } = await api.createDailyNote(token, {
         date: day, template_id: template.id, title: result.title, content, carried,
@@ -328,8 +329,8 @@ export function useTemplates(options: Options) {
         newNoteInput(await withBody(token, template), folders),
         buildHost(template.target_folder_id, (title) => title || DEFAULT_NEW_NOTE_TITLE),
       );
-      if (!template.daily || !template.daily_carry) return result;
-      return { ...result, ...(await carryUnfinished(token, toDayKey(new Date()), result)) };
+      if (!template.daily) return result;
+      return { ...result, ...(await carryUnfinished(token, toDayKey(new Date()), result, template.daily_carry)) };
     } catch (e) {
       if (e instanceof TemplateCancelled) return null;
       throw e;
