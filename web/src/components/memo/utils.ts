@@ -37,6 +37,13 @@ export function formatDateTime(iso: string | null | undefined): string {
   });
 }
 
+/** "12월 31일". 올해가 아니면 연도도 적는다. */
+export function formatDay(iso: string): string {
+  const d = new Date(iso);
+  const thisYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString("ko-KR", { ...(thisYear ? {} : { year: "numeric" }), month: "long", day: "numeric" });
+}
+
 // 이름 정렬 우선순위: 숫자(0) → ASCII 영문(1) → 한글(2) → 그 외(3)
 export function nameRank(s: string): number {
   if (!s) return 4;

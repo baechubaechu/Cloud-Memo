@@ -13,7 +13,7 @@ import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
 import { timeText, type FormatCommand } from "./editorFormat";
 import { toggleTheme } from "@/lib/theme";
-import { todayNoteTitle } from "./workbenchHelpers";
+import { newNoteShortcut, todayNoteTitle } from "./workbenchHelpers";
 import type { AppCommand, SlashCommand } from "./workbenchTypes";
 
 /** `appCommands` 빌더가 필요로 하는 외부 의존성. */
@@ -77,17 +77,17 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
   return [
     {
       id: "quick-open",
-      title: "이름으로 노트 열기",
+      title: "빠른 전환기",
       description: "최근 노트를 보고, 몇 글자로 찾아 열거나 새로 만들기",
       shortcut: "Ctrl+O",
-      keywords: "open quick switcher 노트 찾기 열기 최근 이동",
+      keywords: "open quick switcher 이름으로 노트 찾기 열기 최근 파일 이동",
       run: openQuickOpen,
     },
     {
       id: "new-note",
       title: "새 노트",
       description: "",
-      shortcut: "N",
+      shortcut: newNoteShortcut(),
       keywords: "new note 새노트",
       run: () => void handleNewNote(),
     },

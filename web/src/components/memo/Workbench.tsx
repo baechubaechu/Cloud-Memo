@@ -72,6 +72,7 @@ import { FolderLockDialog, type FolderLockDialogState } from "./FolderLockDialog
 import { useFolderLock } from "./useFolderLock";
 import { useNoteSync, type DownloadProgress } from "./useNoteSync";
 import { useAutosave } from "./useAutosave";
+import { useNoteSort } from "./useNoteSort";
 import { useSidebarTree } from "./useSidebarTree";
 import { useEditorSession } from "./useEditorSession";
 import { useAppLinks } from "./useAppLinks";
@@ -192,6 +193,7 @@ export function MemoWorkbench({
   const noteTabs = useNoteTabs();
   const { pruneDeleted } = noteTabs;
   const linkTitles = useMemo(() => new Map(linkNotes.map((n) => [n.id, n.title])), [linkNotes]);
+  const archivedIds = useMemo(() => new Set(linkNotes.filter((n) => n.is_archived).map((n) => n.id)), [linkNotes]);
   // 전체 목록에 없는 노트(휴지통, 방금 만든 노트)도 탭 이름을 잃지 않게 한다.
   const seenTitlesRef = useRef(new Map<string, string>());
   if (activeNote && activeNote.id === activeNoteId) seenTitlesRef.current.set(activeNote.id, title);
@@ -246,16 +248,18 @@ export function MemoWorkbench({
   const [quickOpen, setQuickOpen] = useState(false);
   const modalOpen = quickOpen || !!templateDialog || !!shortcutDialog || agentDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
   const palette = useCommandPalette({ suspended: modalOpen });
-  // Ctrl+O. 다른 창이 떠 있어도 브라우저의 파일 열기 창은 막는다.
+  // Ctrl+O 와 Ctrl+N. 다른 창이 떠 있어도 브라우저의 파일 열기 창과 새 창은 막는다.
   const closePalette = palette.close;
+  const newNoteRef = useRef<() => void>(() => {});
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.code !== "KeyO" || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return;
+      if ((ev.code !== "KeyO" && ev.code !== "KeyN") || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return;
       ev.preventDefault();
       ev.stopPropagation();
       if (modalOpen || ev.repeat) return;
       closePalette();
-      setQuickOpen(true);
+      if (ev.code === "KeyN") newNoteRef.current();
+      else setQuickOpen(true);
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
@@ -590,6 +594,7 @@ export function MemoWorkbench({
   }, [notes, activeNoteId, title]);
 
   // ---------- 사이드바 트리 ----------
+  const { noteSort, setNoteSort } = useNoteSort();
   const showTree = isTreeMode(mode) && !debouncedQuery;
   const {
     expandedFolders,
@@ -641,6 +646,7 @@ export function MemoWorkbench({
     folders,
     notes,
     notesWithLiveTitle,
+    noteSort,
     patchNote,
     patchFolder,
     refreshMeta,
@@ -725,6 +731,13 @@ export function MemoWorkbench({
     setNoteMenuOpen(false);
     void goToTabs((state) => revealScreen(state, next));
   };
+
+  useEffect(() => {
+    newNoteRef.current = () => {
+      setDrawerOpen(false);
+      void handleNewNote();
+    };
+  });
 
   const tabActions = useTabActions({ tabs: noteTabs, goToTabs, activeNoteId, activeNote, suspended: modalOpen || palette.open });
 
@@ -1016,7 +1029,7 @@ export function MemoWorkbench({
   const pickableNotes = () =>
     linkNotes.map((note) => ({ id: note.id, title: note.title, path: folderLinkPath(note.folder_id, folders) || "최상위" }));
 
-  // ---------- 이름으로 노트 열기 ----------
+  // ---------- 빠른 전환기 ----------
   const quickNotes = useMemo(
     () => (quickOpen
       ? linkNotes.map(({ id, title: name, folder_id, updated_at }) => ({ id, title: name, updated_at, path: folderNames(folder_id, folders).join(" / ") || "최상위" }))
@@ -1284,6 +1297,8 @@ export function MemoWorkbench({
       handleNewNoteIn={sidebarHandlers.handleNewNoteIn}
       debouncedQuery={debouncedQuery}
       notes={notesWithLiveTitle}
+      noteSort={noteSort}
+      onNoteSortChange={setNoteSort}
       expandedFolders={expandedFolders}
       toggleFolderExpanded={toggleFolderExpanded}
       locksOpen={folderLock.unlocked}
@@ -1344,6 +1359,7 @@ export function MemoWorkbench({
     <WorkbenchTabs
       state={noteTabs.tabs}
       titleOf={(id) => (id === activeNoteId && activeNote?.id === id ? title : noteTitle(id))}
+      isArchived={(id) => (activeNote?.id === id ? activeNote.is_archived : archivedIds.has(id))}
       historyButtons={historyButtons}
       onSelect={tabActions.select}
       onClose={tabActions.close}
@@ -1355,6 +1371,8 @@ export function MemoWorkbench({
     <WorkbenchEditorCard
       activeNote={activeNote}
       onNewNote={handleNewNote}
+      onOpenQuick={() => setQuickOpen(true)}
+      onOpenScreen={openScreen}
       historyButtons={historyButtons}
       noteMenuOpen={noteMenuOpen}
       onCloseNoteMenu={() => setNoteMenuOpen(false)}

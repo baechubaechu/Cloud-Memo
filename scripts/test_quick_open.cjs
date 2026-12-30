@@ -1,4 +1,4 @@
-// 이름으로 노트 열기, 검색 문장, 목차, 서식 단축키의 계산 (화면 없이).
+// 빠른 전환기, 검색 문장, 목차, 서식 단축키의 계산 (화면 없이).
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -41,7 +41,7 @@ assert.deepEqual([findMatches("줄\n".repeat(50), "줄")].map((r) => [r.matches.
 assert.equal(searchText("#일기 #공부 React 메모"), "React 메모");
 assert.deepEqual(matchRanges("aXAx", "x"), [[1, 2], [3, 4]]);
 
-// ---- 이름으로 노트 열기 ----
+// ---- 빠른 전환기 ----
 const { quickOpenResults } = load("quickOpen");
 const note = (id, title, notePath = "최상위", updated_at = `2026-12-0${id}`) => ({ id, title, path: notePath, updated_at });
 const notes = [

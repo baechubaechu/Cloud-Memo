@@ -82,6 +82,41 @@ async function main() {
     await row(n[0]).waitFor();
     await page.waitForTimeout(400);
 
+    // 정렬: 노트는 고른 순서, 폴더는 늘 위에서 이름순(이름 역순이면 역순). 다시 열어도 남는다.
+    const order = () => page.evaluate((id) => [...document.querySelector(`[data-tree-id="${id}"]`).parentElement.querySelectorAll("ul > li > [data-tree-row]")].filter((r) => !r.closest("[data-tree-collapsed]")).map((r) => r.dataset.treeId).slice(1), top);
+    const sortButton = page.getByRole("button", { name: "정렬 순서", exact: true });
+    const sortBy = async (name) => {
+      await sortButton.click();
+      await page.getByRole("menuitemradio", { name }).click();
+      assert.equal(await page.getByRole("menu").count(), 0, "고르면 메뉴가 닫힌다");
+    };
+    const back = [...n].reverse();
+    assert.deepEqual(await order(), [a, b, c, ...n]);
+    await sortBy("이름 (가나다 역순)");
+    assert.deepEqual(await order(), [c, b, a, ...back]);
+    await sortBy("생성 날짜 (최신순)");
+    assert.deepEqual(await order(), [a, b, c, ...back]);
+    await sortBy("생성 날짜 (오래된 순)");
+    assert.deepEqual(await order(), [a, b, c, ...n]);
+    await api(`/notes/${n[5]}`, { method: "PATCH", body: JSON.stringify({ content: "고친 글" }) });
+    await sortBy("수정 날짜 (최신순)");
+    await page.reload();
+    await row(top).click();
+    await row(n[5]).waitFor();
+    await page.waitForTimeout(400);
+    assert.deepEqual((await order()).slice(0, 5), [a, b, c, n[5], n[59]]);
+    await sortBy("수정 날짜 (오래된 순)");
+    assert.equal((await order()).at(-1), n[5]);
+    await sortButton.click();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/sort.png` });
+    await page.getByRole("menuitemradio", { name: "이름 (가나다순)" }).click();
+    await ribbon("휴지통");
+    await page.getByText(`버린 노트 ${run}`).waitFor();
+    assert.equal(await sortButton.isDisabled(), true, "휴지통은 버린 순서 그대로");
+    await ribbon("전체");
+    await row(n[0]).waitFor();
+    await page.waitForTimeout(400);
+
     const box = async (id) => (await row(id).boundingBox());
     const frame = await list.boundingBox();
     const margin = frame.x + (await list.evaluate((el) => el.clientWidth)) - 12;

@@ -19,7 +19,7 @@ const byOpacity = (color: (opacity: string) => string) =>
 const HUES = ["slate", "red", "amber", "yellow", "emerald", "green", "sky", "blue", "indigo", "violet", "rose"] as const;
 const TEXT_SHADES = { 600: 400, 700: 300, 800: 300, 900: 200 } as const;
 const TINTS = { bg: { 50: 0.14, 100: 0.24 }, line: { 100: 0.3, 200: 0.38, 300: 0.55 } } as const;
-const DARK_SURFACE = channels("#232428");
+const DARK_SURFACE = channels("#33353b");
 
 const hueColors = { bg: {}, line: {}, text: {} } as Record<"bg" | "line" | "text", Record<string, Record<string, string>>>;
 const darkVars: Record<string, string> = {};
@@ -58,6 +58,9 @@ const config: Config = {
         panel: themed("panel", "#fafaf9"),
         inset: themed("inset", "#f8f8f7"),
         sidebar: themed("sidebar", "#f7f7f6"),
+        // 빈 탭의 버튼처럼 노트 바탕 위에 놓이는 것.
+        card: themed("card", "#f1f2f4"),
+        "card-hover": themed("card-hover", "#e6e8ec"),
         ribbon: themed("ribbon", "#f4f4f3"),
       },
       textColor: hueColors.text,

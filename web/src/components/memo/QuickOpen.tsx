@@ -1,6 +1,6 @@
 "use client";
 
-// 이름으로 노트 열기 (Ctrl+O): 최근에 연 노트를 띄우고, 몇 글자로 찾아 열거나 그 이름으로 새로 만든다.
+// 빠른 전환기 (Ctrl+O): 최근에 연 노트를 띄우고, 몇 글자로 찾아 열거나 그 이름으로 새로 만든다.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconPlus } from "./Icons";
@@ -64,7 +64,7 @@ export function QuickOpen({ notes, currentId, onOpen, onCreate, onClose }: Props
 
   return (
     <div className="fixed inset-0 z-[90] bg-black/20 p-4 backdrop-blur-[1px]" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div role="dialog" aria-modal="true" aria-label="이름으로 노트 열기" className="mx-auto mt-[10vh] w-full max-w-xl overflow-hidden rounded-2xl border border-ink-900/12 bg-white shadow-2xl compact:mt-2">
+      <div role="dialog" aria-modal="true" aria-label="빠른 전환기" className="mx-auto mt-[10vh] w-full max-w-xl overflow-hidden rounded-2xl border border-ink-900/12 bg-white shadow-2xl compact:mt-2">
         <div className="border-b border-ink-900/10 p-3">
           <input
             ref={inputRef}
