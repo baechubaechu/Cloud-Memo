@@ -26,6 +26,7 @@ from app.database import SessionLocal
 from app.models import Folder, Note, User
 from app.schemas import CarriedTodos, DailyCarry, DailyNoteResult, TemplateOut, TemplateSettings
 from app.services.daily_notes import add_carried, daily_notes, checklist, existing_daily_note
+from app.services.locks import locked_folder_ids
 from app.services.note_names import choose_note_title, lock_note_names
 from app.services.note_ops import create_note_record
 from app.services.templates import load_settings, save_settings
@@ -250,6 +251,8 @@ def open_today(db: Session, user: User, now: datetime) -> Note | None:
     if not found:
         settings = load_settings(db, user)
         template = next(t for t in settings.templates if t.daily)
+        if template.target_folder_id in locked_folder_ids(db, user.id):
+            raise NeedsApp("locked folder")  # 이미 있어도 보이지 않는다
         title, content = render_daily(db, user, settings, template, now)
         content, carried = fill_todos(db, user, today, content, carry=template.daily_carry, today=today)
         result = make_daily_note(
