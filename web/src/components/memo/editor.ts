@@ -45,3 +45,4 @@ export { cmEditorVisualTheme, editorHighlight } from "./editorTheme";
 export { editorBlockTheme } from "./editorBlockTheme";
 
 export { isAttachmentLineText, removeWholeAttachmentLine } from "./editorAttachmentLine";
+export { editorSelectionGuard } from "./editorSelectionGuard";

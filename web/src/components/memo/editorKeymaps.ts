@@ -1,14 +1,50 @@
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown";
 import { redo, undo } from "@codemirror/commands";
-import { Prec } from "@codemirror/state";
-import { keymap, type KeyBinding } from "@codemirror/view";
+import { EditorSelection, Prec } from "@codemirror/state";
+import { type EditorView, keymap, type KeyBinding } from "@codemirror/view";
 import { parseChecklistLine, parseQuoteLine } from "./markdown";
 import { isAttachmentLineText, removeWholeAttachmentLine } from "./editorAttachmentLine";
+
+/**
+ * Shift+↑↓ 로 선택을 한 줄씩 늘리고 줄인다. CodeMirror 의 기본 동작은 통째로 그린 줄을 글자가 없는 것으로 보고
+ * 모두 건너뛰어 글의 처음이나 끝까지 고른다.
+ */
+function extendVertically(view: EditorView, forward: boolean): boolean {
+  const { doc, selection } = view.state;
+  const { main } = selection;
+  const line = doc.lineAt(main.head);
+  const moved = view.moveVertically(main, forward);
+  const goal = moved.goalColumn;
+  const extend = (head: number) =>
+    view.dispatch({ selection: EditorSelection.create([EditorSelection.range(main.anchor, head, goal)]), scrollIntoView: true, userEvent: "select" });
+
+  // 여러 줄로 넘어간 문단 안에서는 화면에 보이는 줄을 따라간다.
+  if (moved.head !== main.head && moved.head >= line.from && moved.head <= line.to) {
+    extend(moved.head);
+    return true;
+  }
+  const number = line.number + (forward ? 1 : -1);
+  if (number < 1 || number > doc.lines) {
+    extend(forward ? line.to : line.from);
+    return true;
+  }
+  // 옮겨 간 줄은 원문으로 바뀌므로, 먼저 옮긴 뒤 같은 가로 위치의 글자를 찾는다.
+  const next = doc.line(number);
+  extend(forward ? next.from : next.to);
+  const at = view.coordsAtPos(view.state.selection.main.head);
+  if (at && goal !== undefined) {
+    const x = view.contentDOM.getBoundingClientRect().left + goal;
+    const head = view.posAtCoords({ x, y: (at.top + at.bottom) / 2 }, false);
+    extend(Math.max(next.from, Math.min(next.to, head)));
+  }
+  return true;
+}
 
 /** 줄을 통째로 바꿔 그리는 지금 에디터에서만 쓴다. 새 에디터(live/)는 CodeMirror 의 기본 이동을 쓴다. */
 const lineMoveKeys: KeyBinding[] = [
   {
     key: "ArrowUp",
+    shift: (view) => extendVertically(view, false),
     run(view) {
       const { state } = view;
       const sel = state.selection.main;
@@ -36,6 +72,7 @@ const lineMoveKeys: KeyBinding[] = [
   },
   {
     key: "ArrowDown",
+    shift: (view) => extendVertically(view, true),
     run(view) {
       const { state } = view;
       const sel = state.selection.main;

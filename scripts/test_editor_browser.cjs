@@ -502,6 +502,96 @@ tests["긴 노트에서도 글자마다 걸리는 시간이 짧다"] = async () 
   await ed.close();
 };
 
+const SELECT_DOC = ["# 큰 제목", "", "## 할 일", "- [ ] 개발하기", "- 목록 글", "", "## 기록", "ㅇㅇ", "", "", "ㅇㅇㅇㅇㅇㅇㅇㅇ"].join("\n");
+const selected = (ed) => ed.page.evaluate(() => {
+  const { main } = document.querySelector(".cm-content").cmTile.view.state.selection;
+  return [main.anchor, main.head];
+});
+
+for (const live of [false, true]) {
+  const which = live ? "새 에디터" : "옛 에디터";
+
+  tests[`Shift+위아래는 한 줄씩 고른다 (${which})`] = async () => {
+    const ed = await open(await newNote(`한 줄씩 ${live}`, SELECT_DOC), { live });
+    const lines = SELECT_DOC.split("\n");
+    const lineOf = (pos) => SELECT_DOC.slice(0, pos).split("\n").length;
+    await ed.put(2);
+    for (let n = 2; n <= lines.length; n += 1) {
+      await ed.keys("Shift+ArrowDown");
+      const [anchor, head] = await selected(ed);
+      assert.deepEqual([anchor, lineOf(head)], [2, n]);
+    }
+    for (let n = lines.length - 1; n >= 1; n -= 1) {
+      await ed.keys("Shift+ArrowUp");
+      const [anchor, head] = await selected(ed);
+      assert.deepEqual([anchor, lineOf(head)], [2, n]);
+    }
+    await ed.close();
+  };
+
+  tests[`Shift+위아래는 빈 줄을 지나도 가로 자리를 지킨다 (${which})`] = async () => {
+    const ed = await open(await newNote(`가로 자리 ${live}`, "가나다라\n\n마바사아"), { live });
+    await ed.put(2);
+    await ed.keys("Shift+ArrowDown", "Shift+ArrowDown");
+    assert.deepEqual(await selected(ed), [2, 8]);
+    await ed.close();
+  };
+
+  tests[`끌어서 고르다 본문 왼쪽 밖으로 나가도 풀리지 않는다 (${which})`] = async () => {
+    const ed = await open(await newNote(`왼쪽 밖 ${live}`, SELECT_DOC), { live });
+    const { page } = ed;
+    const end = SELECT_DOC.length;
+    const target = SELECT_DOC.indexOf("ㅇㅇ");
+    // 커서가 있던 줄에서 시작할 때와, 다른 줄에 커서가 있을 때
+    for (const cursor of [end, 2]) {
+      await ed.put(cursor);
+      const at = await page.evaluate(() => {
+        const box = (text) => {
+          const walker = document.createTreeWalker(document.querySelector(".cm-content"), NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) {
+            if (walker.currentNode.data !== text) continue;
+            const range = document.createRange();
+            range.selectNodeContents(walker.currentNode);
+            const r = range.getBoundingClientRect();
+            return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+          }
+        };
+        return { from: box("ㅇㅇㅇㅇㅇㅇㅇㅇ"), to: box("ㅇㅇ") };
+      });
+      await page.mouse.move(at.from.right + 6, at.from.y);
+      await page.mouse.down();
+      for (let i = 1; i <= 12; i += 1) {
+        await page.mouse.move(at.from.right + 6 + ((at.to.left - 20 - at.from.right - 6) * i) / 12, at.from.y + ((at.to.y - at.from.y) * i) / 12);
+        await page.waitForTimeout(15);
+      }
+      assert.deepEqual(await selected(ed), [end, target], `끄는 중, 커서 ${cursor}`);
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+      assert.deepEqual(await selected(ed), [end, target], `놓은 뒤, 커서 ${cursor}`);
+      // 고른 뒤 그냥 누르면 풀려야 한다.
+      await page.mouse.click(at.to.right + 1, at.to.y);
+      assert.deepEqual(await selected(ed), [target + 2, target + 2]);
+      // 방향키도 선택을 푼다.
+      await ed.put(end);
+      await ed.keys("Shift+ArrowUp", "Shift+ArrowUp", "Shift+ArrowUp", "ArrowLeft");
+      const [anchor, head] = await selected(ed);
+      assert.equal(anchor, head);
+      await page.waitForTimeout(500);
+    }
+    await ed.close();
+  };
+}
+
+tests["골라 둔 글을 오른쪽 단추로 눌러도 풀리지 않는다 (옛 에디터)"] = async () => {
+  const ed = await open(await newNote("오른쪽 단추", SELECT_DOC), { live: false });
+  await ed.put(0);
+  await ed.keys("Control+a");
+  await ed.page.locator('[data-cm-widget-line="7"] span').first().click({ button: "right" });
+  await ed.page.waitForTimeout(200);
+  assert.deepEqual((await selected(ed)).sort((a, b) => a - b), [0, SELECT_DOC.length]);
+  await ed.close();
+};
+
 async function main() {
   const login = await fetch(`${API}/api/auth/login`, { method: "POST", body: new URLSearchParams({ username: "local", password: PASSWORD, grant_type: "password" }) });
   token = (await login.json()).access_token;

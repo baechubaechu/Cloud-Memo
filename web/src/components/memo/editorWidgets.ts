@@ -82,6 +82,13 @@ function renderedPosAtPoint(view: EditorView, x: number, y: number): number | nu
   return line.from + getRawOffset(line.text, textOffsetAtPoint(el, x, y));
 }
 
+/** 끄는 동안의 좌표를 문서 위치로 바꾼다. 본문 밖으로 나가면 같은 높이의 줄에서 가장 가까운 글자로 본다. */
+function dragPosAtPoint(view: EditorView, x: number, y: number): number {
+  const content = view.contentDOM.getBoundingClientRect();
+  const insideX = Math.max(content.left + 1, Math.min(content.right - 1, x));
+  return renderedPosAtPoint(view, insideX, y) ?? view.posAtCoords({ x: insideX, y }, false);
+}
+
 export class ChecklistPrefixWidget extends WidgetType {
   constructor(
     readonly checked: boolean,
@@ -251,6 +258,15 @@ export class RenderedMarkdownLineWidget extends WidgetType {
       return fallback;
     };
     el.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0) {
+        // 골라 둔 글 위에서 오른쪽 단추를 눌러도 선택을 그대로 둔다.
+        const { from, to } = view.state.selection.main;
+        const pos = resolveDocPos(ev.clientX, ev.clientY, lineFrom);
+        if (from < to && pos >= from && pos <= to) {
+          ev.preventDefault();
+          return;
+        }
+      }
       ev.preventDefault();
       if (ev.detail >= 2) {
         view.dispatch({
@@ -317,7 +333,7 @@ export class RenderedMarkdownLineWidget extends WidgetType {
           if (dx < DRAG_THRESHOLD_PX && dy < DRAG_THRESHOLD_PX) return;
           dragStarted = true;
         }
-        const head = resolveDocPos(moveEv.clientX, moveEv.clientY, anchor);
+        const head = dragPosAtPoint(view, moveEv.clientX, moveEv.clientY);
         view.dispatch({
           selection: { anchor, head },
           scrollIntoView: true,
