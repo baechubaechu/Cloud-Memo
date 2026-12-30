@@ -1025,7 +1025,7 @@ export function MemoWorkbench({
   const pickableNotes = () =>
     linkNotes.map((note) => ({ id: note.id, title: note.title, path: folderLinkPath(note.folder_id, folders) || "최상위" }));
 
-  // ---------- 이름으로 노트 열기 ----------
+  // ---------- 빠른 전환기 ----------
   const quickNotes = useMemo(
     () => (quickOpen
       ? linkNotes.map(({ id, title: name, folder_id, updated_at }) => ({ id, title: name, updated_at, path: folderNames(folder_id, folders).join(" / ") || "최상위" }))
