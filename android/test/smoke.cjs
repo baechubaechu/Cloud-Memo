@@ -255,8 +255,9 @@ async function main() {
   for (const [night, theme, bar] of [["yes", "dark", "1b1c1f"], ["no", "light", "fbfaf8"]]) {
     adb("shell", "cmd", "uimode", "night", night);
     const shown = await until(`${theme} 화면`, () => page(`return document.documentElement.dataset.theme === "${theme}"`), 15).catch((error) => String(error));
-    await sleep(1500);
-    const color = barColor();
+    // 가상 폰이 느리면 색이 바뀌는 도중일 수 있어 자리 잡을 때까지 본다.
+    let color = "";
+    for (let left = 10; left && !near((color = barColor()), bar); left--) await sleep(1000);
     check(`폰 설정을 따라 ${theme} 화면이 됨`, shown === true && near(color, bar), `${shown} ${color}`);
     if (theme === "dark") shot("dark");
   }
