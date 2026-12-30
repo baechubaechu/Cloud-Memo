@@ -29,3 +29,12 @@ export function noteOutline(content: string): OutlineItem[] {
   const top = Math.min(...found.map((item) => item.level));
   return found.map(({ lineIndex, level, text }) => ({ lineIndex, depth: level - top, text }));
 }
+
+/** 링크에는 못 쓰는 기호를 옵시디언이 빈칸으로 바꾸므로, 기호와 띄어쓰기를 빼고 견준다. */
+const headingKey = (text: string) => text.replace(/[#|^:%[\]\\\s]+/g, " ").trim().toLowerCase();
+
+/** 그 이름의 소제목이 있는 줄 번호 (1부터). */
+export function headingLine(content: string, heading: string): number | null {
+  const found = noteOutline(content).find((item) => headingKey(item.text) === headingKey(heading));
+  return found ? found.lineIndex + 1 : null;
+}

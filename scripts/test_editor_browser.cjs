@@ -592,6 +592,81 @@ tests["골라 둔 글을 오른쪽 단추로 눌러도 풀리지 않는다 (옛 
   await ed.close();
 };
 
+for (const live of [false, true]) {
+  tests[`링크에 마우스를 올리면 미리 보기가 뜬다 (${live ? "새" : "옛"} 에디터)`] = async () => {
+    const tag = live ? "새" : "옛";
+    const inner = await newNote(`${tag} 안쪽`, "안쪽 노트의 글");
+    const filler = Array.from({ length: 60 }, (_, i) => `줄 ${i}`).join("\n");
+    const body = `# 첫 제목\n**굵은** 글과 [[${inner.title}]]\n- [ ] 할 일\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n${filler}\n## 아래 제목\n아래 글\n${filler}`;
+    const target = await newNote(`${tag} 대상`, body);
+    const image = await attach(target.id, "점.png", "image/png", PNG);
+    await api(`/notes/${target.id}`, { method: "PATCH", body: JSON.stringify({ content: `![점](attachment://${image})\n${body}` }) });
+    const source = await newNote(`${tag} 출발`, `첫 줄\n\n앞 [[${target.title}|여기]] 뒤\n\n[[${target.title}#아래 제목]]\n\n[[${run} 없는 노트]]\n\n| 표 |\n|---|\n| [[${inner.title}]] |\n\n끝`);
+    const ed = await open(source, { live });
+    const { page } = ed;
+    const box = page.locator(".memo-link-preview");
+    const link = (text) => page.locator(".cm-content [data-link]").filter({ hasText: text }).first();
+    const away = async () => { await page.mouse.move(700, 880, { steps: 3 }); await box.waitFor({ state: "detached" }); };
+
+    // 스쳐 지나가면 뜨지 않는다.
+    await link("여기").hover();
+    await page.mouse.move(700, 880, { steps: 3 });
+    await page.waitForTimeout(600);
+    assert.equal(await box.count(), 0);
+
+    await link("여기").hover();
+    await box.waitFor();
+    const text = await box.innerText();
+    assert.ok(text.includes(target.title) && text.includes("첫 제목") && !text.includes("**"), text);
+    assert.equal(await box.locator("table").count(), 1);
+    await page.waitForFunction(() => document.querySelector(".memo-link-preview img")?.naturalWidth > 0);
+    assert.equal(await link("여기").getAttribute("title"), null);
+
+    // 창으로 옮겨 가도 남아 있고, 안을 눌러도 노트는 바뀌지 않는다.
+    const at = await box.boundingBox();
+    await page.mouse.move(at.x + 60, at.y + 90, { steps: 8 });
+    await page.waitForTimeout(500);
+    await box.locator("[data-checklist-toggle]").click();
+    await box.locator("td").first().click();
+    assert.equal(await box.locator("[data-checklist-toggle]").getAttribute("aria-checked"), "false");
+    await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(200);
+    assert.equal(await box.count(), 1);
+    await away();
+
+    // 소제목 링크는 그 자리부터 보인다.
+    await link("아래 제목").hover();
+    await box.waitFor();
+    await page.waitForTimeout(200);
+    const seen = await box.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const heading = [...el.querySelectorAll("[data-cm-widget-line]")].find((line) => line.textContent === "아래 제목")?.getBoundingClientRect();
+      return !!heading && heading.top >= r.top && heading.top < r.top + 120;
+    });
+    assert.ok(seen, "소제목 자리");
+    await page.keyboard.press("Escape");
+    await box.waitFor({ state: "detached" });
+    await page.mouse.move(700, 880);
+
+    await link("없는 노트").hover();
+    await box.waitFor();
+    assert.match(await box.innerText(), /없/);
+    await away();
+
+    await link("안쪽").hover();
+    await box.getByText("안쪽 노트의 글").waitFor();
+    await away();
+
+    // 창 안의 링크를 누르면 그 노트가 열린다.
+    await link("여기").hover();
+    await box.locator("[data-link]").first().click();
+    await page.waitForFunction((title) => document.querySelector(".memo-title-input")?.value === title, inner.title);
+    assert.equal(await box.count(), 0);
+    assert.equal((await api(`/notes/${target.id}`)).revision, 2);
+    await ed.close();
+  };
+}
+
 async function main() {
   const login = await fetch(`${API}/api/auth/login`, { method: "POST", body: new URLSearchParams({ username: "local", password: PASSWORD, grant_type: "password" }) });
   token = (await login.json()).access_token;

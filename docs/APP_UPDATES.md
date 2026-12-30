@@ -29,6 +29,7 @@ scripts/build-apps.sh --keys <서명 키가 있는 폴더>
 git add web/public/apps
 ```
 
+한쪽만 고쳤으면 `--only windows` 나 `--only android` 를 붙인다. 고치지 않은 앱까지 업데이트되지 않는다.
 처음 설치할 파일이 필요하면 `--address https://memo.example.org --out <폴더>` 를 붙인다. 주소가 든 파일은 저장소에 넣지 않는다.
 
 ## 서명

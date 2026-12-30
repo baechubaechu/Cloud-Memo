@@ -22,6 +22,16 @@ export function isSameNoteLink(target: string): boolean {
   return target.trim().startsWith("#");
 }
 
+/** 링크가 가리키는 소제목. 없으면 빈 글. `노트#큰 제목#작은 제목` 은 맨 끝의 것이다. */
+export function linkHeading(target: string, notes: LinkCandidate[], sourceFolder: string | null): string {
+  const text = target.trim();
+  const base = text.split("|")[0].replace(/\\$/, "");
+  const lastPart = (rest: string) => rest.slice(rest.lastIndexOf("#") + 1).trim();
+  if (isSameNoteLink(text)) return lastPart(base);
+  const found = targetCandidates(text).find((candidate) => resolveExact(candidate, notes, sourceFolder).length > 0);
+  return found !== undefined && found.length < base.length ? lastPart(base.slice(found.length)) : "";
+}
+
 /** 없는 노트를 가리키는 링크를 눌러 새로 만들 때 쓸 대상 — 별칭과 소제목은 이름에 넣지 않는다. */
 export function linkTargetWithoutSuffix(target: string): string {
   const base = target.split("|")[0].replace(/\\$/, "");

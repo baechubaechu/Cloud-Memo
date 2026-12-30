@@ -159,7 +159,6 @@ export class WikilinkInlineWidget extends WidgetType {
     const a = document.createElement("a");
     a.href = "#";
     a.textContent = wikilinkDisplayLabel(this.title);
-    a.title = this.title;
     a.className = "memo-wikilink text-indigo-700 underline underline-offset-2";
     a.setAttribute("data-link", this.title);
     a.contentEditable = "false";

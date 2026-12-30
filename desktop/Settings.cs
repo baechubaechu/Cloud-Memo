@@ -72,6 +72,13 @@ internal sealed class Settings
         set => Set("dark", value ? "1" : "0");
     }
 
+    /// <summary>위젯의 밝기. 화면에서 메모 창과 다르게 고를 수 있다. 아직 모르면 메모 창과 같게.</summary>
+    public bool WidgetDark
+    {
+        get => _values.TryGetValue("widgetDark", out var raw) ? raw == "1" : Dark;
+        set => Set("widgetDark", value ? "1" : "0");
+    }
+
     /// <summary>스스로 설치해 본 마지막 버전. 설치에 실패한 버전을 되풀이해 앱을 자꾸 다시 켜지 않게 한다.</summary>
     public string UpdateTried
     {

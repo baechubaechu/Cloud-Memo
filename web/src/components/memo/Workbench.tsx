@@ -88,6 +88,7 @@ import { useEditorExtensions } from "./useEditorExtensions";
 import { useNoteActions } from "./useNoteActions";
 import { useStableHandlers } from "./useStableHandlers";
 import { buildLinkCandidates, folderLinkPath, folderNames, linkCreationLocation, type LinkNote } from "./wikilinkPaths";
+import { LinkPreview } from "./LinkPreview";
 
 export function MemoWorkbench({
   token,
@@ -1703,6 +1704,18 @@ export function MemoWorkbench({
         />
 
         <HoverTooltip meta={hoverMeta} />
+
+        <LinkPreview
+          // 폴더를 다시 잠그면 떠 있던 창과 받는 중이던 노트를 버린다.
+          key={String(folderLock.unlocked)}
+          token={token}
+          session={session}
+          folders={folders}
+          linkCandidates={linkCandidates}
+          suspended={modalOpen || palette.open || drawerOpen || calendarOpen || contextMenu !== null}
+          onOpenNote={(id) => void showNote(id)}
+          onOpenLink={(target, newTab, sourceFolder) => void navigateToWikilink(target, newTab, sourceFolder)}
+        />
 
         <ConfirmDialog state={confirmDialog} onResolve={closeConfirm} />
       </div>
