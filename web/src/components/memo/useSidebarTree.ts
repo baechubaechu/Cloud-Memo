@@ -9,6 +9,7 @@ import { api } from "@/lib/offlineApi";
 import type { ContextMenuTarget, DragItem, ListMode, SelectionAnchor } from "./workbenchTypes";
 import { describeSelection, movableInto, topLevelSelection, type TreeSelection } from "./treeSelection";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, compareName } from "./utils";
+import { sortNotes, type NoteSort } from "./noteSort";
 import { visibleFolderIds } from "./workbenchHelpers";
 import { useStableHandlers } from "./useStableHandlers";
 import type { EditorSession } from "./useEditorSession";
@@ -37,6 +38,7 @@ type Options = {
   notes: NoteListItem[];
   /** 활성 노트 제목을 편집 중인 값으로 바꾼 목록 (정렬·범위 선택용). */
   notesWithLiveTitle: NoteListItem[];
+  noteSort: NoteSort;
   /** 링크 갱신 알림을 띄우는 api.patchNote / api.patchFolder 래퍼. */
   patchNote: typeof api.patchNote;
   patchFolder: typeof api.patchFolder;
@@ -63,6 +65,7 @@ export function useSidebarTree(options: Options) {
     folders,
     notes,
     notesWithLiveTitle,
+    noteSort,
     patchNote,
     patchFolder,
     refreshMeta,
@@ -517,31 +520,29 @@ export function useSidebarTree(options: Options) {
     }
   }
 
-  // 폴더는 folderOptions에서 compareName(숫자→영문→한글)으로만 정렬됨. 그 순서 그대로
-  // 부모별로 묶어 둔다 (트리를 그릴 때마다 전체를 다시 거르지 않게).
+  // 폴더는 folderOptions에서 compareName(숫자→영문→한글)으로만 정렬됨. 이름 역순일 때만
+  // 뒤집어 부모별로 묶어 둔다 (트리를 그릴 때마다 전체를 다시 거르지 않게).
   const archiveView = mode === "archive";
   // 목록을 바꾼 직후에는 아직 앞 목록의 노트가 들어 있다. 트리에 섞이지 않게 거른다.
   const treeNotes = useMemo(
     () => notesWithLiveTitle.filter((n) => n.is_archived === archiveView),
     [notesWithLiveTitle, archiveView],
   );
+  const foldersReversed = noteSort === "name-desc";
   const foldersByParent = useMemo(() => {
     const visible = visibleFolderIds(folderOptions, treeNotes, archiveView);
-    return groupBy(folderOptions.filter((f) => visible.has(f.id)), (f) => f.parent_id ?? null);
-  }, [folderOptions, treeNotes, archiveView]);
+    const shown = folderOptions.filter((f) => visible.has(f.id));
+    return groupBy(foldersReversed ? shown.reverse() : shown, (f) => f.parent_id ?? null);
+  }, [folderOptions, treeNotes, archiveView, foldersReversed]);
   const childrenOf = useCallback(
     (parentId: string | null) => foldersByParent.get(parentId) ?? NO_FOLDERS,
     [foldersByParent],
   );
-  // 노트는 별도 sort_order가 없으므로 이름 자연 정렬 (숫자→영문→한글). 목록이 바뀔 때만
-  // 폴더별로 한 번 정렬한다.
-  const notesByFolder = useMemo(() => {
-    const groups = groupBy(treeNotes, (n) => n.folder_id ?? null);
-    for (const list of groups.values()) {
-      list.sort((a, b) => compareName(a.title || "", b.title || "") || a.id.localeCompare(b.id));
-    }
-    return groups;
-  }, [treeNotes]);
+  // 목록이나 정렬이 바뀔 때만 한 번 정렬한다. 묶을 때 순서가 유지된다.
+  const notesByFolder = useMemo(
+    () => groupBy(sortNotes(treeNotes, noteSort), (n) => n.folder_id ?? null),
+    [treeNotes, noteSort],
+  );
   const notesInFolder = useCallback(
     (folderId: string | null) => notesByFolder.get(folderId) ?? NO_NOTES,
     [notesByFolder],

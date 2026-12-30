@@ -72,6 +72,7 @@ import { FolderLockDialog, type FolderLockDialogState } from "./FolderLockDialog
 import { useFolderLock } from "./useFolderLock";
 import { useNoteSync, type DownloadProgress } from "./useNoteSync";
 import { useAutosave } from "./useAutosave";
+import { useNoteSort } from "./useNoteSort";
 import { useSidebarTree } from "./useSidebarTree";
 import { useEditorSession } from "./useEditorSession";
 import { useAppLinks } from "./useAppLinks";
@@ -591,6 +592,7 @@ export function MemoWorkbench({
   }, [notes, activeNoteId, title]);
 
   // ---------- 사이드바 트리 ----------
+  const { noteSort, setNoteSort } = useNoteSort();
   const showTree = isTreeMode(mode) && !debouncedQuery;
   const {
     expandedFolders,
@@ -642,6 +644,7 @@ export function MemoWorkbench({
     folders,
     notes,
     notesWithLiveTitle,
+    noteSort,
     patchNote,
     patchFolder,
     refreshMeta,
@@ -1291,6 +1294,8 @@ export function MemoWorkbench({
       handleNewNoteIn={sidebarHandlers.handleNewNoteIn}
       debouncedQuery={debouncedQuery}
       notes={notesWithLiveTitle}
+      noteSort={noteSort}
+      onNoteSortChange={setNoteSort}
       expandedFolders={expandedFolders}
       toggleFolderExpanded={toggleFolderExpanded}
       locksOpen={folderLock.unlocked}

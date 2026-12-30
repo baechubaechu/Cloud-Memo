@@ -16,12 +16,15 @@ import {
   IconLockOpen,
   IconMoreHorizontal,
   IconSearch,
+  IconSort,
   IconStar,
   IconX,
 } from "./Icons";
+import { ChoiceMenu } from "./ChoiceMenu";
+import { NOTE_SORTS, sortNotes, type NoteSort } from "./noteSort";
 import { SearchHighlight } from "./SearchHighlight";
 import { searchText, type SearchMatch } from "./searchText";
-import { compareName, formatBytes, formatDateTime } from "./utils";
+import { formatBytes, formatDateTime } from "./utils";
 import { DND_MIME_FOLDER, DND_MIME_MULTI, DND_MIME_NOTE, dndHasMime } from "./utils";
 import { describeSelection } from "./treeSelection";
 import { useMarqueeSelect } from "./useMarqueeSelect";
@@ -45,7 +48,7 @@ export type WorkbenchSidebarProps = {
   tagAutocomplete: Tag[];
   applyTagAutocomplete: (tagName: string) => void;
 
-  // ---- 헤더 (모드 표시 + 전체 펼침/접기 + 새 폴더 + 새 노트) ----
+  // ---- 헤더 (모드 표시 + 전체 펼침/접기 + 새 폴더 + 새 노트 + 정렬) ----
   mode: ListMode;
   folderOptions: Folder[];
   allFoldersExpanded: boolean;
@@ -56,6 +59,8 @@ export type WorkbenchSidebarProps = {
 
   // ---- 트리 데이터 ----
   notes: NoteListItem[];
+  noteSort: NoteSort;
+  onNoteSortChange: (sort: NoteSort) => void;
   expandedFolders: Set<string>;
   toggleFolderExpanded: (folderId: string) => void;
   /** 비밀번호로 잠근 폴더를 열어 둔 상태인지. */
@@ -158,6 +163,8 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     handleNewNoteIn,
     debouncedQuery,
     notes,
+    noteSort,
+    onNoteSortChange,
     expandedFolders,
     toggleFolderExpanded,
     locksOpen,
@@ -783,6 +790,19 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           >
             <IconFilePlus size={16} />
           </button>
+          {/* 휴지통은 늘 버린 순서다. */}
+          <ChoiceMenu
+            below
+            disabled={mode === "trash"}
+            icon={<IconSort size={16} />}
+            label="정렬 순서"
+            title={`정렬: ${NOTE_SORTS.find((item) => item.value === noteSort)?.label}`}
+            labelClassName="sr-only"
+            choices={NOTE_SORTS}
+            choice={noteSort}
+            onChoose={onNoteSortChange}
+            className="grid h-7 w-7 place-items-center rounded text-ink-900/55 hover:bg-black/5 hover:text-ink-900 disabled:opacity-30"
+          />
         </span>
       </header>
 
@@ -964,13 +984,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 {archiveView && debouncedQuery ? "아카이브에서 찾은 노트가 없습니다." : "표시할 노트가 없습니다."}
               </li>
             ) : null}
-            {notes
-              .slice()
-              .sort(
-                (a, b) =>
-                  compareName(a.title || "", b.title || "") || a.id.localeCompare(b.id),
-              )
-              .map((n) => renderNoteRow(n))}
+            {sortNotes(notes, noteSort).map((n) => renderNoteRow(n))}
           </>
         )}
       </ul>

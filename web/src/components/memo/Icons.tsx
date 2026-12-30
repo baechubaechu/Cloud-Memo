@@ -309,6 +309,18 @@ export function IconFilePlus(p: IconProps) {
   );
 }
 
+export function IconSort(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M7 5v14" />
+      <path d="M4 8l3-3 3 3" />
+      <path d="M13 7h7" />
+      <path d="M13 12h5" />
+      <path d="M13 17h3" />
+    </Base>
+  );
+}
+
 export function IconImage(p: IconProps) {
   return (
     <Base {...p}>
