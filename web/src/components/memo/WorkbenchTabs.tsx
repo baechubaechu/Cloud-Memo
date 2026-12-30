@@ -53,7 +53,8 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
   return (
     <nav
       aria-label="열린 탭"
-      className={`flex h-9 shrink-0 items-end border-b border-ink-900/10 bg-ribbon pl-1 text-ink-900/60 touch:h-12 ${
+      // 왼쪽 막대, 사이드바 검색칸, 오른쪽 패널의 첫 줄과 높이가 같아야 가로선이 한 줄로 이어진다.
+      className={`flex h-10 shrink-0 items-end border-b border-ink-900/10 bg-ribbon pl-1 text-ink-900/60 touch:h-[52px] ${
         state.tabs.length > 1 ? "" : "compact:hidden"
       }`}
     >

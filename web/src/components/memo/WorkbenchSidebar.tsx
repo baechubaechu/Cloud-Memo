@@ -643,8 +643,8 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     // aside 와 목록의 z-[1] 은 글자 선명도 때문이다. 목록에 스크롤바가 생기면 그보다 나중에 그려지는
     // 화면(본문 포함)이 투명한 층으로 밀려 Windows 에서 글자가 흐려진다. 목록을 맨 나중에 그리게 한다.
     <aside className="relative z-[1] flex h-full min-w-0 flex-col border-r border-ink-900/10 bg-sidebar text-ink-900/80">
-      <div className="border-b border-ink-900/10 px-2 py-2">
-        <div className="relative">
+      <div className="flex h-10 shrink-0 items-center border-b border-ink-900/10 px-2 touch:h-[52px]">
+        <div className="relative w-full">
           <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ink-900/40">
             <IconSearch size={14} />
           </span>
@@ -654,7 +654,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             aria-label={archiveView ? "아카이브에서 검색" : "노트 검색"}
             value={query}
             onChange={(ev) => onQueryChange(ev.target.value)}
-            className="h-9 w-full rounded border touch:h-11 border-ink-900/12 bg-white/70 pl-8 pr-9 text-[14px] outline-none touch:pr-12 focus:border-sky-500"
+            className="block h-[30px] w-full rounded border touch:h-11 border-ink-900/12 bg-white/70 pl-8 pr-9 text-[14px] outline-none touch:pr-12 focus:border-sky-500"
           />
           {query ? (
             <button
@@ -665,7 +665,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 onQueryChange("");
                 searchInputRef.current?.focus();
               }}
-              className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-ink-900/45 hover:bg-black/5 hover:text-ink-900 touch:right-0 touch:h-11 touch:w-11"
+              className="absolute right-1 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-ink-900/45 hover:bg-black/5 hover:text-ink-900 touch:right-0 touch:h-11 touch:w-11"
             >
               <IconX size={14} />
             </button>
@@ -690,7 +690,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
         </div>
       </div>
 
-      <header className="touch-targets flex h-9 items-center touch:h-12 touch:pr-1 justify-between border-b border-ink-900/10 px-3">
+      <header className="touch-targets flex h-9 shrink-0 items-center touch:h-12 touch:pr-1 justify-between px-3">
         <span className="text-[14px] font-semibold tracking-tight text-ink-900">
           {mode === "favorite" ? "즐겨찾기" : mode === "archive" ? "아카이브" : mode === "trash" ? "휴지통" : "전체 노트"}
         </span>

@@ -65,7 +65,7 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
 
   return (
     <aside className="flex h-full min-w-0 flex-col border-l border-ink-900/10 bg-panel panelover:absolute panelover:inset-y-0 panelover:right-0 panelover:z-[32] panelover:w-[min(380px,100%)] panelover:shadow-xl">
-      <header className="touch-targets flex h-9 touch:h-12 touch:text-[14px] items-center gap-1 border-b border-ink-900/10 px-2 text-[12px]">
+      <header className="touch-targets flex h-10 shrink-0 touch:h-[52px] touch:text-[14px] items-center gap-1 border-b border-ink-900/10 px-2 text-[12px]">
         <button
           type="button"
           onClick={() => setRightPanel("outline")}

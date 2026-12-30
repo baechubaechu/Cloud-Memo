@@ -42,7 +42,8 @@ type Props = {
 export function WorkbenchRibbon(props: Props): ReactElement {
   const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, calendarOpen, onToggleCalendar, onOpenQuick, onOpenPalette, onLogout } = props;
   return (
-    <div className="flex h-full w-11 flex-col items-center gap-1 overflow-y-auto border-r compact:w-[68px] compact:shrink-0 compact:gap-0 border-ink-900/10 bg-ribbon py-2 text-ink-900/55">
+    <div className="flex h-full w-11 flex-col items-center gap-1 overflow-y-auto border-r compact:w-[68px] compact:shrink-0 compact:gap-0 border-ink-900/10 bg-ribbon pb-2 text-ink-900/55 compact:pt-2">
+      <div className="flex h-10 w-full shrink-0 items-center justify-center border-b border-ink-900/10 touch:h-[52px] compact:h-auto compact:border-b-0">
       <button
         type="button"
         title={sidebarCollapsed ? "사이드바 펼치기" : "사이드바 접기"}
@@ -52,7 +53,8 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       >
         <IconSidebarToggle size={16} /><span className={LABEL}>{sidebarCollapsed ? "펼치기" : "접기"}</span>
       </button>
-      <div className="my-1 h-[1px] w-6 bg-ink-900/10" />
+      </div>
+      <div className="my-1 hidden h-[1px] w-6 bg-ink-900/10 compact:block" />
       <button
         type="button"
         title="새 노트"
