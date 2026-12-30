@@ -26,10 +26,12 @@ type Store = typeof offlineStore;
 type NotePatch = Parameters<ServerApi["patchNote"]>[2];
 type FolderPatch = Parameters<ServerApi["patchFolder"]>[2];
 type DailyPayload = Parameters<ServerApi["createDailyNote"]>[1];
+/** 보낼 때 넣을 할 일: 못 끝낸 것까지(true), 날짜나 반복을 적은 것만("dated"), 없음(false). */
+type CarryLater = boolean | "dated";
 
 type Op =
   | { kind: "note"; id: string; title: string; autoTitle: boolean; content: string; folder_id: string | null; tag_ids: string[] }
-  | { kind: "daily"; id: string; payload: DailyPayload; carryLater: boolean }
+  | { kind: "daily"; id: string; payload: DailyPayload; carryLater: CarryLater }
   | { kind: "patch"; id: string; title: string; body: NotePatch }
   | { kind: "tags"; id: string; title: string; tag_ids: string[] }
   | { kind: "text"; draft: PendingDraft }
@@ -219,7 +221,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     let filled: { content: string; carried: CarriedTodos | null } = payload;
     let serverId: string | null = null;
     try {
-      if (op.carryLater) filled = await server.carryDailyTodos(token, { date: payload.date, content: payload.content });
+      if (op.carryLater) filled = await server.carryDailyTodos(token, { date: payload.date, content: payload.content, carry: op.carryLater !== "dated" });
       serverId = (await server.createDailyNote(token, { ...payload, ...filled, folder_id: folderId })).note_id;
     } catch (error) {
       if (!(error instanceof ApiError) || error.status === 401 || error.status >= 500) throw error;
@@ -642,24 +644,24 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     });
   }
 
-  /** later 가 true 면 못 끝낸 할 일을 아직 넣지 못한 것이다. createDailyNote 에 그대로 넘기면 보낼 때 넣는다. */
+  /** later 가 있으면 할 일을 아직 넣지 못한 것이다. createDailyNote 에 그대로 넘기면 보낼 때 넣는다. */
   async function carryDailyTodos(
     token: string, payload: Parameters<ServerApi["carryDailyTodos"]>[1],
-  ): Promise<{ content: string; carried: CarriedTodos | null; later?: boolean }> {
-    return orQueue<{ content: string; carried: CarriedTodos | null; later?: boolean }>(
+  ): Promise<{ content: string; carried: CarriedTodos | null; later?: CarryLater }> {
+    return orQueue<{ content: string; carried: CarriedTodos | null; later?: CarryLater }>(
       token,
       () => server.carryDailyTodos(token, payload),
-      async () => ({ op: null, result: { content: payload.content, carried: null, later: true } }),
+      async () => ({ op: null, result: { content: payload.content, carried: null, later: payload.carry === false ? "dated" : true } }),
     );
   }
 
-  async function createDailyNote(token: string, payload: DailyPayload, carryLater = false): Promise<{ created: boolean; note_id: string | null }> {
+  async function createDailyNote(token: string, payload: DailyPayload, carryLater: CarryLater = false): Promise<{ created: boolean; note_id: string | null }> {
     const id = newId();
     return orQueue(
       token,
       async () => {
         if (!carryLater) return server.createDailyNote(token, payload);
-        const filled = await server.carryDailyTodos(token, { date: payload.date, content: payload.content });
+        const filled = await server.carryDailyTodos(token, { date: payload.date, content: payload.content, carry: carryLater !== "dated" });
         return server.createDailyNote(token, { ...payload, ...filled });
       },
       async () => {

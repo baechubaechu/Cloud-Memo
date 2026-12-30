@@ -17,6 +17,7 @@ import {
   WikilinkInlineWidget,
 } from "./editorWidgets";
 import { MarkdownBlockWidget } from "./editorBlockWidgets";
+import { findWhen } from "./todoWhen";
 import { findMarkdownBlocks, type MarkdownBlock } from "./markdownBlocks";
 
 const setEditing = StateEffect.define<boolean>();
@@ -47,6 +48,11 @@ export function blocksOf(doc: Text): MarkdownBlock[] {
     blockCache.set(doc, blocks);
   }
   return blocks;
+}
+
+/** 할 일의 날짜 표시(`@1/10`)에 색을 입힌다. 글자와 폭은 그대로다. */
+export function whenMarks(text: string, from: number): Range<Decoration>[] {
+  return findWhen(text).map((tag) => Decoration.mark({ class: "memo-when" }).range(from + tag.from, from + tag.to));
 }
 
 function buildHybridDecorations(state: EditorView["state"]): DecorationSet {
@@ -110,6 +116,7 @@ function buildHybridDecorations(state: EditorView["state"]): DecorationSet {
             Decoration.mark({ class: "memo-checklist-text-checked" }).range(prefixEnd, line.to),
           );
         }
+        else if (!activeChecklist.checked) markDecos.push(...whenMarks(activeChecklist.text, prefixEnd));
         if (hasRangeSelection) {
           const overlapFrom = Math.max(prefixEnd, selFrom);
           const overlapTo = Math.min(line.to, selTo);
@@ -149,6 +156,7 @@ function buildHybridDecorations(state: EditorView["state"]): DecorationSet {
             class: `memo-list-prefix${prefixSelected ? " memo-selection" : ""}`,
           }).range(line.from, prefixEnd),
         );
+        markDecos.push(...whenMarks(activeList.text, prefixEnd));
       }
       for (const link of parseWikilinks(line.text)) {
         const linkFrom = line.from + link.from;

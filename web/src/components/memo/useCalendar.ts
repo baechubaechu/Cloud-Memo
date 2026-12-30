@@ -2,12 +2,13 @@
 // 노트 쪽과 구글 쪽을 따로 받아, 구글이 느리거나 막혀도 노트는 바로 보인다.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, type CalendarDay, type CalendarDays, type CalendarEvents, type CalendarSource, type GoogleStatus } from "@/lib/api";
+import { ApiError, api, type CalendarDay, type CalendarDays, type CalendarEvents, type CalendarSource, type DueTodo, type GoogleStatus } from "@/lib/api";
 import { folderUnlockToken } from "@/lib/folderUnlock";
 import { offlineStore } from "@/lib/offlineStore";
 import { monthGrid, toDayKey, type DayKey } from "./calendarDates";
 
 const EVENTS_REFRESH_MS = 5 * 60 * 1000;
+const NO_DUE: DueTodo[] = [];
 const NO_EVENTS: CalendarEvents = { events: [], errors: [] };
 
 type Options = {
@@ -25,7 +26,7 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
   const start = grid[0];
   const end = grid[grid.length - 1];
   // 받은 범위를 같이 둔다. 달을 넘긴 직후 앞 달의 것을 이번 달로 보여 주지 않게.
-  const [days, setDays] = useState<{ start: DayKey; rows: CalendarDay[]; configured: boolean } | null>(null);
+  const [days, setDays] = useState<{ start: DayKey; rows: CalendarDay[]; due: DueTodo[]; configured: boolean } | null>(null);
   const [events, setEvents] = useState<{ start: DayKey; data: CalendarEvents } | null>(null);
   const [sources, setSources] = useState<CalendarSource[] | null>(null);
   const [google, setGoogle] = useState<GoogleStatus | null>(null);
@@ -38,7 +39,7 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
     const key = `calendar-days:${start}`;
     try {
       const data = await api.calendarDays(token, start, end);
-      if (seq === daysSeq.current) setDays({ start, rows: data.days, configured: data.configured });
+      if (seq === daysSeq.current) setDays({ start, rows: data.days, due: data.due, configured: data.configured });
       // 잠금을 풀었을 때 받은 것에는 잠긴 노트가 들어 있을 수 있다.
       if (!folderUnlockToken()) void offlineStore.setKv(key, data);
     } catch (e) {
@@ -49,7 +50,7 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
       }
       const cached = await offlineStore.getKv<CalendarDays>(key);
       if (seq !== daysSeq.current) return;
-      if (cached) setDays({ start, rows: cached.days, configured: cached.configured });
+      if (cached) setDays({ start, rows: cached.days, due: cached.due ?? [], configured: cached.configured });
       else handleApiError(e);
     }
   }, [end, handleApiError, start, token]);
@@ -113,6 +114,7 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
             ? row
             : { ...row, todos: row.todos.map((todo) => (todo.line_index === lineIndex ? { ...todo, checked } : todo)) },
         ),
+        due: prev.due.map((todo) => (todo.note_id === noteId && todo.line_index === lineIndex && !todo.upcoming ? { ...todo, checked } : todo)),
       },
     );
   }, []);
@@ -123,6 +125,8 @@ export function useCalendar({ token, open, notesSignal, handleApiError }: Option
     today,
     grid,
     days: days?.start === start ? days.rows : null,
+    /** 그날 노트에는 없지만 그날의 할 일들. */
+    due: days?.start === start ? days.due : NO_DUE,
     configured: days?.configured ?? true,
     events: events?.start === start ? events.data : NO_EVENTS,
     sources,

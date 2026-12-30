@@ -13,7 +13,7 @@ import { type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
 import { timeText, type FormatCommand } from "./editorFormat";
 import { toggleTheme } from "@/lib/theme";
-import { todayNoteTitle } from "./workbenchHelpers";
+import { newNoteShortcut, todayNoteTitle } from "./workbenchHelpers";
 import type { AppCommand, SlashCommand } from "./workbenchTypes";
 
 /** `appCommands` 빌더가 필요로 하는 외부 의존성. */
@@ -87,7 +87,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       id: "new-note",
       title: "새 노트",
       description: "",
-      shortcut: "N",
+      shortcut: newNoteShortcut(),
       keywords: "new note 새노트",
       run: () => void handleNewNote(),
     },

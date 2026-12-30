@@ -3,13 +3,17 @@
 // API 에서 온다. 노트는 여기서 열지 않고 새 창으로 넘긴다 — Windows 앱에서는 메모 창이 받는다.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ApiError, api, type CalendarDay, type CalendarEvent } from "@/lib/api";
-import { TODAY_LINK, noteLink } from "@/lib/appLinks";
-import { IconFile, IconPlus } from "../memo/Icons";
+import { ApiError, api, type CalendarDay, type CalendarEvent, type DayTodo, type DueTodo } from "@/lib/api";
+import { TODAY_LINK, noteLink, writtenLink } from "@/lib/appLinks";
+import { IconClock, IconFile, IconPlus } from "../memo/Icons";
 import { WidgetThemeButton } from "../memo/ThemeButton";
-import { WEEKDAYS, dayToDate, eventTime, monthGrid, toDayKey } from "../memo/calendarDates";
+import { WEEKDAYS, addDays, dayToDate, eventTime, monthGrid, toDayKey } from "../memo/calendarDates";
 import { useDailyAuto } from "../memo/useDailyAuto";
+import { LinkedText } from "../memo/LinkedText";
+import { TodoLabel } from "../memo/TodoLabel";
 import { toggledTodoLine } from "../memo/todoLines";
+import { byUrgency, canPostpone, isLater, postponed, replaceTodoText, todosOf, type ShownTodo } from "../memo/todoWhen";
+import { textWithLinkNames } from "../memo/wikilinkPaths";
 import { WidgetCalendar } from "./WidgetCalendar";
 import { addTodo } from "./widgetTodos";
 
@@ -19,9 +23,12 @@ const POLL_MS = 15_000;
 const MAX_POLL_MS = 2 * 60_000;
 const EVENTS_MS = 5 * 60_000;
 
-type Todo = CalendarDay["todos"][number];
+// 앞으로 며칠 치를 "다가오는 할 일"에 모으는지.
+const AHEAD_DAYS = 7;
 
 const openInApp = (path: string) => window.open(path, "_blank", "noopener");
+/** 할 일에 적힌 `[[target]]`. 어느 노트인지는 노트 목록이 있는 메모 창이 찾는다. */
+const openLink = (target: string, from: string) => openInApp(writtenLink({ target, from }));
 
 export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
   const [today, setToday] = useState(() => toDayKey(new Date()));
@@ -30,6 +37,9 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
   const month = `${anchor.slice(0, 7)}-01`;
   const [configured, setConfigured] = useState(true);
   const [days, setDays] = useState<ReadonlyMap<string, CalendarDay> | null>(null);
+  const [due, setDue] = useState<DueTodo[]>([]);
+  /** 미룰 날을 고르는 중인 할 일. */
+  const [moving, setMoving] = useState<string | null>(null);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [eventsFailed, setEventsFailed] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -42,7 +52,16 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
 
   const cells = useMemo(() => monthGrid(month), [month]);
   const day = days?.get(today);
-  const todos = day?.todos ?? [];
+  const todos = byUrgency(todosOf(today, day, due), today);
+  const ahead = addDays(today, AHEAD_DAYS);
+  // 오늘 노트에 적었지만 이레 뒤보다 나중인 것도 보여, 방금 적은 할 일이 사라진 것처럼 보이지 않게 한다.
+  const coming = [
+    // 기간으로 적은 것은 시작하는 날에 한 번만.
+    ...due.filter((todo) => todo.date > today && todo.date <= ahead && !todo.checked && (todo.when?.kind !== "range" || todo.when.start === todo.date)),
+    ...(day?.todos ?? [])
+      .filter((todo) => isLater(todo, today) && todo.when!.start! > ahead)
+      .map((todo) => ({ ...todo, date: todo.when!.start!, note_id: day!.note.id, note_date: today, upcoming: false })),
+  ].sort((a, b) => a.date.localeCompare(b.date));
   const todayEvents = events.filter((event) => event.first_day <= today && today <= event.last_day);
   // 오늘 노트가 없으면 만들어 둔다. 만들면 서버의 변경 번호가 바뀌어 아래 폴링이 다시 읽는다.
   useDailyAuto({ token, ready: !!days && configured && !day, signal: today });
@@ -59,14 +78,18 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
 
   const loadDays = useCallback(async () => {
     const request = ++loadRef.current;
-    // 다른 달을 보고 있어도 오늘의 할 일은 필요하다.
+    const [first, last] = [cells[0], cells[cells.length - 1]];
+    const until = addDays(today, AHEAD_DAYS);
+    // 다른 달을 보고 있어도 오늘과 다가오는 할 일은 필요하다.
     const [grid, extra] = await Promise.all([
-      api.calendarDays(token, cells[0], cells[cells.length - 1]),
-      today < cells[0] || today > cells[cells.length - 1] ? api.calendarDays(token, today, today) : null,
+      api.calendarDays(token, first, last),
+      today < first || until > last ? api.calendarDays(token, today, until) : null,
     ]);
     if (request !== loadRef.current) return;
     setConfigured(grid.configured);
     setDays(new Map([...grid.days, ...(extra?.days ?? [])].map((row) => [row.date, row])));
+    const all = [...grid.due, ...(extra?.due ?? [])];
+    setDue([...new Map(all.map((todo) => [`${todo.date}:${todo.note_id}:${todo.line_index}`, todo])).values()]);
     setOffline(false);
   }, [cells, today, token]);
 
@@ -134,7 +157,7 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     setAnchor(today);
   }, [today]);
 
-  /** 오늘 노트의 본문을 바꿔 저장한다. 앱에서 같은 노트를 쓰고 있어도 서버가 합친다. */
+  /** 노트의 본문을 바꿔 저장한다. 앱에서 같은 노트를 쓰고 있어도 서버가 합친다. */
   const edit = (noteId: string, change: (content: string) => string | null): Promise<boolean> => {
     const work = queueRef.current.then(async () => {
       setNotice(null);
@@ -163,17 +186,23 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     return work;
   };
 
-  const toggle = (todo: Todo) => {
-    if (!day) return;
-    const shown = { ...day, todos: day.todos.map((item) => (item === todo ? { ...item, checked: !item.checked } : item)) };
-    setDays((previous) => new Map(previous).set(today, shown));
-    void edit(day.note.id, (content) => {
+  const toggle = (todo: ShownTodo) => {
+    const flip = <T extends DayTodo>(item: T, noteId: string): T =>
+      noteId === todo.note_id && item.line_index === todo.line_index ? { ...item, checked: !todo.checked } : item;
+    if (day) setDays((previous) => new Map(previous).set(today, { ...day, todos: day.todos.map((item) => flip(item, day.note.id)) }));
+    setDue((previous) => previous.map((item) => (item.upcoming ? item : flip(item, item.note_id))));
+    void edit(todo.note_id, (content) => {
       const lines = content.split("\n");
       const line = toggledTodoLine(lines[todo.line_index] ?? "", todo.text);
       if (line === null) return null;
       lines[todo.line_index] = line;
       return lines.join("\n");
     });
+  };
+
+  const postpone = (todo: ShownTodo, to: string) => {
+    setMoving(null);
+    void edit(todo.note_id, (content) => replaceTodoText(content, todo, postponed(todo.text, to)));
   };
 
   const submit = async (event: FormEvent) => {
@@ -185,6 +214,8 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
   };
 
   const now = dayToDate(today);
+  const nextMonday = addDays(today, ((8 - now.getDay()) % 7) || 7);
+  const shortDay = (key: string) => `${Number(key.slice(5, 7))}/${Number(key.slice(8))} ${WEEKDAYS[dayToDate(key).getDay()]}`;
   const iconButton =
     "grid h-7 w-7 place-items-center rounded-md text-ink-900/70 hover:bg-ink-900/[0.07] hover:text-ink-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-700";
 
@@ -249,26 +280,59 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
               </button>
             ) : null}
             <ul>
-              {todos.map((todo) => (
-                <li key={todo.line_index}>
-                  <label className="-mx-1 flex cursor-pointer items-start gap-2 rounded-md px-1 py-1 text-[14px] leading-5 hover:bg-ink-900/[0.05]">
-                    <input
-                      type="checkbox"
-                      checked={todo.checked}
-                      onChange={() => toggle(todo)}
-                      className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-emerald-700"
-                    />
-                    <span className={`min-w-0 break-words ${todo.checked ? "text-ink-900/60 line-through" : ""}`}>{todo.text}</span>
-                  </label>
-                </li>
-              ))}
+              {todos.map((todo) => {
+                const key = `${todo.note_id}:${todo.line_index}`;
+                const open = moving === key;
+                return (
+                  <li key={key} className="group -mx-1 rounded-md hover:bg-ink-900/[0.05]">
+                    <div className="flex items-start">
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 px-1 py-1 text-[14px] leading-5">
+                        <input
+                          type="checkbox"
+                          checked={todo.checked}
+                          disabled={todo.upcoming}
+                          onChange={() => toggle(todo)}
+                          className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-emerald-700"
+                        />
+                        <TodoLabel todo={todo} doneClass="text-ink-900/60" onOpenLink={(target) => openLink(target, todo.note_id)} />
+                      </label>
+                      {canPostpone(todo) ? (
+                        <button
+                          type="button"
+                          title="미루기"
+                          aria-label={`${textWithLinkNames(todo.label)} 미루기`}
+                          aria-expanded={open}
+                          onClick={() => setMoving(open ? null : key)}
+                          className={`${iconButton} shrink-0 ${open ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}`}
+                        >
+                          <IconClock size={14} />
+                        </button>
+                      ) : null}
+                    </div>
+                    {open ? (
+                      <div className="flex flex-wrap gap-1.5 pb-2 pl-[26px] pr-1">
+                        {([["내일로", addDays(today, 1)], ["다음 주로", nextMonday]] as const).map(([name, to]) => (
+                          <button
+                            key={name}
+                            type="button"
+                            onClick={() => postpone(todo, to)}
+                            className="rounded-md border border-ink-900/20 px-2 py-1 text-[13px] hover:bg-ink-900/[0.05]"
+                          >
+                            {todo.when?.kind === "until" ? "마감을 " : ""}{name} <span className="tabular-nums text-ink-900/65">{shortDay(to)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
             {day ? (
               <form onSubmit={submit} className="mt-1 flex items-center gap-2 border-b border-ink-900/15 focus-within:border-emerald-700">
                 <IconPlus size={14} />
                 <input
                   aria-label="할 일 추가"
-                  placeholder="할 일 추가"
+                  placeholder="할 일 추가 (예: 치과 @1/10)"
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
                   className="min-w-0 flex-1 bg-transparent py-1.5 !text-[14px] !outline-none placeholder:text-ink-900/60"
@@ -276,6 +340,21 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
               </form>
             ) : null}
           </section>
+
+          {coming.length > 0 ? (
+            <section aria-label="다가오는 할 일" className="mt-4">
+              <h2 className="mb-1 text-[13px] font-semibold">다가오는 할 일</h2>
+              <ul>
+                {coming.map((todo) => (
+                  <li key={`${todo.date}:${todo.note_id}:${todo.line_index}`} className="flex items-baseline gap-2 py-0.5 text-[13px] leading-5">
+                    <span className="w-[52px] shrink-0 tabular-nums text-ink-900/65">{shortDay(todo.date)}</span>
+                    <span className="min-w-0 flex-1 break-words"><LinkedText text={todo.label} onOpen={(target) => openLink(target, todo.note_id)} /></span>
+                    {todo.badge ? <span className="shrink-0 text-[12px] tabular-nums text-ink-900/60">{todo.badge.text}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
         </div>
 
         <WidgetCalendar
@@ -283,9 +362,11 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
           today={today}
           cells={cells}
           days={days}
+          due={due}
           events={events}
           buttonClass={iconButton}
           onMove={setAnchor}
+          onOpenLink={openLink}
           onOpen={(cell) => {
             const row = days?.get(cell);
             openInApp(row ? noteLink(row.note.id) : TODAY_LINK);

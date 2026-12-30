@@ -2,19 +2,32 @@
 //   /memo?note=<노트 id>   그 노트를 연다
 //   /memo?today=1          오늘 노트를 연다 (없으면 만든다)
 //   /memo?new=1            새 노트를 만든다 (안드로이드 홈 화면 위젯)
+//   /memo?link=<대상>&from=<노트 id>   그 노트에 적힌 [[대상]] 링크를 누른 것과 같다
 // 로그인이 풀려 있으면 로그인 화면이 같은 뒷부분을 들고 있다가 넘겨준다.
 
-export type MemoLink = { noteId: string | null; today: boolean; newNote: boolean };
+/** 노트에 적힌 [[target]] 링크. 이름만 적힌 링크는 적힌 노트의 폴더부터 찾는다. */
+export type WrittenLink = { target: string; from: string };
+export type MemoLink = { noteId: string | null; today: boolean; newNote: boolean; link: WrittenLink | null };
 
 const NOTE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function parseMemoLink(search: string): MemoLink {
   const params = new URLSearchParams(search);
-  const note = params.get("note");
-  return { noteId: note && NOTE_ID.test(note) ? note : null, today: params.get("today") === "1", newNote: params.get("new") === "1" };
+  const id = (name: string) => {
+    const value = params.get(name);
+    return value && NOTE_ID.test(value) ? value : null;
+  };
+  const [target, from] = [params.get("link")?.trim(), id("from")];
+  return {
+    noteId: id("note"),
+    today: params.get("today") === "1",
+    newNote: params.get("new") === "1",
+    link: target && from ? { target, from } : null,
+  };
 }
 
 export const noteLink = (noteId: string) => `/memo?note=${noteId}`;
+export const writtenLink = ({ target, from }: WrittenLink) => `/memo?${new URLSearchParams({ link: target, from })}`;
 export const TODAY_LINK = "/memo?today=1";
 
 const WIDGET_LOGIN = "?to=widget";
@@ -25,6 +38,7 @@ export function loginPath(from: "widget" | "memo", search = ""): string {
   const link = parseMemoLink(search);
   if (link.noteId) return `/login?note=${link.noteId}`;
   if (link.today) return "/login?today=1";
+  if (link.link) return writtenLink(link.link).replace("/memo", "/login");
   return link.newNote ? "/login?new=1" : "/login";
 }
 
@@ -34,5 +48,6 @@ export function afterLoginPath(search: string): string {
   const link = parseMemoLink(search);
   if (link.noteId) return noteLink(link.noteId);
   if (link.today) return TODAY_LINK;
+  if (link.link) return writtenLink(link.link);
   return link.newNote ? "/memo?new=1" : "/memo";
 }

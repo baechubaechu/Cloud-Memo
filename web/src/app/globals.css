@@ -18,19 +18,22 @@
    (초록·빨강 같은 색조의 어두운 값은 tailwind.config.ts 가 만든다.) data-theme 은 src/lib/theme.ts 가 붙인다. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ink-900: 226 228 233;
+  --ink-900: 232 234 239;
   --paper: 27 28 31;
-  --surface: 35 36 40;
-  --panel: 31 32 36;
-  --inset: 42 43 48;
+  /* 노트 바탕. 막대·사이드바의 거의 검은색과 뚜렷이 구분되게 둔다. 바꾸면 tailwind.config.ts 의 DARK_SURFACE 도 같이. */
+  --surface: 51 53 59;
+  --panel: 44 46 51;
+  --inset: 61 63 70;
+  --card: 67 70 79;
+  --card-hover: 80 84 95;
   --sidebar: 24 25 28;
   --ribbon: 20 21 24;
-  --border: 58 60 66;
+  --border: 76 79 87;
   --tint: 255 255 255;
-  --solid: 72 80 98;
-  --solid-hover: 88 97 117;
+  --solid: 92 103 132;
+  --solid-hover: 106 118 148;
   --scrim: 0.35;
-  --memo-selection: #3d4468;
+  --memo-selection: #4c5688;
   --memo-found: #6b5310;
   --caret: #ffffff;
   /* 새 에디터의 링크, 형광펜, 고치는 표 칸 (live/liveTheme.ts) */
@@ -175,4 +178,9 @@ body {
   background: rgb(var(--ink-900, 15 23 42) / 0.28);
   border: 2px solid transparent;
   background-clip: content-box;
+}
+
+/* 할 일에서 날짜로 알아본 글 (@1/10, @매주 월) */
+.memo-when {
+  color: rgb(var(--text-emerald-700, 4 120 87));
 }

@@ -1,13 +1,16 @@
 "use client";
 
-// 일주일 보기: 날짜 일곱 칸, 위쪽에 종일 일정과 남은 할 일, 아래에 시간 칸. 캘린더 화면과 바탕화면 위젯이
+// 일주일 보기: 날짜 일곱 칸, 위쪽에 종일 일정과 시각 없는 할 일, 아래에 시간 칸. 캘린더 화면과 바탕화면 위젯이
 // 같이 쓴다. 자리 계산은 ./weekLayout.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import type { CalendarDay, CalendarEvent } from "@/lib/api";
+import type { CalendarDay, CalendarEvent, DueTodo } from "@/lib/api";
 import { WEEKDAYS, dayLabel, dayToDate, eventTime, type DayKey } from "./calendarDates";
 import { IconFile } from "./Icons";
-import { DAY_MINUTES, dayBlocks, inHours } from "./weekLayout";
+import { LinkedText } from "./LinkedText";
+import { todosOf, type ShownTodo } from "./todoWhen";
+import { textWithLinkNames } from "./wikilinkPaths";
+import { DAY_MINUTES, dayBlocks, inHours, timeOnDay } from "./weekLayout";
 
 export type CalendarMode = "month" | "week";
 
@@ -69,6 +72,7 @@ type Props = {
   days: DayKey[];
   today: DayKey;
   rows: ReadonlyMap<DayKey, CalendarDay>;
+  due: readonly DueTodo[];
   events: ReadonlyMap<DayKey, CalendarEvent[]>;
   /** 한 시간의 높이(px). */
   hourHeight: number;
@@ -81,6 +85,8 @@ type Props = {
   /** 눌러도 할 일이 없는 날. */
   dayDisabled?: (day: DayKey) => boolean;
   onOpenNote?: (id: string) => void;
+  /** 할 일에 적힌 `[[target]]` 링크를 연다. */
+  onOpenLink: (target: string, newTab: boolean, noteId: string) => void;
   /** 빈 시간 칸을 누를 때. */
   onColumn?: (day: DayKey) => void;
   onEvent?: (event: CalendarEvent, day: DayKey) => void;
@@ -89,7 +95,7 @@ type Props = {
 };
 
 export function WeekGrid(props: Props): ReactElement {
-  const { days, today, rows, events, hourHeight, topLines, surface, selected, onDay, dayDisabled, onOpenNote, onColumn, onEvent, onKeyDown, className = "" } = props;
+  const { days, today, rows, due, events, hourHeight, topLines, surface, selected, onDay, dayDisabled, onOpenNote, onOpenLink, onColumn, onEvent, onKeyDown, className = "" } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(minuteNow);
@@ -111,6 +117,7 @@ export function WeekGrid(props: Props): ReactElement {
     box.scrollTop = hasToday && line > morning + room - hourHeight ? line - room / 2 : morning;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const openTodos = new Map(days.map((day) => [day, todosOf(day, rows.get(day), due).filter((todo) => !todo.checked)]));
   const tone = (i: number) => (i === 0 ? "text-red-600" : i === 6 ? "text-blue-600" : "");
   const columnTone = (day: DayKey) => (day === selected ? "bg-emerald-50" : "");
 
@@ -167,7 +174,7 @@ export function WeekGrid(props: Props): ReactElement {
         <div className={COLUMNS}>
           <span className="pr-1.5 pt-0.5 text-right text-[11px] leading-[17px] text-ink-900/55">종일</span>
           {days.map((day) => (
-            <TopCell key={day} day={day} row={rows.get(day)} events={events.get(day) ?? []} limit={topLines} tone={columnTone(day)} onColumn={onColumn} onEvent={onEvent} />
+            <TopCell key={day} day={day} todos={openTodos.get(day)!.filter((todo) => !timeOnDay(todo, day))} events={events.get(day) ?? []} limit={topLines} tone={columnTone(day)} onColumn={onColumn} onEvent={onEvent} onOpenLink={onOpenLink} />
           ))}
         </div>
       </div>
@@ -185,8 +192,27 @@ export function WeekGrid(props: Props): ReactElement {
             {HOURS.slice(1).map((hour) => (
               <span key={hour} aria-hidden="true" className="absolute inset-x-0 border-t border-ink-900/[0.07]" style={{ top: hour * hourHeight }} />
             ))}
-            {dayBlocks(events.get(day) ?? [], day).map(({ event, start, end, lane, lanes }) => {
+            {dayBlocks([...(events.get(day) ?? []), ...timedTodos(openTodos.get(day)!, day)], day).map(({ event, start, end, lane, lanes }) => {
               const height = ((end - start) / 60) * hourHeight - 2;
+              const style = {
+                top: (start / 60) * hourHeight + 1,
+                height,
+                left: `calc(${(lane / lanes) * 100}% + 1px)`,
+                width: `calc(${100 / lanes}% - 2px)`,
+              };
+              if ("todo" in event) {
+                const { todo } = event;
+                return (
+                  <p
+                    key={`${todo.note_id}:${todo.line_index}`}
+                    title={`${todo.time} ${textWithLinkNames(todo.label)}`}
+                    className="absolute flex items-center gap-1 overflow-hidden rounded-sm border border-ink-900/20 bg-panel px-1 text-[11px] leading-[14px]"
+                    style={style}
+                  >
+                    <TodoText todo={todo} onOpenLink={onOpenLink} />
+                  </p>
+                );
+              }
               return (
               <EventBox
                 key={`${event.source_id}:${event.id}:${event.start}`}
@@ -194,12 +220,7 @@ export function WeekGrid(props: Props): ReactElement {
                 day={day}
                 onEvent={onEvent}
                 className="absolute flex flex-col justify-start overflow-hidden px-1 text-[11px] leading-[14px]"
-                style={{
-                  top: (start / 60) * hourHeight + 1,
-                  height,
-                  left: `calc(${(lane / lanes) * 100}% + 1px)`,
-                  width: `calc(${100 / lanes}% - 2px)`,
-                }}
+                style={style}
               >
                 {/* 낮은 칸에는 제목 한 줄만 들어간다. 끝나는 시각은 놓인 자리와 설명으로 알 수 있다. */}
                 <span className={`block shrink-0 ${height < 30 ? "truncate" : "break-all"}`}>{event.title}</span>
@@ -219,21 +240,39 @@ export function WeekGrid(props: Props): ReactElement {
   );
 }
 
-function TopCell({ day, row, events, limit, tone, onColumn, onEvent }: {
+/** 시각이 적힌 할 일을 시간 칸에 놓을 모양으로. 끝나는 시각은 없다. */
+function timedTodos(todos: ShownTodo[], day: DayKey) {
+  return todos.flatMap((todo) => {
+    const time = timeOnDay(todo, day);
+    const at = `${day}T${time}:00`;
+    return time ? [{ todo, first_day: day, last_day: day, start: at, end: at, all_day: false }] : [];
+  });
+}
+
+function TodoText({ todo, onOpenLink }: { todo: ShownTodo; onOpenLink: Props["onOpenLink"] }): ReactElement {
+  return (
+    <>
+      <span className="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-ink-900/35 compact:hidden" />
+      <span className="truncate"><LinkedText text={todo.label} onOpen={(target, newTab) => onOpenLink(target, newTab, todo.note_id)} /></span>
+    </>
+  );
+}
+
+function TopCell({ day, todos: open, events, limit, tone, onColumn, onEvent, onOpenLink }: {
   day: DayKey;
-  row: CalendarDay | undefined;
+  todos: ShownTodo[];
   events: CalendarEvent[];
   limit: number;
   tone: string;
   onColumn: Props["onColumn"];
   onEvent: Props["onEvent"];
+  onOpenLink: Props["onOpenLink"];
 }): ReactElement {
   const whole = events.filter((event) => !inHours(event));
-  const open = row?.todos.filter((todo) => !todo.checked) ?? [];
   const total = whole.length + open.length;
   // 한 줄만 넘치면 "+1" 대신 그 줄을 보인다.
   const room = total <= limit + 1 ? total : limit;
-  const hidden = [...whole.slice(room).map((event) => event.title), ...open.slice(Math.max(0, room - whole.length)).map((todo) => `□ ${todo.text}`)];
+  const hidden = [...whole.slice(room).map((event) => event.title), ...open.slice(Math.max(0, room - whole.length)).map((todo) => `□ ${textWithLinkNames(todo.label)}`)];
   return (
     <div className={`min-w-0 space-y-0.5 border-l border-ink-900/10 px-px pb-1 ${tone}`} onClick={onColumn ? () => onColumn(day) : undefined}>
       {whole.slice(0, room).map((event) => (
@@ -242,8 +281,8 @@ function TopCell({ day, row, events, limit, tone, onColumn, onEvent }: {
         </EventBox>
       ))}
       {open.slice(0, Math.max(0, room - whole.length)).map((todo) => (
-        <p key={todo.line_index} title={todo.text} className="flex items-center gap-1 pl-0.5 text-[11px] leading-[17px] text-ink-900/70">
-          <span className="h-2.5 w-2.5 shrink-0 rounded-[2px] border border-ink-900/35 compact:hidden" /><span className="truncate">{todo.text}</span>
+        <p key={`${todo.note_id}:${todo.line_index}`} title={textWithLinkNames(todo.label)} className="flex items-center gap-1 pl-0.5 text-[11px] leading-[17px] text-ink-900/70">
+          <TodoText todo={todo} onOpenLink={onOpenLink} />
         </p>
       ))}
       {hidden.length > 0 ? <p title={hidden.join("\n")} className="truncate pl-0.5 text-[11px] leading-[17px] text-ink-900/65">+{hidden.length}<span className="compact:hidden">개 더</span></p> : null}

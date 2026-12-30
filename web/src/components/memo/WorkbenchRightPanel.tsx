@@ -6,6 +6,7 @@ import { useDeferredValue, useMemo, type ReactElement, type ReactNode } from "re
 import { IconX } from "./Icons";
 import { AuthenticatedImagePreview } from "./AuthenticatedImagePreview";
 import { noteOutline } from "./outline";
+import { textWithLinkNames } from "./wikilinkPaths";
 import { REASON_LABEL, formatBytes } from "./utils";
 import type { Attachment, NoteDetail, NoteVersion } from "@/lib/api";
 import type { BacklinkItem, TodoPanelItem } from "./workbenchTypes";
@@ -345,7 +346,7 @@ function TodosPanel(props: {
                         item.checked ? "line-through text-ink-900/45" : "text-ink-900"
                       }`}
                     >
-                      {item.text}
+                      {textWithLinkNames(item.text)}
                     </p>
                     <p className="mt-1 truncate text-[11px] text-ink-900/40">
                       {item.noteTitle} · {item.lineIndex + 1}번째 줄
