@@ -4,7 +4,7 @@
 2026-12-28 에 여러 파일로 나뉘어 있던 로드맵을 코드와 대조해 하나로 합쳤다.
 
 - 지금 어떻게 동작하는지: [동기화와 기기 보관](./SYNC.md) · [템플릿](./TEMPLATES.md) · [단축키](./SHORTCUTS.md) · [에디터](./EDITOR.md) · [잠금 폴더](./LOCKED_FOLDERS.md) ·
-  [캘린더](./CALENDAR.md) · [AI 통로](./AI_CHANNEL.md) · [옵시디언 가져오기](./OBSIDIAN_IMPORT.md) ·
+  [캘린더](./CALENDAR.md) · [할 일의 날짜와 반복](./TODOS.md) · [AI 통로](./AI_CHANNEL.md) · [옵시디언 가져오기](./OBSIDIAN_IMPORT.md) ·
   [바탕화면 위젯](../desktop/README.md) · [안드로이드 앱](../android/README.md)
 - 사람이 직접 확인할 것: [`BROWSER_CHECKLIST.md`](./BROWSER_CHECKLIST.md)
 

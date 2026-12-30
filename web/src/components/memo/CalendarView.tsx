@@ -1,7 +1,7 @@
 "use client";
 
-// 월간 캘린더 화면. 본문 자리를 덮고 뜬다. 날짜 칸에는 구글 일정과 그날 데일리 노트의 할 일을,
-// 옆(작은 화면에서는 아래)에는 고른 날의 전부를 보인다. 데이터는 ./useCalendar.
+// 캘린더 화면 (한 달 또는 일주일). 본문 자리를 덮고 뜬다. 날짜 칸에는 구글 일정과 그날 데일리 노트의 할 일을,
+// 옆(작은 화면에서는 아래)에는 고른 날의 전부를 보인다. 데이터는 ./useCalendar, 일주일 보기는 ./WeekGrid.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { CalendarDay, CalendarEvent, DayTodo } from "@/lib/api";
@@ -12,6 +12,8 @@ import { IconArrowLeft, IconArrowRight, IconFile, IconPlus, IconRefresh, IconX }
 import { TodoLabel } from "./TodoLabel";
 import { byUrgency, todosOf, type ShownTodo } from "./todoWhen";
 import type { CalendarControl } from "./useCalendar";
+import { ModeToggle, WeekGrid, useCalendarMode } from "./WeekGrid";
+import { weekLabel, weekOf } from "./weekLayout";
 
 const CELL_LINES = 3;
 const ICON_BUTTON = "grid h-8 w-8 shrink-0 place-items-center rounded-md hover:bg-black/5 hover:text-ink-900 disabled:opacity-40 touch:h-11 touch:w-11 compact:!w-10";
@@ -41,6 +43,9 @@ function dayTone(day: DayKey): string {
 export function CalendarView(props: Props): ReactElement {
   const { token, calendar, onClose, onOpenNote, onCreateNote, onToggleTodo, confirm, googleResult, onGoogleResultSeen, suspended } = props;
   const { selected, setSelected, today, grid, days, due, configured, events, sources, google, refreshing, refresh } = calendar;
+  const [mode, setMode] = useCalendarMode("cloud_memo_calendar_mode");
+  const week = mode === "week";
+  const move = (count: number) => setSelected(week ? addDays(selected, count * 7) : addMonths(selected, count));
   const [sourcesOpen, setSourcesOpen] = useState(googleResult !== null);
   const [editing, setEditing] = useState<{ event: CalendarEvent | null } | null>(null);
   const writable = google?.connected ? google.calendars.filter((c) => c.writable) : [];
@@ -68,15 +73,14 @@ export function CalendarView(props: Props): ReactElement {
   // 열자마자 방향키로 움직일 수 있게.
   useEffect(() => focusDay(selected), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** 방향키로 날짜를 옮긴다. 달이 바뀌면 새 달을 그린 뒤 포커스를 맞춘다. */
+  /** 방향키로 날짜를 옮긴다. 달이 바뀌면 새 달을 그린 뒤 포커스를 맞춘다. 일주일 보기의 위아래는 시간 칸을 움직인다. */
   function onGridKey(event: KeyboardEvent) {
     const steps: Record<string, () => DayKey> = {
       ArrowLeft: () => addDays(selected, -1),
       ArrowRight: () => addDays(selected, 1),
-      ArrowUp: () => addDays(selected, -7),
-      ArrowDown: () => addDays(selected, 7),
-      PageUp: () => addMonths(selected, -1),
-      PageDown: () => addMonths(selected, 1),
+      ...(week ? {} : { ArrowUp: () => addDays(selected, -7), ArrowDown: () => addDays(selected, 7) }),
+      PageUp: () => (week ? addDays(selected, -7) : addMonths(selected, -1)),
+      PageDown: () => (week ? addDays(selected, 7) : addMonths(selected, 1)),
     };
     if (event.ctrlKey || event.altKey || event.metaKey || !steps[event.key]) return;
     event.preventDefault();
@@ -93,18 +97,19 @@ export function CalendarView(props: Props): ReactElement {
   return (
     <section aria-label="캘린더" className="flex h-full min-h-0 flex-col bg-white text-ink-900">
       <header className="flex shrink-0 flex-wrap items-center gap-1 border-b border-ink-900/10 px-3 py-2 text-ink-900/70 compact:gap-0 compact:px-1 compact:py-1">
-        <button type="button" title="이전 달" aria-label="이전 달" className={ICON_BUTTON} onClick={() => setSelected(addMonths(selected, -1))}>
+        <button type="button" title={week ? "이전 주" : "이전 달"} aria-label={week ? "이전 주" : "이전 달"} className={ICON_BUTTON} onClick={() => move(-1)}>
           <IconArrowLeft />
         </button>
         <h2 aria-live="polite" className="min-w-[104px] text-center text-base compact:min-w-[88px] compact:text-[15px] font-semibold text-ink-900">
-          {monthLabel(selected)}
+          {week ? weekLabel(selected) : monthLabel(selected)}
         </h2>
-        <button type="button" title="다음 달" aria-label="다음 달" className={ICON_BUTTON} onClick={() => setSelected(addMonths(selected, 1))}>
+        <button type="button" title={week ? "다음 주" : "다음 달"} aria-label={week ? "다음 주" : "다음 달"} className={ICON_BUTTON} onClick={() => move(1)}>
           <IconArrowRight />
         </button>
         <button type="button" className={TEXT_BUTTON} onClick={() => setSelected(today)}>
           오늘
         </button>
+        <ModeToggle mode={mode} onChange={setMode} className="ml-1 h-8 text-[13px] touch:h-11" />
         <span className="ml-auto" />
         <button type="button" aria-label="구글 캘린더 연결" className={TEXT_BUTTON} onClick={() => setSourcesOpen(true)}>
           구글<span className="compact:hidden"> 캘린더</span>
@@ -124,35 +129,59 @@ export function CalendarView(props: Props): ReactElement {
       ) : null}
 
       <div className="flex min-h-0 flex-1 compact:flex-col compact:overflow-y-auto">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col compact:flex-none">
-          <div aria-hidden="true" className="grid shrink-0 grid-cols-7 border-b border-ink-900/10 text-center text-[12px] leading-7 text-ink-900/55">
-            {WEEKDAYS.map((name, i) => (
-              <span key={name} className={i === 0 ? "text-red-600" : i === 6 ? "text-blue-600" : ""}>{name}</span>
-            ))}
+        {week ? (
+          <div ref={gridRef} className="flex min-h-0 min-w-0 flex-1 flex-col compact:h-[60dvh] compact:flex-none">
+            <WeekGrid
+              days={weekOf(selected)}
+              today={today}
+              rows={byDate}
+              events={eventsByDay}
+              hourHeight={46}
+              topLines={3}
+              surface="bg-white"
+              selected={selected}
+              onDay={setSelected}
+              onColumn={setSelected}
+              onOpenNote={onOpenNote}
+              onEvent={(event, day) => {
+                setSelected(day);
+                if (event.editable) setEditing({ event });
+              }}
+              onKeyDown={onGridKey}
+              className="flex-1"
+            />
           </div>
-          <div
-            ref={gridRef}
-            role="group"
-            aria-label={`${monthLabel(selected)} 날짜`}
-            onKeyDown={onGridKey}
-            className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 overflow-y-auto compact:flex-none compact:auto-rows-[52px]"
-          >
-            {grid.map((day) => (
-              <DayCell
-                key={day}
-                day={day}
-                row={byDate.get(day)}
-                todos={todosOf(day, byDate.get(day), due)}
-                events={eventsByDay.get(day) ?? []}
-                inMonth={day.startsWith(month)}
-                isToday={day === today}
-                isSelected={day === selected}
-                onSelect={() => setSelected(day)}
-                onOpenNote={onOpenNote}
-              />
-            ))}
+        ) : (
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col compact:flex-none">
+            <div aria-hidden="true" className="grid shrink-0 grid-cols-7 border-b border-ink-900/10 text-center text-[12px] leading-7 text-ink-900/55">
+              {WEEKDAYS.map((name, i) => (
+                <span key={name} className={i === 0 ? "text-red-600" : i === 6 ? "text-blue-600" : ""}>{name}</span>
+              ))}
+            </div>
+            <div
+              ref={gridRef}
+              role="group"
+              aria-label={`${monthLabel(selected)} 날짜`}
+              onKeyDown={onGridKey}
+              className="grid min-h-0 flex-1 auto-rows-fr grid-cols-7 overflow-y-auto compact:flex-none compact:auto-rows-[52px]"
+            >
+              {grid.map((day) => (
+                <DayCell
+                  key={day}
+                  day={day}
+                  row={byDate.get(day)}
+                  todos={todosOf(day, byDate.get(day), due)}
+                  events={eventsByDay.get(day) ?? []}
+                  inMonth={day.startsWith(month)}
+                  isToday={day === today}
+                  isSelected={day === selected}
+                  onSelect={() => setSelected(day)}
+                  onOpenNote={onOpenNote}
+                />
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <aside
           aria-label={dayLabel(selected)}

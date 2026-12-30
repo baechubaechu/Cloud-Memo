@@ -28,8 +28,9 @@ const openInApp = (path: string) => window.open(path, "_blank", "noopener");
 
 export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
   const [today, setToday] = useState(() => toDayKey(new Date()));
-  // 달력에 보이는 달의 1일.
-  const [month, setMonth] = useState(() => `${today.slice(0, 7)}-01`);
+  // 달력은 이 날이 든 달(또는 주)을 보인다. 그 주는 언제나 그달의 칸 안에 있어 더 읽을 것이 없다.
+  const [anchor, setAnchor] = useState(today);
+  const month = `${anchor.slice(0, 7)}-01`;
   const [configured, setConfigured] = useState(true);
   const [days, setDays] = useState<ReadonlyMap<string, CalendarDay> | null>(null);
   const [due, setDue] = useState<DueTodo[]>([]);
@@ -51,7 +52,8 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
   const ahead = addDays(today, AHEAD_DAYS);
   // 오늘 노트에 적었지만 이레 뒤보다 나중인 것도 보여, 방금 적은 할 일이 사라진 것처럼 보이지 않게 한다.
   const coming = [
-    ...due.filter((todo) => todo.date > today && todo.date <= ahead && !todo.checked),
+    // 기간으로 적은 것은 시작하는 날에 한 번만.
+    ...due.filter((todo) => todo.date > today && todo.date <= ahead && !todo.checked && (todo.when?.kind !== "range" || todo.when.start === todo.date)),
     ...(day?.todos ?? [])
       .filter((todo) => isLater(todo, today) && todo.when!.start! > ahead)
       .map((todo) => ({ ...todo, date: todo.when!.start!, note_id: day!.note.id, note_date: today, upcoming: false })),
@@ -146,9 +148,9 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     };
   }, [cells, today, token]);
 
-  // 다음 날이 되면 달력도 그 달로 옮긴다.
+  // 다음 날이 되면 달력도 그날로 옮긴다.
   useEffect(() => {
-    setMonth(`${today.slice(0, 7)}-01`);
+    setAnchor(today);
   }, [today]);
 
   /** 노트의 본문을 바꿔 저장한다. 앱에서 같은 노트를 쓰고 있어도 서버가 합친다. */
@@ -352,14 +354,14 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
         </div>
 
         <WidgetCalendar
-          month={month}
+          anchor={anchor}
           today={today}
           cells={cells}
           days={days}
           due={due}
           events={events}
           buttonClass={iconButton}
-          onMonth={setMonth}
+          onMove={setAnchor}
           onOpen={(cell) => {
             const row = days?.get(cell);
             openInApp(row ? noteLink(row.note.id) : TODAY_LINK);

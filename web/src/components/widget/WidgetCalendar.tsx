@@ -1,11 +1,13 @@
 "use client";
 // 위젯의 달력. 칸은 창을 따라 커지고, 글이 들어갈 만큼 크면 그날의 일정과 남은 할 일을 칸 안에 보여 준다.
-// 작을 때는 점으로만 알리고 내용은 칸에 마우스를 올리면 나온다.
+// 작을 때는 점으로만 알리고 내용은 칸에 마우스를 올리면 나온다. 일주일 보기는 캘린더 화면과 같은 ../memo/WeekGrid.
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CalendarDay, CalendarEvent, DueTodo } from "@/lib/api";
 import { IconArrowLeft, IconArrowRight, IconCalendar } from "../memo/Icons";
-import { WEEKDAYS, addMonths, eventTime, groupByDay, monthLabel } from "../memo/calendarDates";
+import { ModeToggle, WeekGrid, useCalendarMode } from "../memo/WeekGrid";
+import { weekLabel, weekOf } from "../memo/weekLayout";
+import { WEEKDAYS, addDays, addMonths, eventTime, groupByDay, monthLabel } from "../memo/calendarDates";
 import { todosOf, type ShownTodo } from "../memo/todoWhen";
 
 // 가로로 넓은 창에서는 할 일과 달력을 나란히 둔다. 한 칸의 높이(--cell)는 여섯 주짜리 달도 할 일을
@@ -15,29 +17,39 @@ const LAYOUT =
   "[--cell:max(28px,min((100vw-32px)/7,(56dvh-80px)/6))] [--day:clamp(12px,calc(var(--cell)*0.36),26px)] " +
   "wide:w-[66vw] wide:border-l wide:border-t-0 wide:pt-0 wide:[--cell:max(28px,min((66vw-32px)/7*1.25,(100dvh-130px)/6))]";
 
+// 일주일 보기는 시간 칸을 스크롤하므로 높이를 정해 둔다.
+const WEEK_LAYOUT =
+  "flex h-[58dvh] shrink-0 flex-col border-t border-ink-900/10 px-2 pb-2 pt-2 [--gutter:22px] " +
+  "wide:h-auto wide:w-[66vw] wide:border-l wide:border-t-0 wide:pt-0";
+const NO_DAYS: ReadonlyMap<string, CalendarDay> = new Map();
+
 // 칸 안에 글을 보이기 시작하는 크기와 그때의 줄 높이.
 const TEXT_WIDTH = 60;
 const TEXT_HEIGHT = 54;
 const NUMBER_HEIGHT = 22;
 const LINE_HEIGHT = 16;
 
-export function WidgetCalendar({ month, today, cells, days, due, events, buttonClass, onMonth, onOpen }: {
-  /** 보이는 달의 1일. */
-  month: string;
+export function WidgetCalendar({ anchor, today, cells, days, due, events, buttonClass, onMove, onOpen }: {
+  /** 이 날이 든 달이나 주를 보인다. */
+  anchor: string;
   today: string;
   cells: string[];
   days: ReadonlyMap<string, CalendarDay> | null;
   due: DueTodo[];
   events: CalendarEvent[];
   buttonClass: string;
-  onMonth: (month: string) => void;
+  onMove: (day: string) => void;
   onOpen: (day: string) => void;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
   // 칸 안에 보일 수 있는 줄 수. 0 이면 점만 보인다.
   const [room, setRoom] = useState(0);
   const byDay = useMemo(() => groupByDay(events, cells), [cells, events]);
-  const thisMonth = `${today.slice(0, 7)}-01`;
+  const [mode, setMode] = useCalendarMode("cloud_memo_widget_calendar_mode");
+  const week = mode === "week";
+  const unit = week ? "주" : "달";
+  const away = week ? !weekOf(anchor).includes(today) : anchor.slice(0, 7) !== today.slice(0, 7);
+  const move = (count: number) => onMove(week ? addDays(anchor, count * 7) : addMonths(anchor, count));
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
@@ -51,36 +63,62 @@ export function WidgetCalendar({ month, today, cells, days, due, events, buttonC
     observer.observe(grid);
     measure();
     return () => observer.disconnect();
-  }, []);
+  }, [mode]);
 
   return (
-    <section aria-label="달력" className={LAYOUT}>
-      <div className="mb-1 flex items-center">
-        <h2 className="flex-1 text-[13px] font-semibold tabular-nums">{monthLabel(month)}</h2>
-        {month !== thisMonth ? (
-          <button type="button" title="이번 달로" aria-label="이번 달로" className={buttonClass} onClick={() => onMonth(thisMonth)}><IconCalendar size={14} /></button>
+    <section aria-label="달력" className={week ? WEEK_LAYOUT : LAYOUT}>
+      <div className={`mb-1 flex items-center ${week ? "px-2" : ""}`}>
+        <h2 className="flex-1 text-[13px] font-semibold tabular-nums">{week ? weekLabel(anchor) : monthLabel(anchor)}</h2>
+        <ModeToggle
+          mode={mode}
+          className="mr-1 h-6 text-xs"
+          onChange={(next) => {
+            // 이번 달을 보다가 바꾸면 이번 주가 나온다.
+            if (!week && !away) onMove(today);
+            setMode(next);
+          }}
+        />
+        {away ? (
+          <button type="button" title={`이번 ${unit}로`} aria-label={`이번 ${unit}로`} className={buttonClass} onClick={() => onMove(today)}><IconCalendar size={14} /></button>
         ) : null}
-        <button type="button" title="이전 달" aria-label="이전 달" className={buttonClass} onClick={() => onMonth(addMonths(month, -1))}><IconArrowLeft size={14} /></button>
-        <button type="button" title="다음 달" aria-label="다음 달" className={buttonClass} onClick={() => onMonth(addMonths(month, 1))}><IconArrowRight size={14} /></button>
+        <button type="button" title={`이전 ${unit}`} aria-label={`이전 ${unit}`} className={buttonClass} onClick={() => move(-1)}><IconArrowLeft size={14} /></button>
+        <button type="button" title={`다음 ${unit}`} aria-label={`다음 ${unit}`} className={buttonClass} onClick={() => move(1)}><IconArrowRight size={14} /></button>
       </div>
-      <div className="grid grid-cols-7 text-center text-[length:clamp(12px,calc(var(--day)*0.8),16px)] text-ink-900/65">
-        {WEEKDAYS.map((name) => <span key={name} className="py-1">{name}</span>)}
-      </div>
-      <div ref={gridRef} className={`grid grid-cols-7 ${room ? "border-l border-t border-ink-900/10" : ""}`}>
-        {cells.map((cell) => (
-          <DayCell
-            key={cell}
-            day={cell}
-            row={days?.get(cell)}
-            todos={todosOf(cell, days?.get(cell), due)}
-            events={byDay.get(cell) ?? []}
-            inMonth={cell.slice(0, 7) === month.slice(0, 7)}
-            isToday={cell === today}
-            room={room}
-            onOpen={() => onOpen(cell)}
-          />
-        ))}
-      </div>
+      {week ? (
+        <WeekGrid
+          days={weekOf(anchor)}
+          today={today}
+          rows={days ?? NO_DAYS}
+          events={byDay}
+          hourHeight={36}
+          topLines={2}
+          surface="bg-paper"
+          onDay={onOpen}
+          dayDisabled={(day) => !days?.has(day) && day !== today}
+          className="flex-1"
+        />
+      ) : (
+        <>
+          <div className="grid grid-cols-7 text-center text-[length:clamp(12px,calc(var(--day)*0.8),16px)] text-ink-900/65">
+            {WEEKDAYS.map((name) => <span key={name} className="py-1">{name}</span>)}
+          </div>
+          <div ref={gridRef} className={`grid grid-cols-7 ${room ? "border-l border-t border-ink-900/10" : ""}`}>
+            {cells.map((cell) => (
+              <DayCell
+                key={cell}
+                day={cell}
+                row={days?.get(cell)}
+                todos={todosOf(cell, days?.get(cell), due)}
+                events={byDay.get(cell) ?? []}
+                inMonth={cell.slice(0, 7) === anchor.slice(0, 7)}
+                isToday={cell === today}
+                room={room}
+                onOpen={() => onOpen(cell)}
+              />
+            ))}
+          </div>
+        </>
+      )}
     </section>
   );
 }

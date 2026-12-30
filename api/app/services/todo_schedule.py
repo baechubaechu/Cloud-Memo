@@ -119,6 +119,8 @@ def due_items(db: Session, user: User, start: date, end: date, today: date) -> l
                 stop = min(when.end, todo.day if todo.item["checked"] else when.end)
                 days = [when.start + timedelta(days=i) for i in range((stop - when.start).days + 1)]
                 days = [day for day in days if day not in has_note]
+            elif when.kind == "from":
+                days = [when.start] if when.start > todo.day else []  # 시작했으면 노트마다 나온다
             else:
                 days = [when.end or when.start]
             rows += [{**row, "date": day} for day in days if start <= day <= end and day not in todo.days]
