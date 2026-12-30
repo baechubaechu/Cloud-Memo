@@ -1,5 +1,6 @@
 // 일주일 보기의 계산 (React·DOM 없음): 그 주의 날짜, 일정이 놓일 시각과 겹칠 때의 자리. 화면은 ./WeekGrid.
 
+import type { DayTodo } from "@/lib/api";
 import { addDays, dayToDate, type DayKey } from "./calendarDates";
 
 export const DAY_MINUTES = 24 * 60;
@@ -20,6 +21,13 @@ export function weekLabel(day: DayKey): string {
   const [first, last] = [week[0], week[6]];
   const month = (key: DayKey) => `${Number(key.slice(5, 7))}월 `;
   return `${month(first)}${Number(first.slice(8))}일 – ${first.slice(0, 7) === last.slice(0, 7) ? "" : month(last)}${Number(last.slice(8))}일`;
+}
+
+/** 할 일에 적은 시각이 그날의 것이면 그 시각. 마감이나 날짜에 붙은 시각은 그날에만 맞고, 나머지는 날마다 같다. */
+export function timeOnDay(todo: Pick<DayTodo, "time" | "when">, day: DayKey): string | null {
+  const { when } = todo;
+  const fixed = when?.kind === "on" ? when.start : when?.kind === "until" ? when.end : null;
+  return fixed && fixed !== day ? null : todo.time;
 }
 
 const minutes = (iso: string) => Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16));

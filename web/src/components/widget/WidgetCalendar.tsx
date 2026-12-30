@@ -3,11 +3,13 @@
 // 작을 때는 점으로만 알리고 내용은 칸에 마우스를 올리면 나온다. 일주일 보기는 캘린더 화면과 같은 ../memo/WeekGrid.
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CalendarDay, CalendarEvent } from "@/lib/api";
+import type { CalendarDay, CalendarEvent, DueTodo } from "@/lib/api";
 import { IconArrowLeft, IconArrowRight, IconCalendar } from "../memo/Icons";
 import { ModeToggle, WeekGrid, useCalendarMode } from "../memo/WeekGrid";
 import { weekLabel, weekOf } from "../memo/weekLayout";
 import { WEEKDAYS, addDays, addMonths, eventTime, groupByDay, monthLabel } from "../memo/calendarDates";
+import { textWithLinkNames } from "../memo/wikilinkPaths";
+import { todosOf, type ShownTodo } from "../memo/todoWhen";
 
 // 가로로 넓은 창에서는 할 일과 달력을 나란히 둔다. 한 칸의 높이(--cell)는 여섯 주짜리 달도 할 일을
 // 밀어내지 않게 창 높이로도 막는다. 글자 크기는 칸을 따른다.
@@ -28,16 +30,19 @@ const TEXT_HEIGHT = 54;
 const NUMBER_HEIGHT = 22;
 const LINE_HEIGHT = 16;
 
-export function WidgetCalendar({ anchor, today, cells, days, events, buttonClass, onMove, onOpen }: {
+export function WidgetCalendar({ anchor, today, cells, days, due, events, buttonClass, onMove, onOpen, onOpenLink }: {
   /** 이 날이 든 달이나 주를 보인다. */
   anchor: string;
   today: string;
   cells: string[];
   days: ReadonlyMap<string, CalendarDay> | null;
+  due: DueTodo[];
   events: CalendarEvent[];
   buttonClass: string;
   onMove: (day: string) => void;
   onOpen: (day: string) => void;
+  /** 할 일에 적힌 링크를 연다. */
+  onOpenLink: (target: string, noteId: string) => void;
 }) {
   const gridRef = useRef<HTMLDivElement>(null);
   // 칸 안에 보일 수 있는 줄 수. 0 이면 점만 보인다.
@@ -87,11 +92,13 @@ export function WidgetCalendar({ anchor, today, cells, days, events, buttonClass
           days={weekOf(anchor)}
           today={today}
           rows={days ?? NO_DAYS}
+          due={due}
           events={byDay}
           hourHeight={36}
           topLines={2}
           surface="bg-paper"
           onDay={onOpen}
+          onOpenLink={(target, _newTab, noteId) => onOpenLink(target, noteId)}
           dayDisabled={(day) => !days?.has(day) && day !== today}
           className="flex-1"
         />
@@ -106,6 +113,7 @@ export function WidgetCalendar({ anchor, today, cells, days, events, buttonClass
                 key={cell}
                 day={cell}
                 row={days?.get(cell)}
+                todos={todosOf(cell, days?.get(cell), due)}
                 events={byDay.get(cell) ?? []}
                 inMonth={cell.slice(0, 7) === anchor.slice(0, 7)}
                 isToday={cell === today}
@@ -120,22 +128,24 @@ export function WidgetCalendar({ anchor, today, cells, days, events, buttonClass
   );
 }
 
-function DayCell({ day, row, events, inMonth, isToday, room, onOpen }: {
+function DayCell({ day, row, todos, events, inMonth, isToday, room, onOpen }: {
   day: string;
   row: CalendarDay | undefined;
+  todos: ShownTodo[];
   events: CalendarEvent[];
   inMonth: boolean;
   isToday: boolean;
   room: number;
   onOpen: () => void;
 }) {
-  const open = row?.todos.filter((todo) => !todo.checked) ?? [];
+  const open = todos.filter((todo) => !todo.checked);
+  const textOf = (todo: ShownTodo) => `${todo.time ? `${todo.time} ` : ""}${textWithLinkNames(todo.label)}`;
   const lines = [
     ...events.map((event) => ({ key: `${event.source_id}:${event.id}:${event.start}`, color: event.color, text: event.title })),
-    ...open.map((todo) => ({ key: `todo:${todo.line_index}`, color: null, text: todo.text })),
+    ...open.map((todo) => ({ key: `todo:${todo.note_id}:${todo.line_index}`, color: null, text: textOf(todo) })),
   ];
   const shown = lines.length <= room ? lines : lines.slice(0, room - 1);
-  const details = [...events.map((event) => `${eventTime(event, day)} ${event.title}`), ...open.map((todo) => `□ ${todo.text}`)];
+  const details = [...events.map((event) => `${eventTime(event, day)} ${event.title}`), ...open.map((todo) => `□ ${textOf(todo)}`)];
   const label = [
     `${day}${row ? " 노트 열기" : ""}`,
     events.length ? `일정 ${events.length}개` : "",
@@ -179,7 +189,7 @@ function DayCell({ day, row, events, inMonth, isToday, room, onOpen }: {
   }
 
   const dots = [
-    ...(row ? [open.length ? "#d97706" : "rgb(var(--ink-900, 16 23 39) / 0.35)"] : []),
+    ...(row || open.length ? [open.length ? "#d97706" : "rgb(var(--ink-900, 16 23 39) / 0.35)"] : []),
     ...events.slice(0, 2).map((event) => event.color),
   ];
   return (

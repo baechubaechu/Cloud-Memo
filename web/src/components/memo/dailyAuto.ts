@@ -109,9 +109,7 @@ export async function createTodayNote(token: string): Promise<Date | null> {
       unattendedHost(token, template, settings, folders, notes),
     );
     const moved = result.folder && result.folder.join("/") !== folderNames(template.target_folder_id, folders).join("/");
-    const { content, carried } = template.daily_carry
-      ? await carryUnfinished(token, today, result)
-      : { content: result.content, carried: null };
+    const { content, carried } = await carryUnfinished(token, today, result, template.daily_carry);
     await api.createDailyNote(token, {
       date: today, template_id: template.id, title: result.title, content, carried, auto: true,
       folder_id: moved ? (await ensureFolder(token, result.folder!, folders)).id : template.target_folder_id,

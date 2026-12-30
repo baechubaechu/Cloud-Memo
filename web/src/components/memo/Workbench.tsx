@@ -87,7 +87,7 @@ import { useTemplates } from "./useTemplates";
 import { useEditorExtensions } from "./useEditorExtensions";
 import { useNoteActions } from "./useNoteActions";
 import { useStableHandlers } from "./useStableHandlers";
-import { buildLinkCandidates, folderLinkPath, folderNames, linkCreationLocation, type LinkNote } from "./wikilinkPaths";
+import { buildLinkCandidates, folderLinkPath, folderNames, linkCreationLocation, resolveLink, type LinkNote } from "./wikilinkPaths";
 import { LinkPreview } from "./LinkPreview";
 
 export function MemoWorkbench({
@@ -1067,14 +1067,23 @@ export function MemoWorkbench({
   const daily = dailyTemplate(templateSettings);
   useDailyAuto({ token, ready: online, signal: daily ? JSON.stringify(daily) : "" });
 
+  /** 노트가 든 폴더. 그 노트에 적힌 링크를 풀 때 쓴다. */
+  const noteFolder = (id: string) => linkNotes.find((note) => note.id === id)?.folder_id ?? null;
   useAppLinks({
     ready: metaStatus === "ready",
+    notesReady: metaStatus === "ready" && notesStatus === "ready",
     openNote: (id) => {
       void goToTabs((state) => revealNote(state, id));
     },
     openToday: () => void handleOpenTodayNote(),
     newNote: () => {
       void handleNewNote();
+    },
+    openLink: ({ target, from }) => {
+      const folder = noteFolder(from);
+      const found = resolveLink(target, linkCandidates, folder);
+      if (found.length === 1) void goToTabs((state) => revealNote(state, found[0].id));
+      else void navigateToWikilink(target, true, folder);
     },
     saveNow: () => flushAutosaveRef.current(),
     isBusy: () => audioRecorder.isRecording || saveState !== "saved",
@@ -1617,10 +1626,11 @@ export function MemoWorkbench({
                   onClose={() => void goToTabs(leaveScreen)}
                   onOpenNote={(id) => void loadNote(id)}
                   onCreateNote={(day) => void handleOpenDailyNote(dayToDate(day))}
-                  onToggleTodo={(note, todo) => {
-                    calendar.markTodo(note.id, todo.line_index, !todo.checked);
+                  onOpenLink={(target, newTab, noteId) => void navigateToWikilink(target, newTab, noteFolder(noteId))}
+                  onToggleTodo={(noteId, todo) => {
+                    calendar.markTodo(noteId, todo.line_index, !todo.checked);
                     void toggleTodoFromPanel({
-                      id: `${note.id}:${todo.line_index}`, noteId: note.id, lineIndex: todo.line_index, text: todo.text,
+                      id: `${noteId}:${todo.line_index}`, noteId, lineIndex: todo.line_index, text: todo.text,
                     }).then(calendar.reloadDays);
                   }}
                   confirm={askConfirm}

@@ -17,7 +17,7 @@ function load(file) {
 }
 
 const { addTodo } = load("components/widget/widgetTodos");
-const { afterLoginPath, loginPath, parseMemoLink } = load("lib/appLinks");
+const { afterLoginPath, loginPath, parseMemoLink, writtenLink } = load("lib/appLinks");
 
 const note = "# 오늘\n\n## 할 일\n- [ ] 우유\n  - [ ] 저지방\n- [x] 빨래\n\n끝";
 // 추가: 첫 묶음 끝, 빈 칸 채우기, 체크리스트가 없는 노트, 빈 노트.
@@ -39,7 +39,7 @@ assert.equal(addTodo("## Todos\n- [ ] a\n  설명\n", "b"), "## Todos\n- [ ] a\n
 
 // 앱 주소. 정해 둔 화면 밖으로는 보내지 않는다.
 const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
-assert.deepEqual(parseMemoLink(`?note=${id}`), { noteId: id, today: false, newNote: false });
+assert.deepEqual(parseMemoLink(`?note=${id}`), { noteId: id, today: false, newNote: false, link: null });
 assert.equal(parseMemoLink("?new=1").newNote, true);
 assert.equal(afterLoginPath("?new=1"), "/memo?new=1");
 assert.equal(parseMemoLink("?note=//evil.example").noteId, null);
@@ -48,5 +48,17 @@ assert.equal(afterLoginPath(loginPath("memo", "?today=1").slice("/login".length)
 assert.equal(afterLoginPath(loginPath("widget").slice("/login".length)), "/widget");
 assert.equal(afterLoginPath("?to=https://evil.example"), "/memo");
 assert.equal(loginPath("memo", "?x=1"), "/login");
+// 할 일에 적힌 링크: 폴더 이름에 든 특수 문자도 그대로 돌아오고, 로그인을 거쳐도 남는다.
+const written = { target: "/Brain/03 Plans/A&B 100%25?#1", from: id };
+const address = writtenLink(written);
+assert.deepEqual(parseMemoLink(address.slice("/memo".length)).link, written);
+assert.equal(afterLoginPath(loginPath("memo", address.slice("/memo".length)).slice("/login".length)), address);
+assert.equal(parseMemoLink("?link=x&from=nope").link, null);
+
+const { linkParts, textWithLinkNames } = load("components/memo/wikilinkPaths");
+assert.deepEqual(linkParts("check [[/Brain/03 Plans/03 Plans]] 하기"), [
+  { text: "check ", target: null }, { text: "03 Plans", target: "/Brain/03 Plans/03 Plans" }, { text: " 하기", target: null },
+]);
+assert.equal(textWithLinkNames("[[a|별명]] [[/x/나]] [[]] [그냥]"), "별명 나 [[]] [그냥]");
 
 console.log("PASS: widget todo insertion, app links, login return");

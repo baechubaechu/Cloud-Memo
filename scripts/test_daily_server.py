@@ -4,7 +4,7 @@ import os
 import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -16,8 +16,9 @@ from sqlalchemy import delete, select  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.models import Folder, Note, User  # noqa: E402
 from app.schemas import TemplateOut, TemplateSettings  # noqa: E402
-from app.services.daily_auto import NeedsApp, create_due_notes, fill_variables  # noqa: E402
+from app.services.daily_auto import NeedsApp, create_due_notes, fill_todos, fill_variables  # noqa: E402
 from app.services.daily_notes import add_carried, add_todo  # noqa: E402
+from app.services.todo_schedule import due_items  # noqa: E402
 from app.services.templates import load_settings, save_settings  # noqa: E402
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -139,6 +140,65 @@ try:
     assert len(run(at(5, 21, 30))) == 1
     use(target_folder_id=uuid.uuid4())
     assert run(at(6, 4)) == []
+    # Dates and repeats. 2031-05-12 is a Monday. They come even with carrying turned off.
+    def todos(row):
+        return [line.removeprefix("- [ ] ") for line in row.content.split("\n") if line.startswith("- ")]
+
+    def finish(row, *texts):
+        for text in texts:
+            assert f"- [ ] {text}" in row.content, (text, row.content)
+            row.content = row.content.replace(f"- [ ] {text}", f"- [x] {text}")
+        db.commit()
+
+    def due(start, end, today):
+        return [(r["date"].day, r["label"], r["checked"], r["upcoming"]) for r in due_items(db, user, date(2031, 5, start), date(2031, 5, end), date(2031, 5, today))]
+
+    monday = "# 할 일\n" + "\n".join([
+        "- [ ] 물 @매일", "- [x] 약 @매일", "- [ ] 보고서 @매주 수", "- [ ] 신청 @~5/20", "- [ ] 전화 @모레", "- [x] 월세 @매달 12일",
+        "- [ ] 그냥", "- [ ] 금연 @5/14~", "- [ ] 전시 @5/13~5/15"])
+    note("2031-05-12 월", monday, daily)
+    use(content="# 할 일", daily_carry=False)
+    [tue] = run(at(13, 4))
+    assert todos(tue) == ["물 @매일", "약 @매일", "신청 @~5/20", "전시 @5/13~5/15"], tue.content
+    assert [item for item in due(12, 31, 13) if item[1] != "전시"] == [
+        (14, "금연", False, False), (14, "보고서", False, True), (14, "전화", False, False), (20, "신청", False, False),
+        (21, "보고서", False, True), (28, "보고서", False, True)]
+    assert [item[0] for item in due(12, 31, 13) if item[1] == "전시"] == [14, 15]
+
+    use(content="# 할 일", daily_carry=True)
+    db.delete(tue)
+    db.commit()
+    [tue] = run(at(13, 4))
+    # The ones for Wednesday wait for it.
+    assert todos(tue) == ["그냥", "물 @매일", "약 @매일", "신청 @~5/20", "전시 @5/13~5/15"], tue.content
+    assert load_settings(db, user).daily_carried.texts == ["그냥", "신청 @~5/20", "전시 @5/13~5/15"]
+    finish(tue, "그냥", "물 @매일")
+    # Removing a repeat from the newest note ends it, though Monday's note still has it.
+    tue.content = tue.content.replace("\n- [ ] 약 @매일", "")
+    db.commit()
+    [wed] = run(at(14, 4))
+    assert todos(wed) == ["물 @매일", "보고서 @매주 수", "신청 @~5/20", "전화 @5/14", "금연 @5/14~", "전시 @5/13~5/15"], wed.content
+    finish(wed, "전화 @5/14")
+    assert due(12, 31, 14) == [(15, "전시", False, False), (20, "신청", False, False), (21, "보고서", False, True), (28, "보고서", False, True)]
+    # A missed weekly one stays until it is done, and then waits for the next week.
+    [thu] = run(at(15, 4))
+    assert "보고서 @매주 수" in todos(thu) and "보고서 @매주 수" in load_settings(db, user).daily_carried.texts
+    finish(thu, "보고서 @매주 수")
+    # Taking the date off makes it an ordinary todo.
+    thu.content = thu.content.replace("신청 @~5/20", "신청")
+    db.commit()
+    [fri] = run(at(16, 4))
+    # The period of 전시 is over.
+    assert todos(fri) == ["신청", "물 @매일", "금연 @5/14~"], fri.content
+    assert due(16, 31, 16) == [(21, "보고서", False, True), (28, "보고서", False, True)]
+    # Nobody opened the app for weeks: the monthly and weekly ones are still found.
+    [later] = run(datetime(2031, 6, 13, 4, tzinfo=SEOUL))
+    assert {"물 @매일", "보고서 @매주 수", "월세 @매달 12일", "금연 @5/14~"} <= set(todos(later)), later.content
+    assert "약" not in later.content
+    # A note made ahead gets only what starts that day.
+    note("2031-06-14 토", "- [ ] 병원 @6/20\n- [ ] 서류 @~6/25", daily)
+    content, _ = fill_todos(db, user, date(2031, 6, 20), "", carry=False, today=date(2031, 6, 14))
+    assert content == "- [ ] 물 @매일\n- [ ] 병원 @6/20\n", content
     print("PASS: server-made daily notes: time, body note, carried todos, one per day, code left to the app")
 finally:
     db.rollback()

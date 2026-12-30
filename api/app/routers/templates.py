@@ -59,12 +59,12 @@ def commit_settings(db, me, settings, saved=None):
     return settings
 
 
-@router.get("", response_model=TemplateSettings)
+@router.get("", response_model=TemplateSettings, response_model_exclude={"daily_dated"})
 def list_templates(db: Db, me: CurrentUser):
     return load_settings(db, me)
 
 
-@router.post("", response_model=TemplateSettings)
+@router.post("", response_model=TemplateSettings, response_model_exclude={"daily_dated"})
 def create_template(body: TemplateBody, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
     settings = load_settings(db, me)
@@ -79,7 +79,7 @@ def create_template(body: TemplateBody, db: Db, me: CurrentUser):
     return commit_settings(db, me, settings, template)
 
 
-@router.put("/{template_id}", response_model=TemplateSettings)
+@router.put("/{template_id}", response_model=TemplateSettings, response_model_exclude={"daily_dated"})
 def update_template(template_id: uuid.UUID, body: TemplateBody, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
     settings = load_settings(db, me)
@@ -95,7 +95,7 @@ def update_template(template_id: uuid.UUID, body: TemplateBody, db: Db, me: Curr
     return commit_settings(db, me, settings, template)
 
 
-@router.delete("/{template_id}", response_model=TemplateSettings)
+@router.delete("/{template_id}", response_model=TemplateSettings, response_model_exclude={"daily_dated"})
 def delete_template(template_id: uuid.UUID, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
     settings = load_settings(db, me)
