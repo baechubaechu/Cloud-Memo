@@ -35,7 +35,7 @@ internal sealed class MemoView : Panel
         _path = path;
         _isWidget = isWidget;
         Dock = DockStyle.Fill;
-        ShowTheme(settings.Dark);
+        ShowTheme(isWidget ? settings.WidgetDark : settings.Dark);
         Controls.Add(_web);
         Controls.Add(_status);
         _retry.Tick += (_, _) => Load(_path);
@@ -110,7 +110,8 @@ internal sealed class MemoView : Panel
             catch (ArgumentException) { return; } // 글자가 아닌 것
             if (message is not ("theme:dark" or "theme:light")) return;
             var dark = message == "theme:dark";
-            _settings.Dark = dark;
+            if (_isWidget) _settings.WidgetDark = dark;
+            else _settings.Dark = dark;
             ShowTheme(dark);
             ThemeChanged?.Invoke(dark);
         };

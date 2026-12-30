@@ -3,9 +3,11 @@
 // 색은 globals.css 와 tailwind.config.ts 에 있다.
 
 import { useSyncExternalStore } from "react";
-import { DARK_QUERY, STORAGE_KEY } from "./themeScript";
+import { DARK_QUERY, STORAGE_KEY, WIDGET_KEY, WIDGET_PATH } from "./themeScript";
 
 export type ThemeChoice = "system" | "light" | "dark";
+/** 위젯은 따로 고를 수 있다. "app" 은 메모 창과 같게. */
+export type WidgetThemeChoice = ThemeChoice | "app";
 
 const listeners = new Set<() => void>();
 
@@ -25,8 +27,18 @@ export function themeChoice(): ThemeChoice {
   }
 }
 
+export function widgetThemeChoice(): WidgetThemeChoice {
+  try {
+    const saved = window.localStorage.getItem(WIDGET_KEY);
+    return saved === "system" || saved === "light" || saved === "dark" ? saved : "app";
+  } catch {
+    return "app";
+  }
+}
+
 function apply() {
-  const choice = themeChoice();
+  const own = window.location.pathname.startsWith(WIDGET_PATH) ? widgetThemeChoice() : "app";
+  const choice = own === "app" ? themeChoice() : own;
   const theme = choice === "system" ? (window.matchMedia(DARK_QUERY).matches ? "dark" : "light") : choice;
   document.documentElement.dataset.theme = theme;
   // 앱의 제목 줄이나 상태 표시줄도 같은 색으로 맞춘다. 옛 버전의 앱은 이 말을 듣지 않을 뿐이다.
@@ -35,15 +47,19 @@ function apply() {
   listeners.forEach((listener) => listener());
 }
 
-export function setThemeChoice(choice: ThemeChoice) {
+function save(key: string, value: string | null) {
   try {
-    if (choice === "system") window.localStorage.removeItem(STORAGE_KEY);
-    else window.localStorage.setItem(STORAGE_KEY, choice);
+    if (value === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, value);
   } catch {
     /* 저장소를 못 쓰면 고를 수 없다 */
   }
   apply();
 }
+
+export const setThemeChoice = (choice: ThemeChoice) => save(STORAGE_KEY, choice === "system" ? null : choice);
+
+export const setWidgetThemeChoice = (choice: WidgetThemeChoice) => save(WIDGET_KEY, choice === "app" ? null : choice);
 
 export function toggleTheme() {
   setThemeChoice(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
@@ -53,7 +69,7 @@ export function toggleTheme() {
 export function watchTheme(): () => void {
   const media = window.matchMedia(DARK_QUERY);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY || event.key === null) apply();
+    if (event.key === STORAGE_KEY || event.key === WIDGET_KEY || event.key === null) apply();
   };
   apply();
   media.addEventListener("change", apply);
@@ -71,4 +87,8 @@ function subscribe(listener: () => void) {
 
 export function useThemeChoice(): ThemeChoice {
   return useSyncExternalStore(subscribe, themeChoice, () => "system");
+}
+
+export function useWidgetThemeChoice(): WidgetThemeChoice {
+  return useSyncExternalStore(subscribe, widgetThemeChoice, () => "app");
 }
