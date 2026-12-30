@@ -25,8 +25,9 @@ const openInApp = (path: string) => window.open(path, "_blank", "noopener");
 
 export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
   const [today, setToday] = useState(() => toDayKey(new Date()));
-  // 달력에 보이는 달의 1일.
-  const [month, setMonth] = useState(() => `${today.slice(0, 7)}-01`);
+  // 달력은 이 날이 든 달(또는 주)을 보인다. 그 주는 언제나 그달의 칸 안에 있어 더 읽을 것이 없다.
+  const [anchor, setAnchor] = useState(today);
+  const month = `${anchor.slice(0, 7)}-01`;
   const [configured, setConfigured] = useState(true);
   const [days, setDays] = useState<ReadonlyMap<string, CalendarDay> | null>(null);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
@@ -128,9 +129,9 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     };
   }, [cells, today, token]);
 
-  // 다음 날이 되면 달력도 그 달로 옮긴다.
+  // 다음 날이 되면 달력도 그날로 옮긴다.
   useEffect(() => {
-    setMonth(`${today.slice(0, 7)}-01`);
+    setAnchor(today);
   }, [today]);
 
   /** 오늘 노트의 본문을 바꿔 저장한다. 앱에서 같은 노트를 쓰고 있어도 서버가 합친다. */
@@ -278,13 +279,13 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
         </div>
 
         <WidgetCalendar
-          month={month}
+          anchor={anchor}
           today={today}
           cells={cells}
           days={days}
           events={events}
           buttonClass={iconButton}
-          onMonth={setMonth}
+          onMove={setAnchor}
           onOpen={(cell) => {
             const row = days?.get(cell);
             openInApp(row ? noteLink(row.note.id) : TODAY_LINK);

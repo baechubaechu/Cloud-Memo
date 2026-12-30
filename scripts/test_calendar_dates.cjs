@@ -41,6 +41,31 @@ assert.equal(D.eventTime(trip, "2027-01-02"), "09:30까지");
 const late = { ...trip, last_day: "2026-12-30", end: "2026-12-31T00:00:00+09:00" };
 assert.equal(D.eventTime(late, "2026-12-30"), "22:00–24:00");
 
+// 일주일 보기: 그 주는 그달 칸 안에 있고, 일정은 겹치지 않는 자리에 놓인다.
+const W = load("weekLayout");
+for (let day = "2026-01-01", i = 0; i < 400; day = D.addDays(day, 1), i += 1) {
+  const week = W.weekOf(day);
+  assert.ok(week.length === 7 && week.includes(day) && D.dayToDate(week[0]).getDay() === 0);
+  assert.ok(week.every((key) => D.monthGrid(day).includes(key)));
+}
+assert.equal(W.weekLabel("2026-12-30"), "12월 27일 – 1월 2일");
+assert.equal(W.weekLabel("2026-12-08"), "12월 6일 – 12일");
+const at = (day, start, end, last = day) => ({ first_day: day, last_day: last, start: `${day}T${start}:00+09:00`, end: `${end === "00:00" && last === day ? D.addDays(day, 1) : last}T${end}:00+09:00`, all_day: false });
+const placed = (events, day) => W.dayBlocks(events, day).map((b) => `${b.start}-${b.end} ${b.lane}/${b.lanes}`).join(", ");
+const wed = "2026-12-30";
+assert.equal(placed([at(wed, "10:00", "11:00"), at(wed, "09:00", "10:30"), at(wed, "11:00", "12:00"), at(wed, "14:00", "15:00")], wed), "540-630 0/2, 600-660 1/2, 660-720 0/1, 840-900 0/1");
+assert.equal(placed([at(wed, "09:00", "12:00"), at(wed, "09:00", "10:00"), at(wed, "10:00", "11:00")], wed), "540-720 0/2, 540-600 1/2, 600-660 1/2");
+// 짧은 일정도 보일 만큼 차지하고, 자정에 끝나거나 자정을 넘기는 것은 그날 몫만 나온다.
+assert.equal(placed([at(wed, "09:00", "09:10")], wed), "540-570 0/1");
+assert.equal(placed([at(wed, "23:50", "23:55")], wed), "1410-1440 0/1");
+assert.equal(placed([at(wed, "22:00", "00:00")], wed), "1320-1440 0/1");
+assert.equal(placed([{ ...at(wed, "00:00", "00:00"), end: `${wed}T00:00:00+09:00` }], wed), "0-30 0/1");
+const overnight = at(wed, "23:00", "01:30", "2026-12-31");
+assert.equal(placed([overnight], wed), "1380-1440 0/1");
+assert.equal(placed([overnight], "2026-12-31"), "0-90 0/1");
+assert.equal(W.inHours(trip), false);
+assert.equal(W.inHours({ ...trip, last_day: trip.first_day, all_day: true }), false);
+
 assert.equal(toggledTodoLine("- [ ] 장보기", "장보기"), "- [x] 장보기");
 assert.equal(toggledTodoLine("  * [X] 운동 ", "운동"), "  * [ ] 운동 ");
 assert.equal(toggledTodoLine("- 전화하기", "전화하기"), "- [x] 전화하기");
