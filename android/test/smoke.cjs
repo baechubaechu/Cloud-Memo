@@ -345,9 +345,20 @@ async function main() {
     .then(() => check("「오늘 노트」 바로 가기가 오늘 노트를 엶", true), (error) => check("「오늘 노트」 바로 가기가 오늘 노트를 엶", false, String(error)));
   shot("today");
 
+  // uiautomator 는 가끔 저 혼자 죽는다("Bad file descriptor"). 몇 번 다시 한다.
+  const dumpScreen = () => {
+    for (let left = 2; ; left--) {
+      try {
+        return adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");
+      } catch (error) {
+        if (!left) throw error;
+      }
+    }
+  };
+
   // 9. 홈 화면 위젯. 홈 화면 대신 시험 빌드의 WidgetHostActivity 가 위젯을 띄운다.
   const ui = () => {
-    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");
+    dumpScreen();
     return adb("shell", "cat", "/sdcard/ui.xml");
   };
   const boundsOf = (xml, attribute, value) => {
@@ -511,7 +522,7 @@ async function main() {
   await sleep(3000); // 지우는 일이 끝나기 전에 켜면 안드로이드가 방금 켠 앱까지 끈다
   launch();
   const panel = await until("열지 못했다는 안내", () => {
-    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");
+    dumpScreen();
     const xml = adb("shell", "cat", "/sdcard/ui.xml");
     const button = xml.match(/text="다시 열기"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
     return xml.includes("메모 앱을 열지 못했습니다") && button ? button.slice(1).map(Number) : null;

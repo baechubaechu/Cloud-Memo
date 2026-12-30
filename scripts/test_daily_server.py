@@ -203,10 +203,18 @@ try:
     note("2031-06-16 월", "\n".join([
         "- [ ] 병원 @6/17 9:00", "- [ ] 제출 @~6/18 18:00", "- [ ] 복용 @6/17~ 8:00", "- [x] 청소 @매일 21:00", "- [ ] 회의 @매주 월 10:00",
         "- [ ] [[a/b|편지]] @11:00", "- [x] 끝남 @6/17 9:30", "- [ ] 시각 없음 @6/17"]), daily)
-    rings = reminders(db, user, datetime(2031, 6, 16, 10, tzinfo=SEOUL), datetime(2031, 6, 18, 20, tzinfo=SEOUL))
+    rings = reminders(db, user, datetime(2031, 6, 16, 10, tzinfo=SEOUL), datetime(2031, 6, 18, 20, tzinfo=SEOUL), datetime(2031, 6, 16, 10, tzinfo=SEOUL))
     assert [(datetime.fromtimestamp(r["at"] / 1000, SEOUL).strftime("%d %H:%M"), r["label"], r["can_check"]) for r in rings] == [
-        ("16 10:00", "회의", True), ("16 11:00", "편지", True), ("17 08:00", "복용", True), ("17 09:00", "병원", True),
-        ("17 21:00", "청소", False), ("18 08:00", "복용", True), ("18 18:00", "제출", True)], rings
+        ("16 10:00", "11:00 예정 · 편지", True), ("16 10:00", "회의", True), ("16 11:00", "편지", True), ("17 08:00", "09:00 예정 · 병원", True), ("17 08:00", "복용", True), ("17 09:00", "병원", True),
+        ("17 21:00", "청소", False), ("18 08:00", "복용", True), ("18 17:00", "18:00 예정 · 제출", True), ("18 18:00", "제출", True)], rings
+    # The early one stays a few minutes for a late alarm, and is not caught up on later. Around midnight it is the day before.
+    def early(hour, minute):
+        found = reminders(db, user, datetime(2031, 6, 16, 22, tzinfo=SEOUL), datetime(2031, 6, 17, 12, tzinfo=SEOUL), datetime(2031, 6, 17, hour, minute, tzinfo=SEOUL))
+        return [r["label"] for r in found if "예정" in r["label"]]
+    assert len(early(8, 10)) == 1 and early(8, 20) == [], (early(8, 10), early(8, 20))
+    note("2031-06-19 목", "- [ ] 기차 @6/21 0:30", daily)
+    [night] = reminders(db, user, datetime(2031, 6, 20, 23, tzinfo=SEOUL), datetime(2031, 6, 20, 23, 45, tzinfo=SEOUL), datetime(2031, 6, 20, 20, tzinfo=SEOUL))
+    assert datetime.fromtimestamp(night["at"] / 1000, SEOUL).strftime("%d %H:%M") == "20 23:30" and night["label"].endswith("예정 · 기차"), night
     print("PASS: server-made daily notes: time, body note, carried todos, one per day, code left to the app")
 finally:
     db.rollback()

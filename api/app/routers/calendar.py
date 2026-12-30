@@ -224,7 +224,7 @@ MAX_REMINDERS = 200
 def list_reminders(db: Db, me: CurrentUser, back: Annotated[int, Query(ge=0, le=48)] = 12, ahead: Annotated[int, Query(ge=1, le=336)] = 48):
     """지난 back 시간부터 앞으로 ahead 시간까지. 지난 것은 기기가 꺼져 있어 알리지 못한 것을 알리는 데 쓴다."""
     now = local_now()
-    return {"reminders": reminders(db, me, now - timedelta(hours=back), now + timedelta(hours=ahead))[:MAX_REMINDERS]}
+    return {"reminders": reminders(db, me, now - timedelta(hours=back), now + timedelta(hours=ahead), now)[:MAX_REMINDERS]}
 
 
 @router.post("/today", response_model=TodayLineOut)
