@@ -1,4 +1,4 @@
-// 메모 편집 영역: 저장 상태 메타 툴바 · 미디어 툴바 · 그리기 툴바 · 제목/태그 ·
+// 메모 편집 영역: 도구 줄(NoteToolbar) · ⋮ 메뉴(NoteMenu) · 그리기 툴바 · 제목/태그 ·
 // CodeMirror 본문 · 슬래시 메뉴 오버레이 · OverlayDrawingLayer.
 // 상태 소유는 MemoWorkbench 가 유지하고, 이 파일은 표시 + 이벤트 위임만 한다.
 
@@ -8,7 +8,7 @@ import type { Extension } from "@codemirror/state";
 import {
   useCallback,
   useRef,
-  type ChangeEvent,
+  useState,
   type CSSProperties,
   type CompositionEvent,
   type Dispatch,
@@ -16,29 +16,12 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import {
-  IconArchive,
-  IconBrush,
-  IconClock,
-  IconEraser,
-  IconFile,
-  IconGraph,
-  IconHighlighter,
-  IconImage,
-  IconLink,
-  IconList,
-  IconMic,
-  IconMusic,
-  IconOutline,
-  IconPaperclip,
-  IconPencil,
-  IconRedo,
-  IconStar,
-  IconStop,
-  IconTrash,
-  IconUndo,
-} from "./Icons";
+import { IconArchive, IconBrush, IconEraser, IconHighlighter, IconRedo, IconStar, IconUndo } from "./Icons";
+import { EDITOR_CLASS } from "./editorTheme";
+import { NoteMenu } from "./NoteMenu";
+import { NoteToolbar, useAttachActions } from "./NoteToolbar";
 import type { Screen } from "./noteTabs";
+import type { SaveState } from "./SaveBadge";
 import { StartMenu } from "./StartMenu";
 import {
   OverlayDrawingLayer,
@@ -64,37 +47,6 @@ const BASIC_SETUP = {
   highlightActiveLineGutter: false,
 } as const;
 
-export type SaveState = "saved" | "saving" | "dirty" | "offline";
-
-export function SaveBadge({ saveState }: { saveState: SaveState }) {
-  return (
-    <span
-      className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-        saveState === "offline"
-          ? "bg-rose-100 text-rose-800"
-          : saveState === "dirty"
-          ? "bg-amber-100 text-amber-800"
-          : saveState === "saving"
-            ? "bg-sky-100 text-sky-900"
-            : "bg-emerald-100 text-emerald-800"
-      }`}
-    >
-      {saveState === "offline"
-        ? "오프라인 · 연결되면 저장"
-        : saveState === "dirty"
-          ? "편집 중"
-          : saveState === "saving"
-            ? "저장 중"
-            : "저장됨"}
-    </span>
-  );
-}
-
-// 툴바 버튼. 작은 화면에서는 툴바가 이름이 붙은 메뉴로 바뀌므로 한 줄짜리 항목이 된다.
-const TOOL =
-  "grid h-7 w-7 min-w-6 place-items-center rounded touch:h-11 touch:w-11 touch:shrink-0 compact:flex compact:h-11 compact:w-full compact:justify-start compact:gap-3 compact:px-3";
-const TOOL_LABEL = "hidden compact:inline";
-
 export type SlashMenuEntry = {
   id: string;
   title: string;
@@ -110,6 +62,8 @@ function slashMenuPosition({ x, y }: { x: number; y: number }): CSSProperties {
   return y > window.innerHeight * 0.6 ? { left, bottom: window.innerHeight - y + lineHeight } : { left, top: y };
 }
 
+const TITLE_PLACEHOLDER = "제목";
+
 export type WorkbenchEditorCardProps = {
   activeNote: NoteDetail | undefined;
   onNewNote: () => void;
@@ -118,13 +72,21 @@ export type WorkbenchEditorCardProps = {
   /** 뒤로·앞으로 버튼. 작은 화면에서는 탭 줄에 있다. */
   historyButtons: ReactNode;
 
-  /** 작은 화면에서 툴바를 메뉴로 펼쳤는지 (데스크톱에서는 늘 툴바로 보인다). */
+  /** ⋮ 메뉴 (작은 화면에서는 위쪽 막대의 ⋯ 가 연다). */
   noteMenuOpen: boolean;
+  onToggleNoteMenu: () => void;
   onCloseNoteMenu: () => void;
 
   saveState: SaveState;
   folderOptions: Folder[];
-  onMoveNoteFolder: (ev: ChangeEvent<HTMLSelectElement>) => void | Promise<void>;
+  onMoveNoteFolder: (folderId: string | null) => void;
+  /** 읽기 화면: 글을 고칠 수 없다 (editorReading.ts). */
+  reading: boolean;
+  onToggleReading: () => void;
+  onFind: () => void;
+  onPrint: (() => void) | undefined;
+  /** 제목이 놓인 글줄. 인쇄할 때 손그림 자리를 맞춘다. */
+  columnRef: RefObject<HTMLDivElement | null>;
   onToggleFavorite: () => void | Promise<void>;
   onToggleArchive: () => void | Promise<void>;
   onDeleteNote: () => void | Promise<void>;
@@ -193,10 +155,16 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
     onOpenScreen,
     historyButtons,
     noteMenuOpen,
+    onToggleNoteMenu,
     onCloseNoteMenu,
     saveState,
     folderOptions,
     onMoveNoteFolder,
+    reading,
+    onToggleReading,
+    onFind,
+    onPrint,
+    columnRef,
     onToggleFavorite,
     onToggleArchive,
     onDeleteNote,
@@ -245,6 +213,17 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
   onBodyChangeRef.current = onBodyChange;
   const handleBodyChange = useCallback((value: string) => onBodyChangeRef.current(value), []);
 
+  const [renaming, setRenaming] = useState(false);
+  const { attachActions, fileInputs } = useAttachActions({
+    imageInputRef,
+    onPickFile: onPickImageFile,
+    drawingMode,
+    onToggleDrawing: () => setDrawingMode((v) => !v),
+    isRecording,
+    onToggleRecording: onToggleAudioRecording,
+    reading,
+  });
+
   if (!activeNote) {
     return (
       <section className="flex h-full min-h-0 flex-col">
@@ -257,259 +236,51 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
     );
   }
 
-  // 옵시디언처럼 "바깥 폴더 / 안쪽 폴더" 로 보인다. 마지막 폴더는 옮기기 선택칸이 맡는다.
-  const parentNames: string[] = [];
-  const seen = new Set<string>();
-  let folder = folderOptions.find((f) => f.id === activeNote.folder_id);
-  while (folder?.parent_id && !seen.has(folder.parent_id)) {
-    seen.add(folder.parent_id);
-    folder = folderOptions.find((f) => f.id === folder?.parent_id);
-    if (folder) parentNames.unshift(folder.name);
-  }
-  const folderParents = parentNames.join(" / ");
-
   return (
-    <section className="flex h-full min-h-0 flex-col bg-white compact:relative">
+    <section className="flex h-full min-h-0 relative flex-col bg-white">
       {noteMenuOpen ? (
-        <div className="absolute inset-0 z-[31] hidden compact:block" aria-hidden="true" onClick={onCloseNoteMenu} />
+        <>
+          {/* 작은 화면에서는 메뉴 밖을 누를 때 뒤의 글이 눌리지 않게 덮는다. */}
+          <div className="absolute inset-0 z-[31] hidden compact:block" aria-hidden="true" />
+          <NoteMenu
+            onClose={onCloseNoteMenu}
+            attachActions={attachActions}
+            reading={reading}
+            onToggleReading={onToggleReading}
+            onFind={onFind}
+            onPrint={onPrint}
+            rightPanel={rightPanel}
+            onTogglePanel={(panel) => setRightPanel(rightPanel === panel ? null : panel)}
+            onRename={() => {
+              setRenaming(true);
+              titleInputRef.current?.focus();
+              titleInputRef.current?.select();
+            }}
+            folders={folderOptions}
+            folderId={activeNote.folder_id}
+            onMoveFolder={onMoveNoteFolder}
+            liveEditor={liveEditor}
+            onToggleLiveEditor={onToggleLiveEditor}
+            archived={activeNote.is_archived}
+            onToggleArchive={() => void onToggleArchive()}
+            onDelete={() => void onDeleteNote()}
+          />
+        </>
       ) : null}
-      <div
-        className={`flex h-9 shrink-0 items-center gap-1 border-ink-900/10 bg-white px-3 text-[12px] touch:h-12 overflow-x-auto [scrollbar-width:none] text-ink-900/65 ${
-          noteMenuOpen
-            ? "compact:absolute compact:right-2 compact:top-2 compact:z-[32] compact:grid compact:h-auto compact:max-h-[calc(100%-16px)] compact:w-[min(340px,calc(100%-16px))] compact:grid-cols-2 compact:gap-1 compact:overflow-y-auto compact:rounded-xl compact:border compact:bg-white compact:p-2 compact:text-[14px] compact:shadow-xl"
-            : "compact:hidden"
-        }`}
-        onClick={(ev) => {
-          if (noteMenuOpen && (ev.target as HTMLElement).closest("button, label")) onCloseNoteMenu();
-        }}
+      <NoteToolbar
+        historyButtons={historyButtons}
+        folders={folderOptions}
+        folderId={activeNote.folder_id}
+        onMoveFolder={onMoveNoteFolder}
+        saveState={saveState}
+        attachActions={attachActions}
+        reading={reading}
+        onToggleReading={onToggleReading}
+        menuOpen={noteMenuOpen}
+        onToggleMenu={onToggleNoteMenu}
       >
-        <span className="flex compact:hidden">{historyButtons}</span>
-        {folderParents ? (
-          <span className="min-w-0 shrink-[4] truncate text-[13px] text-ink-900/55 compact:hidden" title={folderParents}>
-            {folderParents} /
-          </span>
-        ) : null}
-        <select
-          value={activeNote.folder_id ?? ""}
-          onChange={onMoveNoteFolder}
-          aria-label="폴더 배치"
-          title="폴더 옮기기"
-          className="h-6 min-w-[56px] max-w-[180px] touch:min-w-[112px] rounded border border-transparent bg-transparent px-1 text-[13px] text-ink-900/80 hover:bg-black/5 touch:h-9 compact:col-span-2 compact:h-11 compact:w-full compact:max-w-none compact:border-ink-900/12 compact:bg-white/70"
-        >
-          <option value="">루트</option>
-          {folderOptions.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </select>
-        <span className="flex shrink-0 compact:hidden">
-          <SaveBadge saveState={saveState} />
-        </span>
-        <button
-          type="button"
-          onClick={() => void onToggleFavorite()}
-          title="즐겨찾기"
-          aria-label="즐겨찾기 토글"
-          className={`${TOOL} ${
-            activeNote.is_favorite ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-          }`}
-        >
-          <IconStar size={15} filled={activeNote.is_favorite} />
-            <span className={TOOL_LABEL}>즐겨찾기</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => void onToggleArchive()}
-          title="아카이브"
-          aria-label="아카이브 토글"
-          className={`${TOOL} ${
-            activeNote.is_archived ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-          }`}
-        >
-          <IconArchive size={15} />
-            <span className={TOOL_LABEL}>아카이브</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => void onDeleteNote()}
-          title="노트 삭제"
-          aria-label="노트 삭제"
-          className={`${TOOL} hover:bg-black/5 hover:text-ink-900`}
-        >
-          <IconTrash size={15} />
-            <span className={TOOL_LABEL}>노트 삭제</span>
-        </button>
-
-        {/* 그리기 막대는 켰을 때만 보인다. */}
-        <button
-          type="button"
-          onClick={() => setDrawingMode((v) => !v)}
-          title={drawingMode ? "그리기 끄기" : "본문 위에 자유 그리기"}
-          aria-label={drawingMode ? "그리기 끄기" : "본문 위에 자유 그리기"}
-          aria-pressed={drawingMode}
-          className={`${TOOL} ${drawingMode ? "bg-indigo-500 text-white" : "hover:bg-black/5 hover:text-ink-900"}`}
-        >
-          <IconBrush size={15} />
-          <span className={TOOL_LABEL}>{drawingMode ? "그리기 끄기" : "그리기"}</span>
-        </button>
-
-        <div className="ml-auto flex min-w-[280px] items-center gap-0.5 touch:shrink-0 compact:contents">
-          <label
-            title="이미지 본문에 삽입"
-            aria-label="이미지 본문에 삽입"
-            className={`${TOOL} cursor-pointer hover:bg-black/5 hover:text-ink-900`}
-          >
-            <IconImage size={15} />
-            <span className={TOOL_LABEL}>이미지 넣기</span>
-            <input
-              ref={imageInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(ev) => {
-                const f = ev.target.files?.[0];
-                ev.target.value = "";
-                if (f) void onPickImageFile(f);
-              }}
-            />
-          </label>
-          <button
-            type="button"
-            onClick={onToggleAudioRecording}
-            title={isRecording ? "녹음 종료" : "음성 녹음 시작"}
-            aria-label={isRecording ? "녹음 종료" : "음성 녹음 시작"}
-            className={`${TOOL} ${
-              isRecording ? "bg-red-500 text-white animate-pulse" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            {isRecording ? <IconStop size={15} /> : <IconMic size={15} />}
-            <span className={TOOL_LABEL}>{isRecording ? "녹음 종료" : "음성 녹음"}</span>
-          </button>
-          <label
-            title="오디오 파일 본문에 삽입"
-            aria-label="오디오 파일 본문에 삽입"
-            className={`${TOOL} cursor-pointer hover:bg-black/5 hover:text-ink-900`}
-          >
-            <IconMusic size={15} />
-            <span className={TOOL_LABEL}>오디오 넣기</span>
-            <input
-              type="file"
-              accept="audio/*"
-              className="hidden"
-              onChange={(ev) => {
-                const f = ev.target.files?.[0];
-                ev.target.value = "";
-                if (f) void onPickImageFile(f);
-              }}
-            />
-          </label>
-          <label
-            title="일반 파일 본문에 삽입"
-            aria-label="일반 파일 본문에 삽입"
-            className={`${TOOL} cursor-pointer hover:bg-black/5 hover:text-ink-900`}
-          >
-            <IconFile size={15} />
-            <span className={TOOL_LABEL}>파일 넣기</span>
-            <input
-              type="file"
-              className="hidden"
-              onChange={(ev) => {
-                const f = ev.target.files?.[0];
-                ev.target.value = "";
-                if (f) void onPickImageFile(f);
-              }}
-            />
-          </label>
-
-          <span className="mx-1 h-4 w-px bg-ink-900/10 compact:hidden" aria-hidden="true" />
-          <button
-            type="button"
-            onClick={() => setRightPanel(rightPanel === "outline" ? null : "outline")}
-            title="목차"
-            aria-label="목차 토글"
-            className={`${TOOL} ${
-              rightPanel === "outline" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            <IconOutline size={15} />
-            <span className={TOOL_LABEL}>목차</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightPanel(rightPanel === "files" ? null : "files")}
-            title="첨부 파일"
-            aria-label="첨부 파일 토글"
-            className={`${TOOL} ${
-              rightPanel === "files" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            <IconPaperclip size={15} />
-            <span className={TOOL_LABEL}>첨부 파일</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightPanel(rightPanel === "todos" ? null : "todos")}
-            title="모든 할 일"
-            aria-label="모든 할 일 토글"
-            className={`${TOOL} ${
-              rightPanel === "todos" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            <IconList size={15} />
-            <span className={TOOL_LABEL}>모든 할 일</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightPanel(rightPanel === "backlinks" ? null : "backlinks")}
-            title="백링크"
-            aria-label="백링크 토글"
-            className={`${TOOL} ${
-              rightPanel === "backlinks" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            <IconLink size={15} />
-            <span className={TOOL_LABEL}>백링크</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightPanel(rightPanel === "graph" ? null : "graph")}
-            title="이 노트 주변 그래프"
-            aria-label="이 노트 주변 그래프 토글"
-            className={`${TOOL} ${
-              rightPanel === "graph" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            <IconGraph size={15} />
-            <span className={TOOL_LABEL}>주변 그래프</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setRightPanel(rightPanel === "versions" ? null : "versions")}
-            title="버전 히스토리"
-            aria-label="버전 히스토리 토글"
-            className={`${TOOL} ${
-              rightPanel === "versions" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            <IconClock size={15} />
-            <span className={TOOL_LABEL}>버전 기록</span>
-          </button>
-          <button
-            type="button"
-            onClick={onToggleLiveEditor}
-            title={liveEditor ? "새 에디터 끄기" : "새 에디터 켜기 (시험)"}
-            aria-label="새 에디터"
-            aria-pressed={liveEditor}
-            className={`${TOOL} ${
-              liveEditor ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            <IconPencil size={15} />
-            <span className={TOOL_LABEL}>{liveEditor ? "새 에디터 끄기" : "새 에디터 켜기"}</span>
-          </button>
-        </div>
-      </div>
+        {fileInputs}
+      </NoteToolbar>
 
       <div
         className={`touch-targets items-center gap-1 bg-white px-3 pb-1.5 compact:flex-wrap compact:border-b compact:border-ink-900/10 compact:px-2 compact:pt-1.5 ${
@@ -645,6 +416,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           // 렌더된 줄 위에 놓았으면 그 줄 번호를 같이 넘긴다 (좌표→위치 변환보다 정확).
           const lineEl = (ev.target as HTMLElement).closest<HTMLElement>("[data-cm-widget-line]");
           const n = lineEl ? Number(lineEl.dataset.cmWidgetLine) : NaN;
+          if (reading) return;
           onDropFiles(files, ev.clientX, ev.clientY, Number.isFinite(n) ? n : undefined);
         }}
       >
@@ -672,18 +444,55 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           </div>
         ) : null}
         <div className="relative">
-          <input
-            ref={titleInputRef}
-            type="text"
-            autoComplete="off"
-            className="memo-title-input mx-auto block w-full max-w-3xl border-0 bg-transparent px-0 py-2 text-3xl font-semibold compact:text-2xl tracking-tight text-ink-900 outline-none ring-0 placeholder:text-ink-900/25 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
-            value={title}
-            onChange={(ev) => onTitleChange(ev.target.value)}
-            onCompositionStart={onTitleCompositionStart}
-            onCompositionEnd={onTitleCompositionEnd}
-            onBlur={() => onTitleBlur?.()}
-            placeholder="제목"
-          />
+          <div
+            ref={columnRef}
+            className="mx-auto flex w-full max-w-3xl items-center gap-1.5"
+            // 제목 칸은 글자만큼만 넓으므로, 별 오른쪽의 빈 곳을 눌러도 제목을 고칠 수 있게 한다.
+            onMouseDown={(ev) => {
+              if (ev.target !== ev.currentTarget || ev.button !== 0) return;
+              ev.preventDefault();
+              const input = titleInputRef.current;
+              input?.focus();
+              input?.setSelectionRange(input.value.length, input.value.length);
+            }}
+          >
+            <div className="grid min-w-0 text-3xl font-semibold tracking-tight compact:text-2xl">
+              {/* 제목 칸의 폭을 글자에 맞춘다. */}
+              <span aria-hidden="true" className="invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-pre pr-1">
+                {title || TITLE_PLACEHOLDER}
+              </span>
+              <input
+                ref={titleInputRef}
+                type="text"
+                size={1}
+                autoComplete="off"
+                aria-label="제목"
+                readOnly={reading && !renaming}
+                className="memo-title-input col-start-1 row-start-1 block w-full min-w-0 border-0 bg-transparent px-0 py-2 text-3xl font-semibold compact:text-2xl tracking-tight text-ink-900 outline-none ring-0 placeholder:text-ink-900/25 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+                value={title}
+                onChange={(ev) => onTitleChange(ev.target.value)}
+                onCompositionStart={onTitleCompositionStart}
+                onCompositionEnd={onTitleCompositionEnd}
+                onBlur={() => {
+                  setRenaming(false);
+                  onTitleBlur?.();
+                }}
+                placeholder={TITLE_PLACEHOLDER}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void onToggleFavorite()}
+              title={activeNote.is_favorite ? "즐겨찾기에서 빼기" : "즐겨찾기에 넣기"}
+              aria-label="즐겨찾기 토글"
+              aria-pressed={activeNote.is_favorite}
+              className={`grid h-8 w-8 shrink-0 place-items-center rounded hover:bg-black/5 touch:h-11 touch:w-11 ${
+                activeNote.is_favorite ? "text-ink-900" : "text-ink-900/40 hover:text-ink-900"
+              }`}
+            >
+              <IconStar size={18} filled={activeNote.is_favorite} />
+            </button>
+          </div>
 
           <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-1.5 pb-4 pt-1 text-[12px] text-ink-900/55">
             {activeNote.tags.length === 0 ? (
@@ -693,15 +502,16 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                 <button
                   type="button"
                   key={tag.id}
+                  disabled={reading}
                   onClick={() => void onToggleTagForActive(tag, false)}
-                  title="태그 해제"
-                  className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] touch:min-h-9 touch:px-3 touch:text-[13px] text-sky-800 hover:bg-sky-100"
+                  title={reading ? undefined : "태그 해제"}
+                  className="rounded bg-sky-50 px-1.5 py-0.5 text-[11px] touch:min-h-9 touch:px-3 touch:text-[13px] text-sky-800 enabled:hover:bg-sky-100"
                 >
                   #{tag.name}
                 </button>
               ))
             )}
-            <details className="relative">
+            <details className={reading ? "hidden" : "relative"}>
               <summary className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] touch:px-3 touch:py-2.5 touch:text-[13px] text-ink-900/45 hover:bg-black/5">
                 + 태그
               </summary>
@@ -757,10 +567,10 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
               autoFocus={false}
               basicSetup={BASIC_SETUP}
               extensions={codeMirrorExtensions}
-              placeholder="내용은 Markdown 스타일로 자유롭게 작성하세요. 자동 저장이 켜져 있습니다."
+              placeholder={reading ? "빈 노트입니다." : "내용은 Markdown 스타일로 자유롭게 작성하세요. 자동 저장이 켜져 있습니다."}
               onCreateEditor={onEditorMount}
               onChange={handleBodyChange}
-              className="[&_.cm-editor]:border-0 [&_.cm-editor]:bg-transparent [&_.cm-editor]:font-inherit [&_.cm-scroller]:text-[16px] [&_.cm-scroller]:leading-[26px] touch:[&_.cm-scroller]:leading-7 [&_.cm-content]:min-h-[58dvh] [&_.cm-content]:px-0 [&_.cm-content]:py-1"
+              className={EDITOR_CLASS}
             />
             {slashMenu && filteredSlashCommands.length > 0 ? (
               <div

@@ -1,7 +1,7 @@
 // 열린 노트에 대한 동작들: 새 노트 만들기, 폴더 옮기기, 태그 붙이기·만들기,
 // 즐겨찾기·아카이브, 버전 되돌리기, 백링크·할 일에서 특정 줄로 열기. Workbench 에서 분리.
 
-import type { ChangeEvent, Dispatch, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import type { NoteDetail, NoteVersion, Tag } from "@/lib/api";
 import { api } from "@/lib/offlineApi";
 import { revealLine } from "./editorReveal";
@@ -71,12 +71,11 @@ export function useNoteActions(options: Options) {
     }
   }
 
-  async function handleMoveNoteFolder(ev: ChangeEvent<HTMLSelectElement>) {
+  async function handleMoveNoteFolder(folderId: string | null) {
     if (!activeNoteId || !activeNote) return;
-    const id = ev.target.value;
     try {
       setSaveState("saving");
-      const updated = await patchNote(token, activeNoteId, { folder_id: id || null });
+      const updated = await patchNote(token, activeNoteId, { folder_id: folderId });
       setActiveNote(updated);
       setSaveState("saved");
       void reloadNotes();

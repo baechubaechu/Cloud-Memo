@@ -89,7 +89,7 @@ const config: Config = {
       },
     },
   },
-  plugins: [plugin(({ addBase }) => addBase({ ':root[data-theme="dark"]': darkVars }))],
+  plugins: [plugin(({ addBase }) => addBase({ "@media screen": { ':root[data-theme="dark"]': darkVars } }))],
 };
 
 export default config;

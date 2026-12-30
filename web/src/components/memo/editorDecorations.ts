@@ -17,6 +17,7 @@ import {
   WikilinkInlineWidget,
 } from "./editorWidgets";
 import { MarkdownBlockWidget } from "./editorBlockWidgets";
+import { readingFacet } from "./editorReading";
 import { findWhen } from "./todoWhen";
 import { findMarkdownBlocks, type MarkdownBlock } from "./markdownBlocks";
 
@@ -56,7 +57,8 @@ export function whenMarks(text: string, from: number): Range<Decoration>[] {
 }
 
 function buildHybridDecorations(state: EditorView["state"]): DecorationSet {
-  const activeLineNo = state.doc.lineAt(state.selection.main.head).number;
+  const reading = state.facet(readingFacet);
+  const activeLineNo = reading ? -1 : state.doc.lineAt(state.selection.main.head).number;
   const selMain = state.selection.main;
   const selFrom = Math.min(selMain.from, selMain.to);
   const selTo = Math.max(selMain.from, selMain.to);
@@ -64,7 +66,7 @@ function buildHybridDecorations(state: EditorView["state"]): DecorationSet {
   const lineDecos: Range<Decoration>[] = [];
   const markDecos: Range<Decoration>[] = [];
   const blockDecos: Range<Decoration>[] = [];
-  const editing = state.field(editingField);
+  const editing = !reading && state.field(editingField);
   const blocks = blocksOf(state.doc);
   let nextBlock = 0;
   for (let i = 1; i <= state.doc.lines; i += 1) {
@@ -205,7 +207,12 @@ export const hybridMarkdownField = StateField.define<DecorationSet>({
     return buildHybridDecorations(state);
   },
   update(deco, tr) {
-    if (tr.docChanged || tr.selection || tr.startState.field(editingField) !== tr.state.field(editingField))
+    if (
+      tr.docChanged ||
+      tr.selection ||
+      tr.startState.field(editingField) !== tr.state.field(editingField) ||
+      tr.startState.facet(readingFacet) !== tr.state.facet(readingFacet)
+    )
       return buildHybridDecorations(tr.state);
     return deco;
   },

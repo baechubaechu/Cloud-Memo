@@ -23,10 +23,12 @@ import {
   editorNavAndDeleteKeymap,
   editorQuoteEnterKeymap,
   editorRevealExtension,
+  editorSearchPanel,
   editorSelectionGuard,
   editorUndoRedoKeymap,
   hybridMarkdownField,
   memoEditorContextExtension,
+  readingExtension,
 } from "./editor";
 import { liveEditor } from "./live";
 import { openTab, type TabsUpdate } from "./noteTabs";
@@ -51,6 +53,8 @@ type Options = {
   slashMenuExtension: Extension;
   /** 새 에디터를 켰는지 (useLiveEditor.ts). */
   live: boolean;
+  /** 읽기 화면인지 (editorReading.ts). */
+  reading: boolean;
   setError: Dispatch<SetStateAction<string | null>>;
   handleApiError: (e: unknown) => void;
 };
@@ -69,6 +73,7 @@ export function useEditorExtensions(options: Options) {
     uploadAndInsert,
     slashMenuExtension,
     live,
+    reading,
     setError,
     handleApiError,
   } = options;
@@ -172,7 +177,7 @@ export function useEditorExtensions(options: Options) {
     [],
   );
 
-  const codeMirrorExtensions = useMemo(
+  const editing = useMemo(
     () => [
       memoEditorContextExt,
       editorListKeymap,
@@ -187,6 +192,7 @@ export function useEditorExtensions(options: Options) {
       editorCursorBackupSync,
       editorFormatExtension,
       editorRevealExtension,
+      editorSearchPanel,
       editorUndoRedoKeymap,
       editorQuoteEnterKeymap,
       live ? editorEditKeymap : editorNavAndDeleteKeymap,
@@ -195,6 +201,22 @@ export function useEditorExtensions(options: Options) {
     ],
     [live, memoEditorContextExt, slashMenuExtension, wikilinkExt],
   );
+  const readingOnly = useMemo(
+    () => [
+      memoEditorContextExt,
+      readingExtension,
+      hybridMarkdownField,
+      EditorView.lineWrapping,
+      cmEditorVisualTheme,
+      editorBlockTheme,
+      editorMouseHandlers,
+      editorSelectionGuard(),
+      editorRevealExtension,
+      editorSearchPanel,
+    ],
+    [memoEditorContextExt],
+  );
+  const codeMirrorExtensions = reading ? readingOnly : editing;
 
   return { navigateToWikilink, codeMirrorExtensions };
 }

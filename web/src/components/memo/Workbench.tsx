@@ -1,5 +1,6 @@
 "use client";
 
+import { openSearchPanel } from "@codemirror/search";
 import { useRouter } from "next/navigation";
 import { compareName } from "./utils";
 import { flushSync } from "react-dom";
@@ -52,6 +53,7 @@ import { useTabActions } from "./useTabActions";
 import { WorkbenchRibbon } from "./WorkbenchRibbon";
 import { WorkbenchSidebar } from "./WorkbenchSidebar";
 import { WorkbenchRightPanel, type RightPanelKind } from "./WorkbenchRightPanel";
+import { canPrintNote, printNote } from "./notePrint";
 import { WorkbenchEditorCard } from "./WorkbenchEditor";
 import { buildAppCommands } from "./workbenchCommands";
 import type { TemplateSetup } from "./dailySetup";
@@ -208,7 +210,7 @@ export function MemoWorkbench({
   const [drawerRequested, setDrawerOpen] = useState(false);
   const [noteMenuRequested, setNoteMenuOpen] = useState(false);
   const drawerOpen = compact && drawerRequested;
-  const noteMenuOpen = compact && noteMenuRequested;
+  const noteMenuOpen = noteMenuRequested && !!activeNoteId;
   const [usage, setUsage] = useState<StorageUsage | null>(null);
   // 데스크탑 우측 토글 패널: 평소엔 닫혀있고 버튼으로 파일/버전/할 일 중 하나 표시
   const [rightPanel, setRightPanel] = useState<RightPanelKind | null>(null);
@@ -239,6 +241,19 @@ export function MemoWorkbench({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const [drawingMode, setDrawingMode] = useState(false);
+  // 읽기 화면으로 둔 노트. 노트마다 따로 정하고, 앱을 다시 켜면 모두 편집 화면이다.
+  const [readingIds, setReadingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const reading = !!activeNoteId && readingIds.has(activeNoteId);
+  const toggleReading = () => {
+    if (!activeNoteId) return;
+    if (!reading) setDrawingMode(false);
+    setReadingIds((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(activeNoteId)) next.add(activeNoteId);
+      return next;
+    });
+  };
+  const columnRef = useRef<HTMLDivElement | null>(null);
   const [drawingTool, setDrawingTool] = useState<OverlayDrawingTool>("pen");
   const [drawingColor, setDrawingColor] = useState("#1f2937");
   const [drawingWidth, setDrawingWidth] = useState(2.5);
@@ -1106,6 +1121,21 @@ export function MemoWorkbench({
   });
 
   const { liveEditor, toggleLiveEditor } = useLiveEditor();
+  const printActiveNote = () => {
+    if (!activeNote) return;
+    void printNote({
+      id: activeNote.id,
+      title,
+      tags: activeNote.tags.map((tag) => tag.name),
+      content,
+      strokes: overlayStrokes,
+      token,
+      column: columnRef.current?.getBoundingClientRect(),
+      layer: columnRef.current?.parentElement?.getBoundingClientRect(),
+      body: editorViewRef.current?.contentDOM.getBoundingClientRect(),
+    }).catch(() => setError("PDF로 내보내지 못했습니다. 잠시 뒤 다시 시도해 주세요."));
+  };
+  const onPrint = canPrintNote() ? printActiveNote : undefined;
   const baseCommands = buildAppCommands({
     activeNoteId,
     drawingMode,
@@ -1125,7 +1155,7 @@ export function MemoWorkbench({
     openGraph: () => openScreen("view:graph"),
     openShortcuts: () => setShortcutDialog({ noteId: null }),
     openQuickOpen: () => setQuickOpen(true),
-    canWrite: !!activeNote && !activeNote.deleted_at && !screen,
+    canWrite: !!activeNote && !activeNote.deleted_at && !screen && !reading,
     format: (command) => {
       const view = editorViewRef.current;
       if (!view) return;
@@ -1140,6 +1170,9 @@ export function MemoWorkbench({
     handleExport,
     liveEditor,
     toggleLiveEditor,
+    reading,
+    toggleReading,
+    printNote: onPrint,
   });
 
   // ---------- 단축키 ----------
@@ -1194,6 +1227,7 @@ export function MemoWorkbench({
     uploadAndInsert,
     slashMenuExtension,
     live: liveEditor,
+    reading,
     setError,
     handleApiError,
   });
@@ -1374,9 +1408,18 @@ export function MemoWorkbench({
       historyButtons={historyButtons}
       noteMenuOpen={noteMenuOpen}
       onCloseNoteMenu={() => setNoteMenuOpen(false)}
+      onToggleNoteMenu={() => setNoteMenuOpen((v) => !v)}
       saveState={saveState}
       folderOptions={folderOptions}
-      onMoveNoteFolder={handleMoveNoteFolder}
+      onMoveNoteFolder={(folderId) => void handleMoveNoteFolder(folderId)}
+      reading={reading}
+      onToggleReading={toggleReading}
+      onFind={() => {
+        const view = editorViewRef.current;
+        if (view) openSearchPanel(view);
+      }}
+      onPrint={onPrint}
+      columnRef={columnRef}
       onToggleFavorite={() => void toggleFavorite()}
       onToggleArchive={() => void toggleArchive()}
       onDeleteNote={() => {

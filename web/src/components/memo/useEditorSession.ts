@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Transaction } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { NoteDetail, OverlayStroke } from "@/lib/api";
-import type { SaveState } from "./WorkbenchEditor";
+import type { SaveState } from "./SaveBadge";
 
 export function useEditorSession() {
   const [activeNoteId, setActiveNoteId] = useState<string | undefined>(undefined);

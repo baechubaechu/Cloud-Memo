@@ -453,3 +453,54 @@ export function IconGraph(p: IconProps) {
     </Base>
   );
 }
+
+export function IconBook(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M12 7v13" />
+      <path d="M3 5h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v13h-6a3 3 0 0 0-3 2 3 3 0 0 0-3-2H3z" />
+    </Base>
+  );
+}
+
+export function IconMoreVertical(p: IconProps) {
+  return (
+    <Base {...p}>
+      <circle cx="12" cy="5" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="12" cy="19" r="1" />
+    </Base>
+  );
+}
+
+export function IconFileSearch(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+      <circle cx="11.5" cy="13.5" r="2.5" />
+      <path d="m13.5 15.5 2 2" />
+    </Base>
+  );
+}
+
+export function IconFilePdf(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5" />
+      <path d="M12 11v6" />
+      <path d="m9.5 14.5 2.5 2.5 2.5-2.5" />
+    </Base>
+  );
+}
+
+export function IconSparkle(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z" />
+      <path d="M19 17v4" />
+      <path d="M17 19h4" />
+    </Base>
+  );
+}
