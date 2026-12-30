@@ -51,6 +51,17 @@ export function wikilinkDisplayLabel(target: string): string {
   catch { return title; }
 }
 
+/** 글을 `[[링크]]` 와 나머지로 나눈다. 링크의 text 는 화면에 보일 이름이다. */
+export function linkParts(text: string): { text: string; target: string | null }[] {
+  return text.split(/\[\[([^[\]\n]+)\]\]/).map((part, i) => (i % 2 ? { text: wikilinkDisplayLabel(part), target: part } : { text: part, target: null }))
+    .filter((part) => part.text !== "");
+}
+
+/** 링크를 이름만 남긴 글 (누를 수 없는 자리와 설명용). */
+export function textWithLinkNames(text: string): string {
+  return linkParts(text).map((part) => part.text).join("");
+}
+
 function encodePart(value: string): string {
   return value.trim().replace(/[/%\[\]|\n\r]/g, (char) => encodeURIComponent(char));
 }

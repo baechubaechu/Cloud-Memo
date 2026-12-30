@@ -1,19 +1,22 @@
 // 앱 바깥에서 온 부탁을 받는다.
-// - 주소(/memo?note=, ?today=1, ?new=1): 처음 열 때 한 번. 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
+// - 주소(/memo?note=, ?today=1, ?new=1, ?link=): 처음 열 때 한 번. 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
 //   노트는 폴더와 템플릿 설정을 읽은 뒤에 연다. 새로고침할 때 또 열지 않게 주소는 지운다.
 // - window.cloudMemoHost: Windows 앱(desktop/)과 안드로이드 앱(android/)이 떠 있는 화면을 새로 열지 않고 노트를 옮기거나
 //   저장시킨다. 안드로이드 앱은 뒤로 가기 단추를 눌렀을 때 back() 으로 열린 창부터 닫게 한다.
 
 import { useEffect, useRef } from "react";
-import { parseMemoLink } from "@/lib/appLinks";
+import { parseMemoLink, type MemoLink, type WrittenLink } from "@/lib/appLinks";
 import { useStableHandlers } from "./useStableHandlers";
 
 type Options = {
   /** 폴더와 템플릿 설정을 읽었는지. 그 전에는 어느 노트가 오늘 노트인지 알 수 없다. */
   ready: boolean;
+  /** 노트 목록까지 읽었는지. 그 전에는 링크가 가리키는 노트를 찾을 수 없다. */
+  notesReady: boolean;
   openNote: (id: string) => void;
   openToday: () => void;
   newNote: () => void;
+  openLink: (link: WrittenLink) => void;
   saveNow: () => void;
   /** 녹음 중이거나 아직 저장되지 않은 글이 있는지. 앱은 이때 자기를 업데이트하지 않는다. */
   isBusy: () => boolean;
@@ -29,37 +32,40 @@ declare global {
   }
 }
 
-export function useAppLinks({ ready, ...options }: Options) {
+export function useAppLinks({ ready, notesReady, ...options }: Options) {
   const handlers = useStableHandlers(options);
-  const readyRef = useRef(ready);
-  readyRef.current = ready;
-  // 준비되기 전에 온 부탁. 폴더와 템플릿 설정을 읽은 뒤에 한다.
-  const pendingRef = useRef<"today" | "new" | null>(null);
+  // 준비되기 전에 온 부탁. 필요한 것을 읽은 뒤에 한다.
+  const pendingRef = useRef<MemoLink | null>(null);
+  const run = useStableHandlers({
+    pending: () => {
+      const link = pendingRef.current;
+      if (!link || !ready || (link.link && !notesReady)) return;
+      pendingRef.current = null;
+      if (link.today) options.openToday();
+      else if (link.newNote) options.newNote();
+      else if (link.link) options.openLink(link.link);
+    },
+  });
 
   useEffect(() => {
     if (!window.location.search) return;
-    const link = parseMemoLink(window.location.search);
-    pendingRef.current = link.today ? "today" : link.newNote ? "new" : null;
+    pendingRef.current = parseMemoLink(window.location.search);
     window.history.replaceState(window.history.state, "", window.location.pathname);
   }, []);
 
   useEffect(() => {
-    const pending = pendingRef.current;
-    if (!ready || !pending) return;
-    pendingRef.current = null;
-    if (pending === "today") handlers.openToday();
-    else handlers.newNote();
-  }, [handlers, ready]);
+    run.pending();
+  }, [run, ready, notesReady]);
 
   useEffect(() => {
     window.cloudMemoHost = {
       open: (search) => {
         const link = parseMemoLink(search);
         if (link.noteId) handlers.openNote(link.noteId);
-        else if (!link.today && !link.newNote) return true;
-        else if (!readyRef.current) pendingRef.current = link.today ? "today" : "new";
-        else if (link.today) handlers.openToday();
-        else handlers.newNote();
+        else {
+          pendingRef.current = link;
+          run.pending();
+        }
         return true;
       },
       save: () => {
@@ -72,5 +78,5 @@ export function useAppLinks({ ready, ...options }: Options) {
     return () => {
       delete window.cloudMemoHost;
     };
-  }, [handlers]);
+  }, [handlers, run]);
 }
