@@ -7,7 +7,7 @@ TemplateSettings.daily_dated 에 적어 둔다. 그 노트에 더는 없으면 �
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -16,6 +16,7 @@ from app.models import Note, User
 from app.services.daily_notes import checklist, daily_notes
 from app.services.templates import load_settings
 from app.services.todo_dates import Repeat, When, badge, for_note_of, read_when, todo_key
+from app.services.wikilinks import text_with_link_names
 
 # 매년 반복하는 일도 지난번 줄을 찾을 수 있을 만큼.
 LOOK_BACK = timedelta(days=400)
@@ -99,9 +100,43 @@ def describe(item: dict, day: date, today: date) -> dict:
     when = read_when(item["text"], day)
     dates = {"kind": when.kind, "start": when.start, "end": when.end} if when.kind else None
     return {
-        **item, "label": when.label or item["text"], "when": dates, "time": when.time, "repeat": when.repeat and when.repeat.label,
+        **item, "label": when.label or item["text"], "plain": text_with_link_names(when.label or item["text"]), "when": dates, "time": when.time, "repeat": when.repeat and when.repeat.label,
         "badge": None if item["checked"] else badge(when, today),
     }
+
+
+def _rings_on(todo: DatedTodo, day: date) -> bool:
+    """시각을 적은 할 일을 day 에 알릴지. 그날 것은 그날 한 번, 마감은 마감 날, 나머지는 해당하는 날마다 끝낼 때까지."""
+    when = todo.when
+    if todo.item["checked"] and (todo.repeat is None or todo.day >= day):
+        return False
+    if todo.repeat:
+        return todo.comes_on(day)
+    if when.kind == "on":
+        return day == when.start
+    if when.kind == "until":
+        return day == when.end
+    return when.shows_on(day)
+
+
+def reminders(db: Session, user: User, start: datetime, end: datetime) -> list[dict]:
+    """start~end 에 알릴, 시각을 적은 안 끝낸 할 일. 시각순. 두 시각은 같은 시간대(DAILY_TIMEZONE)다."""
+    days = [start.date() + timedelta(days=i) for i in range((end.date() - start.date()).days + 1)]
+    rows = []
+    for todo in dated_todos(db, user, end.date() + DAY):
+        if not todo.when.time:
+            continue
+        label = text_with_link_names(todo.when.label)
+        for day in days:
+            at = datetime.combine(day, time.fromisoformat(todo.when.time), tzinfo=start.tzinfo)
+            if start <= at <= end and _rings_on(todo, day):
+                rows.append({
+                    "at": int(at.timestamp() * 1000), "time": todo.when.time, "label": label, "note_id": str(todo.note.id),
+                    "line_index": todo.item["line_index"], "text": todo.item["text"],
+                    # 지난번 줄뿐인 반복은 체크할 줄이 아직 없다.
+                    "can_check": todo.repeat is None or todo.day >= day,
+                })
+    return sorted(rows, key=lambda row: (row["at"], row["label"]))
 
 
 def due_items(db: Session, user: User, start: date, end: date, today: date) -> list[dict]:

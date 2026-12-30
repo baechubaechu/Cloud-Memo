@@ -18,7 +18,7 @@ from app.models import Folder, Note, User  # noqa: E402
 from app.schemas import TemplateOut, TemplateSettings  # noqa: E402
 from app.services.daily_auto import NeedsApp, create_due_notes, fill_todos, fill_variables  # noqa: E402
 from app.services.daily_notes import add_carried, add_todo  # noqa: E402
-from app.services.todo_schedule import due_items  # noqa: E402
+from app.services.todo_schedule import due_items, reminders  # noqa: E402
 from app.services.templates import load_settings, save_settings  # noqa: E402
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -199,6 +199,14 @@ try:
     note("2031-06-14 토", "- [ ] 병원 @6/20\n- [ ] 서류 @~6/25", daily)
     content, _ = fill_todos(db, user, date(2031, 6, 20), "", carry=False, today=date(2031, 6, 14))
     assert content == "- [ ] 물 @매일\n- [ ] 병원 @6/20\n", content
+    # Reminders: once on the day, on the last day, and on every matching day until done. 2031-06-16 is a Monday.
+    note("2031-06-16 월", "\n".join([
+        "- [ ] 병원 @6/17 9:00", "- [ ] 제출 @~6/18 18:00", "- [ ] 복용 @6/17~ 8:00", "- [x] 청소 @매일 21:00", "- [ ] 회의 @매주 월 10:00",
+        "- [ ] [[a/b|편지]] @11:00", "- [x] 끝남 @6/17 9:30", "- [ ] 시각 없음 @6/17"]), daily)
+    rings = reminders(db, user, datetime(2031, 6, 16, 10, tzinfo=SEOUL), datetime(2031, 6, 18, 20, tzinfo=SEOUL))
+    assert [(datetime.fromtimestamp(r["at"] / 1000, SEOUL).strftime("%d %H:%M"), r["label"], r["can_check"]) for r in rings] == [
+        ("16 10:00", "회의", True), ("16 11:00", "편지", True), ("17 08:00", "복용", True), ("17 09:00", "병원", True),
+        ("17 21:00", "청소", False), ("18 08:00", "복용", True), ("18 18:00", "제출", True)], rings
     print("PASS: server-made daily notes: time, body note, carried todos, one per day, code left to the app")
 finally:
     db.rollback()

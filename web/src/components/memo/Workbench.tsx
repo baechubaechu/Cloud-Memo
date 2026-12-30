@@ -78,6 +78,7 @@ import { useAppLinks } from "./useAppLinks";
 import { autoSetupDaily } from "./dailyAuto";
 import { dailyTemplate } from "./dailyNote";
 import { useDailyAuto } from "./useDailyAuto";
+import { useReminders } from "./useReminders";
 import { useNoteLoader } from "./useNoteLoader";
 import { useTodoPanel } from "./useTodoPanel";
 import { useCommandPalette } from "./useCommandPalette";
@@ -1056,6 +1057,7 @@ export function MemoWorkbench({
     if (online && !dailyChosen) void setUpDaily().catch(() => undefined);
   }, [dailyChosen, online, setUpDaily]);
   const daily = dailyTemplate(templateSettings);
+  useReminders({ token, ready: online, signal: calendarSignal });
   useDailyAuto({ token, ready: online, signal: daily ? JSON.stringify(daily) : "" });
 
   /** 노트가 든 폴더. 그 노트에 적힌 링크를 풀 때 쓴다. */

@@ -6,17 +6,26 @@ header{height:60px;-webkit-app-region:drag;app-region:drag;background:#054}butto
 const pages = {
   "/widget": `${style}<body style="background:#0a7f5a"><header>drag</header>
 <button onclick="window.open('/memo?today=1','_blank','noopener')">open</button>
-<script>localStorage.setItem("login","widget");addEventListener("load",()=>{chrome.webview.postMessage("theme:dark");fetch("/ready-widget")})</script>`,
+<script>localStorage.setItem("login","widget");addEventListener("load",()=>{chrome.webview.postMessage("theme:dark");
+fetch("/remind").then((r)=>r.text()).then((text)=>{if(text.startsWith("reminders:"))chrome.webview.postMessage(text)});fetch("/ready-widget")})</script>`,
   "/memo": `${style}<body style="background:#246"><button onclick="window.open('http://localhost:8099/outside','_blank','noopener')">outside</button>
 <script>window.cloudMemoHost={open:(search)=>{fetch("/opened"+search);fetch("/login-from-"+localStorage.getItem("login"));return true},
 save:()=>{fetch("/saved");return true}};addEventListener("load",()=>fetch("/ready-memo"))</script>`,
 };
+const start = Date.now();
 require("node:http").createServer((request, response) => {
   fs.appendFileSync(log, `${request.url}\n`);
   if (request.url.startsWith("/apps/")) {
     const file = `${apps}/${request.url.slice(6)}`;
     response.statusCode = fs.existsSync(file) ? 200 : 404;
     response.end(response.statusCode === 200 ? fs.readFileSync(file) : "");
+    return;
+  }
+  if (request.url === "/remind") {
+    // 위젯이 처음 뜰 때 세 가지를 준다: 곧 올 것, 한 시간 전에 지난 것, 내일 것.
+    const row = (seconds, label) => `${start + seconds * 1000}\t0f8fad5b-d9cb-469f-a165-70867728950e\t${label}`;
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
+    response.end(["reminders:", row(20, "약 먹기"), row(-3600, "지난 회의"), row(86400, "내일 일")].join("\n"));
     return;
   }
   response.setHeader("Content-Type", "text/html; charset=utf-8");

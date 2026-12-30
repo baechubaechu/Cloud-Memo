@@ -204,6 +204,8 @@ export type DayTodo = {
   checkbox: boolean;
   /** 날짜와 반복 표시(`@1/10`)를 뺀 글. */
   label: string;
+  /** label 에서 링크를 이름만 남긴 글. */
+  plain: string;
   /** on: start 그날, until: end 까지, from: start 부터, range: start~end. */
   when: { kind: "on" | "until" | "from" | "range"; start: string | null; end: string | null } | null;
   /** "14:00" */
@@ -216,6 +218,9 @@ export type DayTodo = {
 
 /** date 의 노트에는 없지만 그날의 할 일. 적힌 노트는 note_id. upcoming 이면 앞으로 돌아올 반복이라 체크할 수 없다. */
 export type DueTodo = DayTodo & { date: string; note_id: string; note_date: string; upcoming: boolean };
+
+/** 시각을 적은 안 끝낸 할 일. at 은 1970년부터의 밀리초. */
+export type Reminder = { at: number; time: string; label: string; note_id: string; line_index: number; text: string; can_check: boolean };
 
 /** 데일리 노트가 있는 날 하루. */
 export type CalendarDay = { date: string; note: { id: string; title: string }; todos: DayTodo[] };
@@ -688,6 +693,10 @@ async function calendarDays(token: string, start: string, end: string) {
   return fetchJson(`/api/calendar/days?${new URLSearchParams({ start, end })}`, {}, token) as Promise<CalendarDays>;
 }
 
+async function reminders(token: string) {
+  return fetchJson("/api/calendar/reminders", {}, token) as Promise<{ reminders: Reminder[] }>;
+}
+
 async function calendarEvents(token: string, opts: { start: string; end: string; tz: string; refresh?: boolean }) {
   const sp = new URLSearchParams({ start: opts.start, end: opts.end, tz: opts.tz });
   if (opts.refresh) sp.set("refresh", "true");
@@ -816,6 +825,7 @@ export const api = {
   undoAgentWrite,
   calendarDays,
   calendarEvents,
+  reminders,
   listCalendarSources,
   addCalendarSource,
   updateCalendarSource,

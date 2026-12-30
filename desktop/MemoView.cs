@@ -47,6 +47,9 @@ internal sealed class MemoView : Panel
     /// <summary>화면이 밝거나 어둡게 바뀌었다 (web 의 theme.ts).</summary>
     public event Action<bool>? ThemeChanged;
 
+    /// <summary>알릴 할 일의 목록이 왔다 (Reminders.cs).</summary>
+    public event Action<string>? RemindersReceived;
+
     /// <summary>위젯을 오른쪽 단추로 눌렀다.</summary>
     public event Action? MenuRequested;
 
@@ -108,6 +111,7 @@ internal sealed class MemoView : Panel
             string message;
             try { message = args.TryGetWebMessageAsString(); }
             catch (ArgumentException) { return; } // 글자가 아닌 것
+            if (message.StartsWith(Reminders.Prefix, StringComparison.Ordinal)) RemindersReceived?.Invoke(message);
             if (message is not ("theme:dark" or "theme:light")) return;
             var dark = message == "theme:dark";
             if (_isWidget) _settings.WidgetDark = dark;

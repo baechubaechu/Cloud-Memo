@@ -119,6 +119,11 @@ try {
   Check "memo window is in front" (OnTopAtCenter $m)
   Check "typing goes to the page" ([W]::GetForegroundWindow() -eq $m)
 
+  # 시각을 적은 할 일을 알린다. 꺼져 있던 동안 지난 것도 켤 때 한 번. 알린 것은 설정에 표시가 남는다.
+  function Reminded { $line = Get-Content (Join-Path $data "settings.txt") | Where-Object { $_ -like "reminded=*" }; if ($line) { @($line.Substring(9) -split ",") } else { @() } }
+  Check "reminds of missed and due todos, not of later ones" ((WaitUntil { (Reminded).Count -eq 2 } 40) -and (Reminded).Count -eq 2)
+  Shot "0b-reminder"
+
   # 메모 창을 닫아도 위젯은 남는다.
   [void][W]::SendMessage($m, 0x10, 0, 0); Start-Sleep 2; Shot "1-desktop"
   Check "closing the memo window saves first" (Seen "/saved")
@@ -210,6 +215,7 @@ try {
   $again = Rect (Widget)
   Check "widget remembers its place" ($again.L -eq $moved.L -and $again.T -eq $moved.T)
   Check "transparency survives a restart" ([W]::Alpha((Widget)) -eq $alpha)
+  Start-Sleep 7; Check "does not remind twice after a restart" ((Reminded).Count -eq 2)
   Check "starts quietly with Windows" (-not [W]::IsWindowVisible((Memo)))
   $second = Start-Process $program -PassThru; Check "memo window opens later" (WaitUntil { Seen "/ready-memo" } 30); [void]$second.WaitForExit(10000)
   $r = Rect (Memo)

@@ -9,6 +9,7 @@ import { IconClock, IconFile, IconPlus } from "../memo/Icons";
 import { WidgetThemeButton } from "../memo/ThemeButton";
 import { WEEKDAYS, addDays, dayToDate, eventTime, monthGrid, toDayKey } from "../memo/calendarDates";
 import { useDailyAuto } from "../memo/useDailyAuto";
+import { useReminders } from "../memo/useReminders";
 import { LinkedText } from "../memo/LinkedText";
 import { TodoLabel } from "../memo/TodoLabel";
 import { toggledTodoLine } from "../memo/todoLines";
@@ -65,6 +66,8 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
   const todayEvents = events.filter((event) => event.first_day <= today && today <= event.last_day);
   // 오늘 노트가 없으면 만들어 둔다. 만들면 서버의 변경 번호가 바뀌어 아래 폴링이 다시 읽는다.
   useDailyAuto({ token, ready: !!days && configured && !day, signal: today });
+  // 노트가 바뀔 때마다 days 를 다시 읽는다.
+  useReminders({ token, ready: !!days && !offline, signal: days });
   const left = todos.filter((todo) => !todo.checked).length;
 
   const fail = useCallback(

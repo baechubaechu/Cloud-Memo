@@ -1,6 +1,8 @@
 """캘린더 — 날짜별 데일리 노트·할 일과 구글 캘린더 일정. 캘린더 화면과 바탕화면 위젯이 같이 쓴다.
 
     GET    /calendar/days?start&end          데일리 노트가 있는 날과 그 노트의 할 일
+    GET    /calendar/reminders?back&ahead    시각을 적은 안 끝낸 할 일 (Windows 앱과 안드로이드 앱이 알린다)
+    POST   /calendar/today                   오늘 노트에 할 일이나 글 한 줄 (폰 위젯의 한 줄 적기)
     GET    /calendar/events?start&end&tz     연결한 구글 캘린더의 일정 (반복 일정은 펼쳐서)
     GET    /calendar/sources                 연결한 구글 캘린더 (주소는 돌려주지 않는다)
     POST   /calendar/sources                 비공개 iCal 주소로 연결
@@ -35,10 +37,13 @@ from app.models import User
 from app.routers.oauth import public_base_url
 from app.services import google_account
 from app.services import google_calendar as google
-from app.services.daily_auto import local_now
-from app.services.daily_notes import checklist, daily_notes
+from app.services.daily_auto import NeedsApp, local_now, open_today
+from app.services.daily_notes import add_todo, checklist, daily_notes
 from app.services.note_names import lock_note_names
-from app.services.todo_schedule import describe, due_items
+from app.services.note_ops import append_text
+from app.services.sync import touch_note
+from app.services.todo_schedule import describe, due_items, reminders
+from app.services.versions import maybe_snapshot_before_update
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
 Db = Annotated[Session, Depends(get_db)]
@@ -74,6 +79,8 @@ class DayTodo(BaseModel):
     checkbox: bool
     # 날짜와 반복 표시를 뺀 글. 화면에는 이것을 보이고, 줄을 고칠 때 견주는 것은 text.
     label: str
+    # label 에서 [[링크]] 를 이름만 남긴 것. 링크를 열 수 없는 폰 위젯이 쓴다.
+    plain: str
     when: Optional[TodoDates] = None
     # "14:00"
     time: Optional[str] = None
@@ -103,6 +110,33 @@ class CalendarDays(BaseModel):
     configured: bool
     days: List[CalendarDay]
     due: List[DueTodo]
+
+
+class Reminder(BaseModel):
+    # 1970년부터의 밀리초.
+    at: int
+    # "14:00"
+    time: str
+    label: str
+    note_id: str
+    line_index: int
+    # 줄을 체크할 때 견줄 글.
+    text: str
+    can_check: bool
+
+
+class Reminders(BaseModel):
+    reminders: List[Reminder]
+
+
+class TodayLine(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    # todo: 할 일로, line: 노트 끝에 글 한 줄로.
+    kind: Literal["todo", "line"] = "todo"
+
+
+class TodayLineOut(BaseModel):
+    note_id: str
 
 
 class CalendarEvent(BaseModel):
@@ -181,6 +215,42 @@ def days(db: Db, me: CurrentUser, start: date, end: date):
             todos = [{**todo, "badge": None} for todo in todos]
         rows.append({"date": day, "note": {"id": str(note.id), "title": note.title}, "todos": todos})
     return {"configured": True, "days": rows, "due": due_items(db, me, start, end, today)}
+
+
+MAX_REMINDERS = 200
+
+
+@router.get("/reminders", response_model=Reminders)
+def list_reminders(db: Db, me: CurrentUser, back: Annotated[int, Query(ge=0, le=48)] = 12, ahead: Annotated[int, Query(ge=1, le=336)] = 48):
+    """지난 back 시간부터 앞으로 ahead 시간까지. 지난 것은 기기가 꺼져 있어 알리지 못한 것을 알리는 데 쓴다."""
+    now = local_now()
+    return {"reminders": reminders(db, me, now - timedelta(hours=back), now + timedelta(hours=ahead))[:MAX_REMINDERS]}
+
+
+@router.post("/today", response_model=TodayLineOut)
+def add_to_today(body: TodayLine, db: Db, me: CurrentUser):
+    text = " ".join(body.text.split())
+    if not text:
+        raise HTTPException(status_code=400, detail="적을 글이 없습니다.")
+    lock_note_names(db, me.id)
+    try:
+        note = open_today(db, me, local_now())
+    except NeedsApp:
+        raise HTTPException(status_code=409, detail="오늘 노트가 아직 없습니다. 앱을 한 번 열어 주세요.") from None
+    if note is None:
+        raise HTTPException(status_code=409, detail="앱에서 오늘 노트를 먼저 정해 주세요.")
+    db.refresh(note, with_for_update=True)
+    content = note.content or ""
+    # 답을 못 받아 다시 보낸 것이면 두 번 적지 않는다.
+    if body.kind == "todo":
+        if not any(item["text"] == text and not item["checked"] for item in checklist(content)):
+            maybe_snapshot_before_update(db, note, reason="periodic_autosave")
+            note.content = add_todo(content, text)
+            touch_note(db, note, text_changed=True)
+    elif content.rstrip().rsplit("\n", 1)[-1] != text:
+        append_text(db, note, text)
+    db.commit()
+    return {"note_id": str(note.id)}
 
 
 @router.get("/events", response_model=CalendarEvents)

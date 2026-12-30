@@ -26,6 +26,7 @@ internal sealed class MainForm : Form
         _view = new MemoView(settings, path, isWidget: false);
         _view.ThemeChanged += ShowTheme;
         _view.LinkOpened += link => _ = OpenLink(link);
+        _view.RemindersReceived += message => RemindersReceived?.Invoke(message);
         Controls.Add(_view);
         Load += (_, _) =>
         {
@@ -36,6 +37,8 @@ internal sealed class MainForm : Form
         ResizeEnd += (_, _) => Remember();
         SizeChanged += (_, _) => Remember();
     }
+
+    public event Action<string>? RemindersReceived;
 
     /// <summary>앞으로 가져온다.</summary>
     public void Reveal()

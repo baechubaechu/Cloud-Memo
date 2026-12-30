@@ -21,6 +21,8 @@ internal sealed class App : ApplicationContext
     private readonly Control _ui = new(); // 다른 스레드에서 온 신호를 화면 스레드로 옮긴다
     private MainForm? _main;
     private WidgetForm? _widget;
+    private readonly Reminders _reminders;
+    private string _balloonLink = "/memo"; // 떠 있는 알림을 누르면 열 주소
     private readonly Updater _updater;
     private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 15_000 };
     private DateTime _nextCheck = DateTime.UtcNow.AddSeconds(20);
@@ -40,6 +42,7 @@ internal sealed class App : ApplicationContext
         Listen(showSignal, () => ShowMain("/memo"));
         Listen(quitSignal, () => _ = Quit());
         BuildTray();
+        _reminders = new Reminders(settings, Say);
         if (settings.ShowWidget) ShowWidget();
         if (minimized)
         {
@@ -103,7 +106,13 @@ internal sealed class App : ApplicationContext
     private bool IsAway() => _main is not { Visible: true } || _main.WindowState == FormWindowState.Minimized
         || Native.IdleTime() > TimeSpan.FromMinutes(10);
 
-    private void Say(string text) => _tray.ShowBalloonTip(5000, "Cloud Memo", text, ToolTipIcon.None);
+    private void Say(string text) => Say("Cloud Memo", text, "/memo");
+
+    private void Say(string title, string text, string link)
+    {
+        _balloonLink = link;
+        _tray.ShowBalloonTip(5000, title, text, ToolTipIcon.None);
+    }
 
     private void Listen(WaitHandle signal, Action action) => ThreadPool.RegisterWaitForSingleObject(
         signal, (_, _) => _ui.BeginInvoke(action), null, Timeout.Infinite, executeOnlyOnce: false);
@@ -125,6 +134,7 @@ internal sealed class App : ApplicationContext
     {
         _main = new MainForm(_settings, _environment, path);
         _main.FormClosing += OnMainClosing;
+        _main.RemindersReceived += _reminders.Receive;
     }
 
     private void OnMainClosing(object sender, FormClosingEventArgs args)
@@ -148,6 +158,7 @@ internal sealed class App : ApplicationContext
     {
         _widget = new WidgetForm(_settings, _environment);
         _widget.LinkOpened += ShowMain;
+        _widget.RemindersReceived += _reminders.Receive;
         _widget.MenuRequested += ShowMenuAtCursor;
         _widget.Show();
     }
@@ -237,6 +248,7 @@ internal sealed class App : ApplicationContext
         {
             if (args.Button == MouseButtons.Left) ShowMain("/memo");
         };
+        _tray.BalloonTipClicked += (_, _) => ShowMain(_balloonLink);
         _tray.Visible = true;
     }
 
@@ -261,6 +273,7 @@ internal sealed class App : ApplicationContext
         if (disposing)
         {
             _updateTimer.Dispose();
+            _reminders.Dispose();
             _tray.Dispose();
             _widget?.Dispose();
             _main?.Dispose();

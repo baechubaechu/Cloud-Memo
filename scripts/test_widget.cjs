@@ -61,4 +61,9 @@ assert.deepEqual(linkParts("check [[/Brain/03 Plans/03 Plans]] 하기"), [
 ]);
 assert.equal(textWithLinkNames("[[a|별명]] [[/x/나]] [[]] [그냥]"), "별명 나 [[]] [그냥]");
 
+// Windows 앱에 넘기는 알림 목록 (desktop/Reminders.cs): 할 일에 든 탭과 줄바꿈이 줄을 나누지 않는다.
+const { reminderMessage } = load("lib/reminderMessage");
+assert.equal(reminderMessage([]), "reminders:");
+assert.equal(reminderMessage([{ at: 1, note_id: id, label: "가\t나\n다" }]), `reminders:\n1\t${id}\t가 나 다`);
+
 console.log("PASS: widget todo insertion, app links, login return");

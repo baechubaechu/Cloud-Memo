@@ -48,6 +48,21 @@ def path_key(path: str) -> tuple[str, ...]:
     return tuple(decode(part) for part in path.removeprefix("/").split("/"))
 
 
+def text_with_link_names(text: str) -> str:
+    """링크를 이름만 남긴 글. web wikilinkPaths.ts 의 textWithLinkNames 와 같은 규칙."""
+    def name(match: re.Match) -> str:
+        target, bar, alias = match[1].partition("|")
+        if bar and target:
+            if alias.strip():
+                return alias.strip()
+            target = target.removesuffix("\\")
+        else:
+            target = match[1]
+        return unquote(target.rsplit("/", 1)[1]) if "/" in target else target
+
+    return WIKILINK_RE.sub(name, text)
+
+
 def target_candidates(target: str) -> list[str]:
     """`[[노트#소제목|별칭]]` 에서 노트를 가리킬 수 있는 부분을 긴 것부터.
 

@@ -86,6 +86,13 @@ internal sealed class Settings
         set => Set("updateTried", value);
     }
 
+    /// <summary>이미 알린 할 일의 표시 (Reminders.cs). 할 일의 글은 없다.</summary>
+    public string Reminded
+    {
+        get => _values.TryGetValue("reminded", out var raw) ? raw : "";
+        set => Set("reminded", value);
+    }
+
     public bool Maximized
     {
         get => _values.TryGetValue("maximized", out var raw) && raw == "1";

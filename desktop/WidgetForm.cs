@@ -34,6 +34,7 @@ internal sealed class WidgetForm : Form
         _view = new MemoView(settings, "/widget", isWidget: true);
         _view.ThemeChanged += dark => BackColor = MemoView.Paper(dark);
         _view.LinkOpened += link => LinkOpened?.Invoke(link);
+        _view.RemindersReceived += message => RemindersReceived?.Invoke(message);
         _view.MenuRequested += () => MenuRequested?.Invoke();
         Controls.Add(_view);
         SetTransparency(settings.Transparency);
@@ -41,6 +42,8 @@ internal sealed class WidgetForm : Form
     }
 
     public event Action<string>? LinkOpened;
+
+    public event Action<string>? RemindersReceived;
 
     public event Action? MenuRequested;
 

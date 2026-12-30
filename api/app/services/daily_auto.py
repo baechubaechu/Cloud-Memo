@@ -238,6 +238,29 @@ def create_due_notes(db: Session, now: datetime) -> list[uuid.UUID]:
     return made
 
 
+def open_today(db: Session, user: User, now: datetime) -> Note | None:
+    """오늘 노트. 없으면 만든다 (커밋한다). 오늘 노트 템플릿이 없으면 None, 앱만 채울 수 있는 템플릿이면 NeedsApp.
+
+    lock_note_names 아래에서 부른다. 돌려줄 때도 잠겨 있다.
+    """
+    today = now.date()
+    found = daily_notes(db, user, today, today)
+    if found is None:
+        return None
+    if not found:
+        settings = load_settings(db, user)
+        template = next(t for t in settings.templates if t.daily)
+        title, content = render_daily(db, user, settings, template, now)
+        content, carried = fill_todos(db, user, today, content, carry=template.daily_carry, today=today)
+        result = make_daily_note(
+            db, user, settings, template, day=today, title=title, content=content,
+            folder_id=template.target_folder_id, carried=carried, auto=False, is_today=True,
+        )
+        lock_note_names(db, user.id)
+        return db.get(Note, result.note_id)
+    return found[0][1]
+
+
 def _check_now() -> None:
     with SessionLocal() as db:
         for note_id in create_due_notes(db, local_now()):
