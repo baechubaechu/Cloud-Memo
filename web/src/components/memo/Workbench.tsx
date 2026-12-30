@@ -154,7 +154,6 @@ export function MemoWorkbench({
   const notesRef = useRef(notes);
 
   const [mode, setMode] = useState<ListMode>("active");
-  const [selectedFolderId, setSelectedFolderId] = useState<string | undefined>(undefined);
   const [selectedTagId, setSelectedTagId] = useState<string | undefined>(undefined);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -400,7 +399,7 @@ export function MemoWorkbench({
   );
 
   const reloadNotes = useCallback(async () => {
-    const view = JSON.stringify([mode, debouncedQuery.trim(), selectedTagId, selectedFolderId]);
+    const view = JSON.stringify([mode, debouncedQuery.trim(), selectedTagId]);
     const show = (rows: NoteListItem[]) => {
       loadedViewRef.current = view;
       setNotesStatus("ready");
@@ -431,12 +430,10 @@ export function MemoWorkbench({
         show(rows);
         return;
       }
-      // 트리 모드(전체·아카이브 + 검색 없음 + 태그 미선택)에서는 폴더별 필터를 걸지 않고
-      // 모든 노트를 한 번에 가져온다. 그래야 트리에서 여러 폴더를 동시에 펼쳐도
-      // 각 폴더 안의 노트가 모두 표시된다 (한 폴더만 보이는 현상 방지).
+      // 어느 목록이든 폴더로 거르지 않는다. 트리에서는 여러 폴더를 동시에 펼치고,
+      // 즐겨찾기와 휴지통은 모든 폴더의 노트를 한 줄로 늘어놓는다.
       const useTreeMode = isTreeMode(mode) && !selectedTagId;
       const params: ListNotesQuery = {
-        folderId: useTreeMode ? undefined : selectedFolderId,
         tagId: selectedTagId,
         trash: mode === "trash",
         favorite: mode === "favorite" || undefined,
@@ -458,9 +455,9 @@ export function MemoWorkbench({
         return;
       }
       setLinkNotes(cached.filter((note) => !note.deleted_at));
-      show(buildOfflineNoteList(cached, { mode, query: debouncedQuery, selectedTagId, selectedFolderId }));
+      show(buildOfflineNoteList(cached, { mode, query: debouncedQuery, selectedTagId }));
     }
-  }, [debouncedQuery, handleApiError, mode, selectedFolderId, selectedTagId, pruneDeleted, setOffline, token]);
+  }, [debouncedQuery, handleApiError, mode, selectedTagId, pruneDeleted, setOffline, token]);
 
   /**
    * 저장 응답으로 목록의 그 노트 한 줄만 고친다 (저장마다 목록 전체를 다시 받지 않게).
@@ -652,8 +649,6 @@ export function MemoWorkbench({
     setTitleWarning,
     session,
     closeActiveNote,
-    selectedFolderId,
-    setSelectedFolderId,
     suspended: modalOpen,
   });
 
@@ -889,7 +884,6 @@ export function MemoWorkbench({
     refreshMeta,
     tags,
     selectedTagId,
-    setSelectedFolderId,
     expandFolder,
     setError,
     setLinkNotice,
@@ -1014,7 +1008,6 @@ export function MemoWorkbench({
     draftKeptOnDeviceRef,
     refreshMeta,
     setExpandedFolders,
-    setSelectedFolderId,
     setError,
     handleApiError,
   });
@@ -1299,7 +1292,6 @@ export function MemoWorkbench({
       setSelection={setSelection}
       toggleFolderSelected={toggleFolderSelected}
       bulkProgress={bulkProgress}
-      setSelectedFolderId={setSelectedFolderId}
       handleSelectNote={handleSelectNote}
       loadNote={sidebarHandlers.loadNote}
       openMatch={sidebarHandlers.openMatch}

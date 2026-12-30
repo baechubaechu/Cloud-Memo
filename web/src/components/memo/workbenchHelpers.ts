@@ -83,17 +83,15 @@ export function visibleFolderIds(
 
 /**
  * 오프라인일 때 기기에 내려받은 사본으로 사이드바 목록을 만든다. 온라인의 reloadNotes 와
- * 같은 규칙: 검색어가 있으면 폴더와 상관없이 찾고, 트리 모드(전체 + 태그 미선택)면 폴더별로
- * 거르지 않는다.
+ * 같은 규칙: 어느 목록이든 폴더로는 거르지 않는다.
  */
 export function buildOfflineNoteList(
   cached: NoteDetail[],
-  opts: { mode: ListMode; query: string; selectedTagId: string | undefined; selectedFolderId: string | undefined },
+  opts: { mode: ListMode; query: string; selectedTagId: string | undefined },
 ): NoteListItem[] {
-  const { mode, selectedTagId, selectedFolderId } = opts;
+  const { mode, selectedTagId } = opts;
   const q = opts.query.trim().toLowerCase();
   const needle = searchText(opts.query);
-  const useTreeMode = isTreeMode(mode) && !selectedTagId;
   // 휴지통은 서버에만 있다 (기기 사본은 휴지통으로 간 노트를 지운다).
   if (mode === "trash") return [];
   return cached
@@ -101,7 +99,6 @@ export function buildOfflineNoteList(
     .filter((n) => (mode === "archive" ? n.is_archived : !n.is_archived))
     .filter((n) => mode !== "favorite" || n.is_favorite)
     .filter((n) => !selectedTagId || n.tags.some((t) => t.id === selectedTagId))
-    .filter((n) => q || useTreeMode || !selectedFolderId || n.folder_id === selectedFolderId)
     .filter(
       (n) =>
         !q ||

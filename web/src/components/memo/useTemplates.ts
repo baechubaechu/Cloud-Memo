@@ -50,7 +50,6 @@ type Options = {
   draftKeptOnDeviceRef: MutableRefObject<boolean>;
   refreshMeta: () => Promise<void>;
   setExpandedFolders: Dispatch<SetStateAction<Set<string>>>;
-  setSelectedFolderId: Dispatch<SetStateAction<string | undefined>>;
   setError: Dispatch<SetStateAction<string | null>>;
   handleApiError: (e: unknown) => void;
 };
@@ -81,7 +80,6 @@ export function useTemplates(options: Options) {
     draftKeptOnDeviceRef,
     refreshMeta,
     setExpandedFolders,
-    setSelectedFolderId,
     setError,
     handleApiError,
   } = options;
@@ -203,7 +201,6 @@ export function useTemplates(options: Options) {
     const bodyCursor = cursor ?? (daily ? content.length : undefined);
     await activateFreshDraft(draft, { bodyCursor });
     setTemplateDialog(null);
-    setSelectedFolderId(target.id ?? undefined);
     setExpandedFolders((previous) => new Set([...previous, ...target.path]));
     return null;
   }

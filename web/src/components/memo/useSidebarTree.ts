@@ -51,8 +51,6 @@ type Options = {
   session: EditorSession;
   /** 열린 노트를 닫는다 (지운 노트가 열려 있을 때). */
   closeActiveNote: () => void;
-  selectedFolderId: string | undefined;
-  setSelectedFolderId: Dispatch<SetStateAction<string | undefined>>;
   /** 다른 대화상자가 떠 있으면 Delete 키 삭제를 멈춘다. */
   suspended: boolean;
 };
@@ -76,8 +74,6 @@ export function useSidebarTree(options: Options) {
     setTitleWarning,
     session,
     closeActiveNote,
-    selectedFolderId,
-    setSelectedFolderId,
     suspended,
   } = options;
   const { activeNoteId, draftTitleRef, setTitle } = session;
@@ -417,7 +413,6 @@ export function useSidebarTree(options: Options) {
     if (!(await askConfirm({ title: "폴더 삭제", message: confirmMsg }))) return;
     try {
       await api.deleteFolder(token, folderId);
-      if (selectedFolderId === folderId) setSelectedFolderId(undefined);
       await refreshMeta();
     } catch (e) {
       handleApiError(e);
@@ -510,14 +505,13 @@ export function useSidebarTree(options: Options) {
     const confirmLabel = folderIds.length === 0 ? "휴지통으로" : "삭제";
     if (!(await askConfirm({ title, message: lines.join("\n"), confirmLabel }))) return;
     try {
-      const { doneNotes, doneFolders } = await runOnSelection(
+      const { doneNotes } = await runOnSelection(
         target,
         (id) => api.deleteNote(token, id),
         (id) => api.deleteFolder(token, id),
       );
       void refreshUsage();
       if (activeNoteId && doneNotes.has(activeNoteId)) closeActiveNote();
-      if (selectedFolderId && doneFolders.has(selectedFolderId)) setSelectedFolderId(undefined);
     } catch (e) {
       handleApiError(e);
     }
