@@ -266,7 +266,7 @@ export function CalendarView(props: Props): ReactElement {
                         disabled={todo.upcoming}
                         title={todo.upcoming ? "그날 노트가 생기면 체크할 수 있습니다." : undefined}
                         onChange={() => onToggleTodo(todo.note_id, todo)}
-                        className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-emerald-600 touch:mt-0 touch:h-5 touch:w-5"
+                        className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-check touch:mt-0 touch:h-5 touch:w-5"
                       />
                       <TodoLabel todo={todo} doneClass="text-ink-900/45" onOpenLink={(target, newTab) => onOpenLink(target, newTab, todo.note_id)} />
                     </label>

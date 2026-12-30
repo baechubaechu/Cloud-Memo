@@ -328,8 +328,8 @@ function TodosPanel(props: {
                     }}
                     className={`relative mt-0.5 grid h-4 w-4 shrink-0 touch:h-5 touch:w-5 touch:after:absolute touch:after:-inset-3 touch:after:content-[''] place-items-center rounded border text-[11px] leading-none ${
                       item.checked
-                        ? "border-emerald-500 bg-emerald-500 text-white"
-                        : "border-ink-900/25 bg-white text-transparent hover:border-emerald-500"
+                        ? "border-check bg-check text-white"
+                        : "border-ink-900/25 bg-white text-transparent hover:border-check"
                     }`}
                   >
                     ✓

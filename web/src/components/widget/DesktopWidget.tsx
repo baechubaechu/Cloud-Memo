@@ -295,7 +295,7 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
                           checked={todo.checked}
                           disabled={todo.upcoming}
                           onChange={() => toggle(todo)}
-                          className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-emerald-700"
+                          className="mt-[3px] h-3.5 w-3.5 shrink-0 accent-check"
                         />
                         <TodoLabel todo={todo} doneClass="text-ink-900/60" onOpenLink={(target) => openLink(target, todo.note_id)} />
                       </label>

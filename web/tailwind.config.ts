@@ -62,6 +62,8 @@ const config: Config = {
         card: themed("card", "#f1f2f4"),
         "card-hover": themed("card-hover", "#e6e8ec"),
         ribbon: themed("ribbon", "#f4f4f3"),
+        // 끝낸 할 일의 체크. 새 에디터의 네모(live/liveTheme.ts)도 같은 값이다.
+        check: "#429479",
       },
       textColor: hueColors.text,
       borderColor: { ...hueColors.line, DEFAULT: themed("border", palette.gray[200]) },
