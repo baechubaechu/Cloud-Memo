@@ -6,8 +6,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { Folder, NoteListItem } from "@/lib/api";
 import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
 import { api } from "@/lib/offlineApi";
-import type { ContextMenuTarget, DragItem, SelectionAnchor } from "./workbenchTypes";
+import type { ContextMenuTarget, DragItem, ListMode, SelectionAnchor } from "./workbenchTypes";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, compareName } from "./utils";
+import { visibleFolderIds } from "./workbenchHelpers";
 import { useStableHandlers } from "./useStableHandlers";
 import type { EditorSession } from "./useEditorSession";
 
@@ -28,6 +29,7 @@ function groupBy<T, K>(items: T[], keyOf: (item: T) => K): Map<K, T[]> {
 
 type Options = {
   token: string;
+  mode: ListMode;
   folders: Folder[];
   notes: NoteListItem[];
   /** 활성 노트 제목을 편집 중인 값으로 바꾼 목록 (정렬·범위 선택용). */
@@ -55,6 +57,7 @@ type Options = {
 export function useSidebarTree(options: Options) {
   const {
     token,
+    mode,
     folders,
     notes,
     notesWithLiveTitle,
@@ -358,6 +361,39 @@ export function useSidebarTree(options: Options) {
     }
   }
 
+  /** 확인을 받고 폴더를 하위 폴더, 노트와 함께 아카이브에 넣거나 꺼낸다. */
+  async function handleArchiveFolder(folderId: string, archived: boolean) {
+    const f = folderOptions.find((x) => x.id === folderId);
+    if (!f) return;
+    const inside = new Set([folderId]);
+    for (let size = 0; size !== inside.size; ) {
+      size = inside.size;
+      for (const x of folderOptions) if (x.parent_id && inside.has(x.parent_id)) inside.add(x.id);
+    }
+    const noteCount = notes.filter((n) => n.folder_id && inside.has(n.folder_id) && n.is_archived !== archived).length;
+    const what = `'${f.name}' 폴더${inside.size > 1 ? `와 하위 폴더 ${inside.size - 1}개` : ""}, 노트 ${noteCount}개`;
+    const ok = await askConfirm(
+      archived
+        ? {
+            title: "폴더째 아카이브에 넣기",
+            message: `${what}를 아카이브에 넣을까요?\n전체 목록과 검색에서 빠지고, 왼쪽 막대의 아카이브에서 보고 검색할 수 있습니다. 언제든 다시 꺼낼 수 있습니다.`,
+            confirmLabel: "아카이브에 넣기",
+          }
+        : {
+            title: "아카이브에서 꺼내기",
+            message: `${what}를 전체 목록으로 꺼낼까요?\n이 안에 따로 아카이브해 둔 노트가 있으면 함께 나옵니다.`,
+            confirmLabel: "꺼내기",
+          },
+    );
+    if (!ok) return;
+    try {
+      await api.setFolderArchive(token, folderId, archived);
+      await Promise.all([refreshMeta(), reloadNotes()]);
+    } catch (e) {
+      handleApiError(e);
+    }
+  }
+
   async function handleDeleteSelectedNotes() {
     const targetNotes = notes.filter((n) => selectedNoteIds.has(n.id));
     if (targetNotes.length === 0) return;
@@ -383,7 +419,16 @@ export function useSidebarTree(options: Options) {
 
   // 폴더는 folderOptions에서 compareName(숫자→영문→한글)으로만 정렬됨. 그 순서 그대로
   // 부모별로 묶어 둔다 (트리를 그릴 때마다 전체를 다시 거르지 않게).
-  const foldersByParent = useMemo(() => groupBy(folderOptions, (f) => f.parent_id ?? null), [folderOptions]);
+  const archiveView = mode === "archive";
+  // 목록을 바꾼 직후에는 아직 앞 목록의 노트가 들어 있다. 트리에 섞이지 않게 거른다.
+  const treeNotes = useMemo(
+    () => notesWithLiveTitle.filter((n) => n.is_archived === archiveView),
+    [notesWithLiveTitle, archiveView],
+  );
+  const foldersByParent = useMemo(() => {
+    const visible = visibleFolderIds(folderOptions, treeNotes, archiveView);
+    return groupBy(folderOptions.filter((f) => visible.has(f.id)), (f) => f.parent_id ?? null);
+  }, [folderOptions, treeNotes, archiveView]);
   const childrenOf = useCallback(
     (parentId: string | null) => foldersByParent.get(parentId) ?? NO_FOLDERS,
     [foldersByParent],
@@ -391,12 +436,12 @@ export function useSidebarTree(options: Options) {
   // 노트는 별도 sort_order가 없으므로 이름 자연 정렬 (숫자→영문→한글). 목록이 바뀔 때만
   // 폴더별로 한 번 정렬한다.
   const notesByFolder = useMemo(() => {
-    const groups = groupBy(notesWithLiveTitle, (n) => n.folder_id ?? null);
+    const groups = groupBy(treeNotes, (n) => n.folder_id ?? null);
     for (const list of groups.values()) {
       list.sort((a, b) => compareName(a.title || "", b.title || "") || a.id.localeCompare(b.id));
     }
     return groups;
-  }, [notesWithLiveTitle]);
+  }, [treeNotes]);
   const notesInFolder = useCallback(
     (folderId: string | null) => notesByFolder.get(folderId) ?? NO_NOTES,
     [notesByFolder],
@@ -509,7 +554,7 @@ export function useSidebarTree(options: Options) {
       const [start, end] = from <= to ? [from, to] : [to, from];
       setSelectedNoteIds(new Set(siblings.slice(start, end + 1).map((n) => n.id)));
     },
-    [notesWithLiveTitle],
+    [notesInFolder],
   );
 
   const canDropIntoFolder = useCallback(
@@ -551,6 +596,7 @@ export function useSidebarTree(options: Options) {
     handleMoveNotesToFolder,
     handleMoveFolderToParent,
     handleDeleteFolder,
+    handleArchiveFolder,
     dropOnto,
   });
 

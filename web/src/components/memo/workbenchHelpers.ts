@@ -2,7 +2,7 @@
 // 이쪽으로 옮겨서 MemoWorkbench 본체의 줄 수를 줄인다.
 
 import { parseChecklistLine } from "./markdown";
-import type { NoteDetail, NoteListItem, OverlayStroke } from "@/lib/api";
+import type { Folder, NoteDetail, NoteListItem, OverlayStroke } from "@/lib/api";
 import { findMatches, searchText } from "./searchText";
 import type { ListMode, TodoPanelItem } from "./workbenchTypes";
 
@@ -56,6 +56,31 @@ export function extractTodoItems(
   });
 }
 
+/** 폴더 트리로 보이는 목록인지. 즐겨찾기와 휴지통은 한 줄로 늘어놓는다. */
+export function isTreeMode(mode: ListMode): boolean {
+  return mode === "active" || mode === "archive";
+}
+
+/**
+ * 트리에 보일 폴더의 id. 전체 목록에서는 아카이브에 넣은 폴더를, 아카이브에서는 넣지 않은 폴더를 뺀다.
+ * 다만 그 안에 보일 노트나 폴더가 있으면 거기까지 가는 길이므로 남긴다. 그래서 아카이브에 넣은 폴더에
+ * 나중에 새 노트가 생겨도 숨지 않는다.
+ */
+export function visibleFolderIds(
+  folders: Folder[],
+  notes: Array<Pick<NoteListItem, "folder_id">>,
+  archive: boolean,
+): Set<string> {
+  const parents = new Map(folders.map((f) => [f.id, f.parent_id]));
+  const visible = new Set<string>();
+  const show = (id: string | null) => {
+    for (let at = id; at && parents.has(at) && !visible.has(at); at = parents.get(at) ?? null) visible.add(at);
+  };
+  for (const f of folders) if (!!f.archived === archive) show(f.id);
+  for (const n of notes) show(n.folder_id ?? null);
+  return visible;
+}
+
 /**
  * 오프라인일 때 기기에 내려받은 사본으로 사이드바 목록을 만든다. 온라인의 reloadNotes 와
  * 같은 규칙: 검색어가 있으면 폴더와 상관없이 찾고, 트리 모드(전체 + 태그 미선택)면 폴더별로
@@ -68,7 +93,7 @@ export function buildOfflineNoteList(
   const { mode, selectedTagId, selectedFolderId } = opts;
   const q = opts.query.trim().toLowerCase();
   const needle = searchText(opts.query);
-  const useTreeMode = mode === "active" && !selectedTagId;
+  const useTreeMode = isTreeMode(mode) && !selectedTagId;
   // 휴지통은 서버에만 있다 (기기 사본은 휴지통으로 간 노트를 지운다).
   if (mode === "trash") return [];
   return cached

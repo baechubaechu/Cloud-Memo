@@ -777,6 +777,9 @@ export function createOfflineApi(server: ServerApi, store: Store) {
   /** 오프라인에서 만든 폴더일 수 있으니 쌓인 것을 보낸 뒤, 서버가 아는 id 로 잠근다. */
   const setFolderLock = guarded(async (token: string, id: string, locked: boolean) => server.setFolderLock(token, await current(id), locked));
 
+  /** 연결됐을 때만 된다. 쌓인 변경을 먼저 보내야 오프라인에서 옮긴 노트도 빠지지 않는다. */
+  const setFolderArchive = guarded(async (token: string, id: string, archived: boolean) => server.setFolderArchive(token, await current(id), archived));
+
   async function createTag(token: string, name: string): Promise<Tag> {
     const id = newId();
     return orQueue(token, () => server.createTag(token, name, id), async () => {
@@ -852,6 +855,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
       uploadAttachment, deleteAttachment,
       syncNotes: guarded(server.syncNotes),
       setFolderLock,
+      setFolderArchive,
     },
     getNoteOrCopy,
     listAllNotesOrCopies,

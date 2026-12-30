@@ -44,8 +44,20 @@ class FolderOut(BaseModel):
     # 직접 잠근 폴더 / 잠근 폴더이거나 그 하위 폴더.
     locked: bool = False
     in_locked: bool = False
+    # 폴더째 아카이브에 넣은 폴더.
+    archived: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class FolderArchive(BaseModel):
+    archived: bool
+
+
+class FolderArchiveResult(BaseModel):
+    folder_count: int
+    # 아카이브 여부가 실제로 바뀐 노트 수.
+    note_count: int
 
 
 class TagCreate(BaseModel):

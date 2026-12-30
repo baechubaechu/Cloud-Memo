@@ -73,6 +73,11 @@ class Folder(Base):
         return bool((self.meta or {}).get("locked"))
 
     @property
+    def archived(self) -> bool:
+        """폴더째 아카이브에 넣었는지. 하위 폴더에도 하나씩 적혀 있다."""
+        return bool((self.meta or {}).get("archived"))
+
+    @property
     def in_locked(self) -> bool:
         """잠근 폴더이거나 그 안에 있다."""
         return _in_locked_folder(self, self.id)

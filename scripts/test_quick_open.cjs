@@ -18,6 +18,18 @@ function load(name) {
   return exports;
 }
 
+// ---- 아카이브: 폴더는 자기 목록이나 그 안에 보일 것이 있는 쪽에만 나온다 ----
+const { visibleFolderIds } = load("workbenchHelpers");
+const tree = [
+  { id: "brain", parent_id: null }, { id: "daily", parent_id: "brain" }, { id: "logs", parent_id: "brain", archived: true },
+  { id: "2026", parent_id: "logs", archived: true }, { id: "lost", parent_id: "gone", archived: false },
+];
+const visible = (notes, archive) => [...visibleFolderIds(tree, notes.map((folder_id) => ({ folder_id })), archive)].sort();
+assert.deepEqual(visible([null, "daily"], false), ["brain", "daily", "lost"]);
+assert.deepEqual(visible(["2026"], true), ["2026", "brain", "logs"]);
+// 아카이브한 폴더에 새 노트가 생기면 전체 목록에도 다시 보인다.
+assert.deepEqual(visible(["2026"], false), ["2026", "brain", "daily", "logs", "lost"]);
+
 // ---- 검색 문장: 서버와 같은 규칙 ----
 const { findMatches, matchRanges, searchText, MAX_MATCHES } = load("searchText");
 for (const item of require("./fixtures/search_snippets.json")) {

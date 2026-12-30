@@ -25,6 +25,10 @@ type ContextMenuProps = {
   onRenameFolder: (folderId: string) => void;
   /** 폴더 우클릭 → 폴더 삭제 */
   onDeleteFolder: (folderId: string) => void;
+  /** 아카이브를 보는 중인지. 여기서 새로 만든 것은 전체 목록에 생기므로 만들기 메뉴를 빼고 꺼내기를 보인다. */
+  archiveView: boolean;
+  /** 폴더 우클릭 → 폴더째 아카이브에 넣기(true), 꺼내기(false) */
+  onArchiveFolder: (folderId: string, archived: boolean) => void;
   /** 폴더 잠금 (./useFolderLock) */
   lockState: (folderId: string) => FolderLockState;
   onLockFolder: (folderId: string) => void;
@@ -53,6 +57,8 @@ export function ContextMenu({
   onNewSubfolder,
   onRenameFolder,
   onDeleteFolder,
+  archiveView,
+  onArchiveFolder,
   lockState,
   onLockFolder,
   onOpenLockedFolder,
@@ -107,29 +113,33 @@ export function ContextMenu({
         </>
       ) : target.kind === "folder" ? (
         <>
-          <button
-            type="button"
-            className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
-            onClick={() => {
-              const id = target.id;
-              onClose();
-              onNewNoteIn(id);
-            }}
-          >
-            이 폴더에 새 노트
-          </button>
-          <button
-            type="button"
-            className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
-            onClick={() => {
-              const id = target.id;
-              onClose();
-              onNewSubfolder(id);
-            }}
-          >
-            새 하위 폴더
-          </button>
-          <div className="my-1 h-px bg-ink-900/10" />
+          {archiveView ? null : (
+            <>
+              <button
+                type="button"
+                className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+                onClick={() => {
+                  const id = target.id;
+                  onClose();
+                  onNewNoteIn(id);
+                }}
+              >
+                이 폴더에 새 노트
+              </button>
+              <button
+                type="button"
+                className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+                onClick={() => {
+                  const id = target.id;
+                  onClose();
+                  onNewSubfolder(id);
+                }}
+              >
+                새 하위 폴더
+              </button>
+              <div className="my-1 h-px bg-ink-900/10" />
+            </>
+          )}
           <button
             type="button"
             className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
@@ -140,6 +150,17 @@ export function ContextMenu({
             }}
           >
             이름 변경
+          </button>
+          <button
+            type="button"
+            className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+            onClick={() => {
+              const id = target.id;
+              onClose();
+              onArchiveFolder(id, !archiveView);
+            }}
+          >
+            {archiveView ? "아카이브에서 꺼내기" : "폴더째 아카이브에 넣기"}
           </button>
           {lock === "none" ? (
             <button

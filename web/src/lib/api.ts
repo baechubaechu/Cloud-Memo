@@ -22,6 +22,8 @@ export type Folder = {
   locked: boolean;
   /** 잠근 폴더이거나 그 하위 폴더. */
   in_locked: boolean;
+  /** 폴더째 아카이브에 넣은 폴더. 이 항목이 생기기 전에 기기에 받아 둔 목록에는 없다. */
+  archived?: boolean;
 };
 
 export type Tag = {
@@ -410,6 +412,15 @@ async function setFolderLock(token: string, id: string, locked: boolean) {
   ) as Promise<Folder>;
 }
 
+/** 하위 폴더와 안의 노트까지 한 번에 아카이브에 넣거나 꺼낸다. */
+async function setFolderArchive(token: string, id: string, archived: boolean) {
+  return fetchJson(
+    `/api/folders/${id}/archive`,
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archived }) },
+    token,
+  ) as Promise<{ folder_count: number; note_count: number }>;
+}
+
 async function listTemplates(token: string) {
   return fetchJson("/api/templates", {}, token) as Promise<TemplateSettings>;
 }
@@ -748,6 +759,7 @@ export const api = {
   unlockFolders,
   setLockPassword,
   setFolderLock,
+  setFolderArchive,
   listTemplates,
   saveTemplate,
   deleteTemplate,

@@ -2,15 +2,15 @@ import uuid as uuid_pkg
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Folder, Note
-from app.schemas import FolderCreate, FolderOut, FolderUpdate
+from app.schemas import FolderArchive, FolderArchiveResult, FolderCreate, FolderOut, FolderUpdate
 from app.services import locks
-from app.services.sync import touch_meta, touch_note
+from app.services.sync import next_seq, touch_meta, touch_note
 from app.services.note_names import choose_note_title, lock_note_names, name_key
 from app.services.versions import maybe_snapshot_before_update
 from app.services.wikilinks import FolderRef, NoteRef, LinkIndex, encode_part, folder_path, rewrite_link_paths
@@ -144,6 +144,39 @@ def update_folder(body: FolderUpdate, folder_id: Annotated[str, Path()], db: Db,
     result = FolderOut.model_validate(folder)
     result.updated_link_note_count = updated_count
     return result
+
+
+@router.put("/{folder_id}/archive", response_model=FolderArchiveResult)
+def archive_folder(folder_id: uuid_pkg.UUID, body: FolderArchive, db: Db, me: CurrentUser):
+    """폴더를 하위 폴더, 안의 노트와 함께 아카이브에 넣거나 꺼낸다. 노트 수와 상관없이 요청 하나로 끝난다."""
+    lock_note_names(db, me.id)
+    all_folders = list(db.scalars(
+        select(Folder).where(Folder.user_id == me.id, Folder.deleted_at.is_(None)).execution_options(include_locked=True)
+    ))
+    children: dict[uuid_pkg.UUID | None, list[Folder]] = {}
+    for f in all_folders:
+        children.setdefault(f.parent_id, []).append(f)
+    tree = [f for f in all_folders if f.id == folder_id]
+    if not tree:
+        raise HTTPException(status_code=404, detail="Not found")
+    for f in tree:
+        # 잠긴 하위 폴더가 있으면 일부만 옮기지 않고 먼저 열게 한다.
+        locks.require_open(db, f.id)
+        tree.extend(children.get(f.id, []))
+    for f in tree:
+        if f.archived != body.archived:
+            f.meta = {**(f.meta or {}), "archived": body.archived}
+    # 휴지통의 노트도 함께 바꾼다. 되살렸을 때 폴더와 같은 쪽에 있게.
+    changed = db.execute(
+        update(Note)
+        .where(Note.user_id == me.id, Note.folder_id.in_([f.id for f in tree]), Note.is_archived.is_(not body.archived))
+        .values(is_archived=body.archived, change_seq=next_seq(db), updated_at=Note.updated_at)
+        .returning(Note.deleted_at)
+        .execution_options(synchronize_session=False)
+    ).scalars().all()
+    touch_meta(db)
+    db.commit()
+    return FolderArchiveResult(folder_count=len(tree), note_count=sum(deleted is None for deleted in changed))
 
 
 @router.delete("/{folder_id}", response_model=FolderOut)

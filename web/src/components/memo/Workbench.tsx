@@ -33,7 +33,7 @@ import type {
   ListStatus,
   AppCommand,
 } from "./workbenchTypes";
-import { buildOfflineNoteList } from "./workbenchHelpers";
+import { buildOfflineNoteList, isTreeMode } from "./workbenchHelpers";
 import { CommandPalette } from "./CommandPalette";
 import { ConfirmDialog, ContextMenu, HoverTooltip, StatusBanners } from "./WorkbenchOverlays";
 import { WorkbenchTopBar } from "./WorkbenchTopBar";
@@ -424,14 +424,16 @@ export function MemoWorkbench({
         const rows = await api.searchNotes(token, q, {
           trash: mode === "trash",
           archived: mode === "archive" ? true : false,
+          // 아카이브에는 날마다 쌓인 기록처럼 비슷한 노트가 많다. 기본 100개에서 끊기지 않게 한다.
+          limit: mode === "archive" ? 500 : undefined,
         });
         show(rows);
         return;
       }
-      // 트리 모드(active + 검색 없음 + 태그 미선택)에서는 폴더별 필터를 걸지 않고
+      // 트리 모드(전체·아카이브 + 검색 없음 + 태그 미선택)에서는 폴더별 필터를 걸지 않고
       // 모든 노트를 한 번에 가져온다. 그래야 트리에서 여러 폴더를 동시에 펼쳐도
       // 각 폴더 안의 노트가 모두 표시된다 (한 폴더만 보이는 현상 방지).
-      const useTreeMode = mode === "active" && !selectedTagId;
+      const useTreeMode = isTreeMode(mode) && !selectedTagId;
       const params: ListNotesQuery = {
         folderId: useTreeMode ? undefined : selectedFolderId,
         tagId: selectedTagId,
@@ -439,7 +441,7 @@ export function MemoWorkbench({
         favorite: mode === "favorite" || undefined,
         archived: mode === "archive" ? true : false,
       };
-      const rows = useTreeMode ? live : await api.listNotes(token, params);
+      const rows = useTreeMode ? (mode === "archive" ? archived : live) : await api.listNotes(token, params);
       show(rows);
     } catch (e) {
       if (e instanceof ApiError) {
@@ -616,6 +618,7 @@ export function MemoWorkbench({
     commitRename,
     handleNoteContextDelete,
     handleDeleteFolder,
+    handleArchiveFolder,
     childrenOf,
     notesInFolder,
     handleSelectNote,
@@ -625,6 +628,7 @@ export function MemoWorkbench({
     expandFolder,
   } = useSidebarTree({
     token,
+    mode,
     folders,
     notes,
     notesWithLiveTitle,
@@ -1219,7 +1223,7 @@ export function MemoWorkbench({
   );
 
   // ---------- 폴더 트리 빌드 ----------
-  const showTree = mode === "active" && !debouncedQuery;
+  const showTree = isTreeMode(mode) && !debouncedQuery;
   // 폴더 트리 / 검색 / DnD / 멀티선택은 ./WorkbenchSidebar 로 분리. 상태와 핸들러
   // 는 ./useSidebarTree 가 들고 있고, 이 컴포넌트는 props 로만 표시한다. (renderNoteRow,
   // renderTreeItems, sidebarCard JSX, 그리고 두 개의 작은 derived 값
@@ -1626,6 +1630,8 @@ export function MemoWorkbench({
           onNewSubfolder={(id) => beginCreateFolder(id)}
           onRenameFolder={(id) => beginRename("folder", id)}
           onDeleteFolder={(id) => void handleDeleteFolder(id)}
+          archiveView={mode === "archive"}
+          onArchiveFolder={(id, archived) => void handleArchiveFolder(id, archived)}
           lockState={folderLock.lockState}
           onLockFolder={(id) => void folderLock.lockFolder(id)}
           onOpenLockedFolder={sidebarHandlers.openLockedFolder}

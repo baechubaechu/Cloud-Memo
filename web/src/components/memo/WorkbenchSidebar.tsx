@@ -197,6 +197,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     handleExport,
   } = props;
 
+  const archiveView = mode === "archive";
   const needle = searchText(debouncedQuery);
   const renderNoteRow = (n: NoteListItem): ReactElement => {
     const isActive = n.id === activeNoteId;
@@ -522,7 +523,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 <IconLockOpen size={13} />
               </button>
             ) : null}
-            <span className={`hidden gap-0.5 touch:!hidden ${closed ? "" : "group-hover:flex"}`}>
+            <span className={`hidden gap-0.5 touch:!hidden ${closed || archiveView ? "" : "group-hover:flex"}`}>
               <button
                 type="button"
                 title="이 폴더에 새 노트"
@@ -649,7 +650,8 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           </span>
           <input
             ref={searchInputRef}
-            placeholder="검색 (#태그 + 텍스트)"
+            placeholder={archiveView ? "아카이브에서 검색" : "검색 (#태그 + 텍스트)"}
+            aria-label={archiveView ? "아카이브에서 검색" : "노트 검색"}
             value={query}
             onChange={(ev) => onQueryChange(ev.target.value)}
             className="h-9 w-full rounded border touch:h-11 border-ink-900/12 bg-white/70 pl-8 pr-9 text-[14px] outline-none touch:pr-12 focus:border-sky-500"
@@ -709,6 +711,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           </button>
           <button
             type="button"
+            disabled={archiveView}
             onClick={() => beginCreateFolder(null)}
             title="새 폴더"
             aria-label="새 폴더"
@@ -718,7 +721,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           </button>
           <button
             type="button"
-            disabled={debouncedQuery.length >= 1 || mode === "trash"}
+            disabled={debouncedQuery.length >= 1 || mode === "trash" || archiveView}
             onClick={() => handleNewNoteIn(null)}
             title="새 노트"
             aria-label="새 노트"
@@ -735,6 +738,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
         }`}
         onContextMenu={(ev) => {
           ev.preventDefault();
+          if (archiveView) return;
           setContextMenu({ kind: "blank", x: ev.clientX, y: ev.clientY });
         }}
         onDragOver={(ev) => {
@@ -840,9 +844,16 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               </li>
             ) : null}
             {rootNotesNode.map((n) => renderNoteRow(n))}
-            {folderOptions.length === 0 && rootNotesNode.length === 0 && !creatingFolder ? (
+            {childrenOf(null).length === 0 && rootNotesNode.length === 0 && !creatingFolder ? (
               <li className="list-none px-3 py-8 text-center text-[13px] text-ink-900/45">
-                폴더와 노트가 없습니다.
+                {archiveView ? (
+                  <>
+                    <p>아카이브가 비어 있습니다.</p>
+                    <p>전체 목록에서 폴더를 우클릭하면 폴더째 넣을 수 있습니다.</p>
+                  </>
+                ) : (
+                  "폴더와 노트가 없습니다."
+                )}
               </li>
             ) : null}
           </>
@@ -883,7 +894,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           <>
             {notes.length === 0 ? (
               <li className="list-none px-3 py-8 text-center text-[13px] text-ink-900/45">
-                표시할 노트가 없습니다.
+                {archiveView && debouncedQuery ? "아카이브에서 찾은 노트가 없습니다." : "표시할 노트가 없습니다."}
               </li>
             ) : null}
             {notes
