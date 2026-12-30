@@ -62,7 +62,7 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
       <div className="flex h-full min-w-0 items-end gap-0.5 overflow-x-auto pt-1 [scrollbar-width:none]">
         {state.tabs.map((tab) => {
           const noteId = tabNote(tab);
-          const label = noteId ? titleOf(noteId) || "무제 노트" : isGraphTab(tab) ? "그래프" : "새 탭";
+          const label = noteId ? titleOf(noteId) || "무제 노트" : isGraphTab(tab) ? "그래프 뷰" : "새 탭";
           const active = tab.id === state.activeId;
           return (
             <div
