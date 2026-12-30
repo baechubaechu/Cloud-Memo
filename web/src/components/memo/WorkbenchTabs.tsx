@@ -2,7 +2,7 @@
 // 작은 화면에서는 탭이 둘 이상일 때만 줄을 보이고, 뒤로·앞으로 버튼도 이 줄에 둔다.
 
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
-import { IconArrowLeft, IconArrowRight, IconPlus, IconX } from "./Icons";
+import { IconArchive, IconArrowLeft, IconArrowRight, IconPlus, IconX } from "./Icons";
 import { SCREENS, tabNote, tabScreen, type NoteTabsState } from "./noteTabs";
 
 const STEP_BUTTON =
@@ -32,13 +32,14 @@ export function HistoryButtons({
 type Props = {
   state: NoteTabsState;
   titleOf: (noteId: string) => string | undefined;
+  isArchived: (noteId: string) => boolean;
   historyButtons: ReactNode;
   onSelect: (tabId: string) => void;
   onClose: (tabId: string) => void;
   onNewTab: () => void;
 };
 
-export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClose, onNewTab }: Props): ReactElement {
+export function WorkbenchTabs({ state, titleOf, isArchived, historyButtons, onSelect, onClose, onNewTab }: Props): ReactElement {
   const activeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // scrollIntoView 는 바깥 화면까지 밀 수 있어 탭 줄만 직접 움직인다.
@@ -64,6 +65,7 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
           const noteId = tabNote(tab);
           const screen = tabScreen(tab);
           const label = noteId ? titleOf(noteId) || "무제 노트" : screen ? SCREENS[screen] : "새 탭";
+          const archived = !!noteId && isArchived(noteId);
           const active = tab.id === state.activeId;
           return (
             <div
@@ -84,11 +86,12 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
             >
               <button
                 type="button"
-                title={label}
+                title={archived ? `${label} (아카이브된 노트)` : label}
                 aria-current={active ? "page" : undefined}
                 onClick={() => onSelect(tab.id)}
                 className="h-full min-w-0 flex-1 truncate pl-3 text-left focus-visible:-outline-offset-2"
               >
+                {archived ? <span className="mr-1.5 inline-block align-[-2px] text-amber-700"><IconArchive size={13} /></span> : null}
                 {label}
               </button>
               <button

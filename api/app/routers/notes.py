@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session, defer, selectinload
 
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import Attachment, Folder, Note, NoteVersion, Tag
+from app.models import ARCHIVED_AT_KEY, Attachment, Folder, Note, NoteVersion, Tag
 from app.schemas import (
     AttachmentOut,
     BacklinkOut,
@@ -100,6 +100,7 @@ def note_detail(n: Note) -> NoteDetail:
         note_type=n.note_type,
         is_favorite=n.is_favorite,
         is_archived=n.is_archived,
+        archived_at=n.archived_at,
         created_at=n.created_at,
         updated_at=n.updated_at,
         deleted_at=n.deleted_at,
@@ -452,6 +453,8 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
     if "is_favorite" in data and data["is_favorite"] is not None:
         n.is_favorite = bool(data["is_favorite"])
     if "is_archived" in data and data["is_archived"] is not None:
+        if data["is_archived"] and not n.is_archived:
+            n.meta = {**(n.meta or {}), ARCHIVED_AT_KEY: datetime.now(timezone.utc).isoformat()}
         n.is_archived = bool(data["is_archived"])
     if "tag_ids" in data and data["tag_ids"] is not None:
         _sync_tags(n, data["tag_ids"], db)

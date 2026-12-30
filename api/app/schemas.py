@@ -255,6 +255,8 @@ class NoteDetail(BaseModel):
     note_type: str
     is_favorite: bool = False
     is_archived: bool = False
+    # 아카이브에 넣은 때. 모르면 null.
+    archived_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
     deleted_at: Optional[datetime] = None

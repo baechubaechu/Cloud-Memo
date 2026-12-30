@@ -1,13 +1,15 @@
 import uuid as uuid_pkg
+from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path
-from sqlalchemy import select, update
+from sqlalchemy import cast, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import Folder, Note
+from app.models import ARCHIVED_AT_KEY, Folder, Note
 from app.schemas import FolderArchive, FolderArchiveResult, FolderCreate, FolderOut, FolderUpdate
 from app.services import locks
 from app.services.sync import next_seq, touch_meta, touch_note
@@ -167,10 +169,16 @@ def archive_folder(folder_id: uuid_pkg.UUID, body: FolderArchive, db: Db, me: Cu
         if f.archived != body.archived:
             f.meta = {**(f.meta or {}), "archived": body.archived}
     # 휴지통의 노트도 함께 바꾼다. 되살렸을 때 폴더와 같은 쪽에 있게.
+    archived_at = cast({ARCHIVED_AT_KEY: datetime.now(timezone.utc).isoformat()}, JSONB)
     changed = db.execute(
         update(Note)
         .where(Note.user_id == me.id, Note.folder_id.in_([f.id for f in tree]), Note.is_archived.is_(not body.archived))
-        .values(is_archived=body.archived, change_seq=next_seq(db), updated_at=Note.updated_at)
+        .values({
+            Note.is_archived: body.archived,
+            Note.change_seq: next_seq(db),
+            Note.updated_at: Note.updated_at,
+            **({Note.meta: Note.meta.op("||")(archived_at)} if body.archived else {}),
+        })
         .returning(Note.deleted_at)
         .execution_options(synchronize_session=False)
     ).scalars().all()

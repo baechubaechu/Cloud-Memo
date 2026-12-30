@@ -700,6 +700,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
       const { tag_ids: tagIds, ...shown } = fields;
       const updated = await saveLocal({
         ...note, ...shown, ...(title === undefined ? {} : { title }),
+        ...(fields.is_archived && !note.is_archived ? { archived_at: new Date().toISOString() } : {}),
         ...(tagIds ? { tags: (await localTags()).filter((tag) => tagIds.includes(tag.id)) } : {}),
       });
       if (Object.keys(send).length === 0) return { op: null, result: updated };

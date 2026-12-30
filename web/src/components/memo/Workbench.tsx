@@ -191,6 +191,7 @@ export function MemoWorkbench({
   const noteTabs = useNoteTabs();
   const { pruneDeleted } = noteTabs;
   const linkTitles = useMemo(() => new Map(linkNotes.map((n) => [n.id, n.title])), [linkNotes]);
+  const archivedIds = useMemo(() => new Set(linkNotes.filter((n) => n.is_archived).map((n) => n.id)), [linkNotes]);
   // 전체 목록에 없는 노트(휴지통, 방금 만든 노트)도 탭 이름을 잃지 않게 한다.
   const seenTitlesRef = useRef(new Map<string, string>());
   if (activeNote && activeNote.id === activeNoteId) seenTitlesRef.current.set(activeNote.id, title);
@@ -1333,6 +1334,7 @@ export function MemoWorkbench({
     <WorkbenchTabs
       state={noteTabs.tabs}
       titleOf={(id) => (id === activeNoteId && activeNote?.id === id ? title : noteTitle(id))}
+      isArchived={(id) => (activeNote?.id === id ? activeNote.is_archived : archivedIds.has(id))}
       historyButtons={historyButtons}
       onSelect={tabActions.select}
       onClose={tabActions.close}

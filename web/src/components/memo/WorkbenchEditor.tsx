@@ -46,6 +46,7 @@ import {
 } from "./OverlayDrawingLayer";
 import type { Folder, NoteDetail, OverlayStroke, Tag } from "@/lib/api";
 import { COMPACT_QUERY } from "./screenQueries";
+import { formatDay } from "./utils";
 import type { SlashMenuState } from "./workbenchTypes";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
 
@@ -651,6 +652,29 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           onDropFiles(files, ev.clientX, ev.clientY, Number.isFinite(n) ? n : undefined);
         }}
       >
+        {/* 그림 레이어의 기준 칸 밖에 둔다. 안에 두면 띠가 생길 때 글만 밀려 그림과 어긋난다. */}
+        {activeNote.is_archived ? (
+          <div
+            role="status"
+            className="mx-auto mb-2 flex w-full max-w-3xl items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 py-1.5 pl-3 pr-1.5 text-[13px] text-amber-900"
+          >
+            <span className="shrink-0 text-amber-700"><IconArchive size={15} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="mr-2 inline-block font-medium">아카이브된 노트입니다</span>
+              {activeNote.archived_at ? (
+                <span className="inline-block text-[12px] text-ink-900/55">{formatDay(activeNote.archived_at)}에 넣음</span>
+              ) : null}
+            </span>
+            <button
+              type="button"
+              onClick={() => void onToggleArchive()}
+              title="아카이브에서 꺼내기"
+              className="shrink-0 rounded-md border border-amber-300 px-2.5 py-1 text-[12px] font-medium hover:bg-amber-100 touch:min-h-11 touch:px-4 touch:text-[14px]"
+            >
+              꺼내기
+            </button>
+          </div>
+        ) : null}
         <div className="relative">
           <input
             ref={titleInputRef}
