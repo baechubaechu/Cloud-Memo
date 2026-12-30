@@ -2,6 +2,7 @@
 //   bash scripts/dev-linux.sh up && node scripts/test_editor_browser.cjs [이름 일부]
 // 줄 위치 비교: 손그림은 픽셀 좌표로 저장되므로 줄 위치가 fixtures/editor_layout.json 에 적힌 것과 같아야 한다.
 // 줄을 통째로 그리던 예전 에디터에서 잰 값이다. 그 자리에 맞춰 그린 그림이 있으므로 새로 재서 덮어쓰지 말 것.
+// 컴퓨터마다 글자 폭이 조금 달라 긴 문단이 한 줄 더 넘어갈 수 있어서, 긴 문단은 [x, y, 줄 수]로 적고 줄 수의 차이만큼은 빼고 본다.
 // 한글: 개발자 도구 통로의 imeSetComposition 으로 실제 조합 이벤트를 낸다. 실제 입력기는 사람이 확인한다.
 const assert = require("node:assert/strict");
 const { chromium } = require("../web/node_modules/playwright");
@@ -118,6 +119,11 @@ async function probes(ed) {
         range.setEnd(node, m.index + 3);
         const r = range.getBoundingClientRect();
         out[m[0]] = { x: Math.round((r.left - layer.left) * 10) / 10, y: Math.round((r.top - layer.top) * 10) / 10 };
+        range.selectNodeContents(node.parentElement.closest(".cm-line"));
+        const line = parseFloat(getComputedStyle(document.querySelector(".cm-content")).lineHeight);
+        const rects = [...range.getClientRects()].filter((b) => b.width > 0);
+        const height = Math.max(...rects.map((b) => b.bottom)) - Math.min(...rects.map((b) => b.top));
+        Object.assign(out[m[0]], { line, rows: Math.max(1, Math.ceil(height / line - 0.3)) });
       }
     }
     document.querySelectorAll(".memo-attachment-img").forEach((img, i) => {
@@ -145,8 +151,14 @@ for (const [name, view] of Object.entries({
     const ed = await open(note, view);
     const now = await probes(ed);
     if (process.env.SHOTS) await ed.page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
-    const moved = Object.entries(LAYOUT_AT[name]).filter(([key, [x, y]]) => !now[key] || Math.abs(y - now[key].y) > 0.6 || Math.abs(x - now[key].x) > 1.1);
-    assert.deepEqual(moved.map(([key, was]) => `${key} ${was} → ${now[key]?.x},${now[key]?.y}`), []);
+    const moved = [];
+    let wrapped = 0;
+    for (const [key, [x, y, rows]] of Object.entries(LAYOUT_AT[name]).sort((p, q) => p[1][1] - q[1][1])) {
+      const got = now[key];
+      if (!got || Math.abs(y + wrapped - got.y) > 0.6 || Math.abs(x - got.x) > 1.1) moved.push(`${key} ${x},${y + wrapped} → ${got?.x},${got?.y}`);
+      if (rows && got) wrapped += (got.rows - rows) * got.line;
+    }
+    assert.deepEqual(moved, []);
     await ed.close();
   };
 }
