@@ -92,3 +92,5 @@ jobs:
       - run: bash scripts/dev-linux.sh up
       - name: Editor tests in a real browser
         run: node scripts/test_editor_browser.cjs
+      - name: Selecting several notes and folders in the sidebar
+        run: node scripts/test_sidebar_select.cjs

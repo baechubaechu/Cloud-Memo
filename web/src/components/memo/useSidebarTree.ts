@@ -1,5 +1,5 @@
 // 사이드바 폴더 트리: 펼침 상태, 폴더·노트 이름 변경/이동/삭제, 새 폴더 입력 줄,
-// 우클릭 메뉴, 끌어다 놓기(DnD), 노트 다중 선택과 Delete 키 삭제. Workbench 에서 분리.
+// 우클릭 메뉴, 끌어다 놓기(DnD), 노트·폴더 다중 선택과 한꺼번에 옮기기·아카이브·삭제. Workbench 에서 분리.
 // 표시는 ./WorkbenchSidebar 가 하고, 이 훅은 상태와 핸들러만 들고 있다.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
@@ -7,7 +7,8 @@ import type { Folder, NoteListItem } from "@/lib/api";
 import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
 import { api } from "@/lib/offlineApi";
 import type { ContextMenuTarget, DragItem, ListMode, SelectionAnchor } from "./workbenchTypes";
-import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, compareName } from "./utils";
+import { describeSelection, movableInto, topLevelSelection, type TreeSelection } from "./treeSelection";
+import { DND_MIME_FOLDER, DND_MIME_NOTE, compareName } from "./utils";
 import { visibleFolderIds } from "./workbenchHelpers";
 import { useStableHandlers } from "./useStableHandlers";
 import type { EditorSession } from "./useEditorSession";
@@ -30,6 +31,8 @@ function groupBy<T, K>(items: T[], keyOf: (item: T) => K): Map<K, T[]> {
 type Options = {
   token: string;
   mode: ListMode;
+  /** 폴더 트리로 보이는지 (검색 결과와 즐겨찾기는 노트만 늘어놓는다). */
+  showTree: boolean;
   folders: Folder[];
   notes: NoteListItem[];
   /** 활성 노트 제목을 편집 중인 값으로 바꾼 목록 (정렬·범위 선택용). */
@@ -58,6 +61,7 @@ export function useSidebarTree(options: Options) {
   const {
     token,
     mode,
+    showTree,
     folders,
     notes,
     notesWithLiveTitle,
@@ -99,9 +103,26 @@ export function useSidebarTree(options: Options) {
   const [folderDropHoverId, setFolderDropHoverId] = useState<string | null>(null);
   // 사이드바 헤더(루트) 드롭 활성화 표시
   const [rootDropActive, setRootDropActive] = useState(false);
-  // 노트 다중 선택(사이드바): 같은 folder_id 위계에서 Shift 범위 선택 지원
+  // 다중 선택(사이드바): 빈 곳에서 끌기(./useMarqueeSelect), Ctrl+클릭, 같은 폴더의 노트끼리 Shift 범위 선택
   const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string>>(new Set());
+  const [selectedFolderIds, setSelectedFolderIds] = useState<Set<string>>(new Set());
   const selectionAnchorRef = useRef<SelectionAnchor>(null);
+  /** 고른 항목을 처리하는 동안 사이드바 아래에 보이는 진행 상황. */
+  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const setSelection = useCallback((noteIds: Set<string>, folderIds: Set<string>) => {
+    setSelectedNoteIds(noteIds);
+    setSelectedFolderIds(folderIds);
+    selectionAnchorRef.current = null;
+  }, []);
+  // 화면에 없는 폴더가 골라진 채 남아 Delete 키에 지워지지 않게 한다.
+  useEffect(() => setSelectedFolderIds(new Set()), [mode, showTree]);
+  useEffect(() => {
+    setSelectedFolderIds((prev) => {
+      const alive = new Set(folders.map((f) => f.id));
+      const next = new Set(Array.from(prev).filter((id) => alive.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [folders]);
 
   useEffect(() => {
     setSelectedNoteIds((prev) => {
@@ -113,12 +134,14 @@ export function useSidebarTree(options: Options) {
   }, [notes]);
 
   // 핸들러는 렌더마다 새로 만들어지므로 ref 로 최신 것을 부른다 (리스너를 매번 다시 달지 않게).
-  const deleteSelectedRef = useRef(handleDeleteSelectedNotes);
-  deleteSelectedRef.current = handleDeleteSelectedNotes;
+  const deleteSelectedRef = useRef(handleDeleteSelection);
+  deleteSelectedRef.current = handleDeleteSelection;
+  const selectedCount = selectedNoteIds.size + selectedFolderIds.size;
+  const menuOpen = contextMenu !== null;
   useEffect(() => {
-    if (selectedNoteIds.size === 0 || suspended) return;
-    const onKeyDownDelete = (ev: KeyboardEvent) => {
-      if (ev.key !== "Delete") return;
+    if (selectedCount === 0 || suspended) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== "Delete" && ev.key !== "Escape") return;
       const target = ev.target as HTMLElement | null;
       if (target) {
         const tag = target.tagName;
@@ -130,12 +153,17 @@ export function useSidebarTree(options: Options) {
           !!target.closest(".cm-editor");
         if (editable) return;
       }
+      if (ev.key === "Escape") {
+        // 메뉴가 떠 있으면 Esc 는 메뉴만 닫는다.
+        if (!menuOpen) setSelection(new Set(), new Set());
+        return;
+      }
       ev.preventDefault();
       void deleteSelectedRef.current();
     };
-    document.addEventListener("keydown", onKeyDownDelete);
-    return () => document.removeEventListener("keydown", onKeyDownDelete);
-  }, [selectedNoteIds.size, suspended]);
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [selectedCount, suspended, menuOpen, setSelection]);
 
   // 컨텍스트 메뉴: ESC 또는 바깥 클릭으로 닫기.
   // 메뉴 안 클릭은 무시해야 메뉴 버튼 onClick이 정상 발화한다.
@@ -296,21 +324,56 @@ export function useSidebarTree(options: Options) {
     }
   }
 
-  async function handleMoveNotesToFolder(noteIds: string[], folderId: string | null) {
+  /**
+   * 고른 항목을 한꺼번에 처리한다. 폴더는 서버가 하나씩 잠그고 고치므로 차례로, 노트는 몇 개씩만 동시에 보낸다.
+   * 일부가 실패해도 나머지는 계속하고, 실패한 것은 고른 채로 남긴다.
+   */
+  async function runOnSelection(
+    target: TreeSelection,
+    onNote: (id: string) => Promise<unknown>,
+    onFolder: (id: string) => Promise<unknown>,
+  ): Promise<{ doneNotes: Set<string>; doneFolders: Set<string> }> {
+    const all = target.noteIds.length + target.folderIds.length;
+    let done = 0;
+    const counted = (work: (id: string) => Promise<unknown>) => (id: string) =>
+      work(id).finally(() => setBulkProgress({ done: (done += 1), total: all }));
+    setBulkProgress({ done, total: all });
+    let noteResults: PromiseSettledResult<unknown>[];
+    let folderResults: PromiseSettledResult<unknown>[];
     try {
-      const uniqueIds = Array.from(new Set(noteIds));
-      const targets = uniqueIds.filter((id) => {
-        const note = notes.find((n) => n.id === id);
-        return note && (note.folder_id ?? null) !== folderId;
-      });
-      if (targets.length === 0) return;
-      const results = await settleLimited(targets, NOTE_REQUESTS_AT_ONCE, (id) => patchNote(token, id, { folder_id: folderId }));
-      await reloadNotes();
-      const failed = results.find((result) => result.status === "rejected");
-      if (failed?.status === "rejected") handleApiError(failed.reason);
-      if (folderId) {
-        expandFolder(folderId);
+      noteResults = await settleLimited(target.noteIds, NOTE_REQUESTS_AT_ONCE, counted(onNote));
+      folderResults = await settleLimited(target.folderIds, 1, counted(onFolder));
+      await Promise.all([refreshMeta(), reloadNotes()]);
+    } finally {
+      setBulkProgress(null);
+    }
+    const doneNotes = new Set(target.noteIds.filter((_, i) => noteResults[i].status === "fulfilled"));
+    const doneFolders = new Set(target.folderIds.filter((_, i) => folderResults[i].status === "fulfilled"));
+    const failures = [...noteResults, ...folderResults].filter((result) => result.status === "rejected");
+    if (failures.length > 0) {
+      handleApiError(failures[0].reason);
+      setSelection(
+        new Set(target.noteIds.filter((id) => !doneNotes.has(id))),
+        new Set(target.folderIds.filter((id) => !doneFolders.has(id))),
+      );
+      if (all > 1) {
+        const reason = failures[0].reason instanceof Error ? ` ${failures[0].reason.message}` : "";
+        setTitleWarning(`${all}개 중 ${failures.length}개는 처리하지 못해 고른 채로 두었습니다.${reason}`);
       }
+    }
+    return { doneNotes, doneFolders };
+  }
+
+  async function handleMoveSelection(selection: TreeSelection, folderId: string | null) {
+    const target = movableInto(selection, folderId, folderOptions, notes);
+    if (!target || target.noteIds.length + target.folderIds.length === 0) return;
+    try {
+      await runOnSelection(
+        target,
+        (id) => patchNote(token, id, { folder_id: folderId }),
+        (id) => patchFolder(token, id, { parent_id: folderId }),
+      );
+      if (folderId) expandFolder(folderId);
     } catch (e) {
       handleApiError(e);
     }
@@ -394,24 +457,67 @@ export function useSidebarTree(options: Options) {
     }
   }
 
-  async function handleDeleteSelectedNotes() {
-    const targetNotes = notes.filter((n) => selectedNoteIds.has(n.id));
-    if (targetNotes.length === 0) return;
-    const msg =
-      targetNotes.length === 1
-        ? `'${targetNotes[0].title || "(무제 노트)"}' 노트를 휴지통으로 옮길까요? 30일 동안 휴지통에서 되살릴 수 있습니다.`
-        : `선택한 노트 ${targetNotes.length}개를 휴지통으로 옮길까요? 30일 동안 휴지통에서 되살릴 수 있습니다.`;
-    if (!(await askConfirm({ title: "노트 삭제", message: msg, confirmLabel: "휴지통으로" }))) return;
+  const selection = (): TreeSelection => ({
+    noteIds: notes.filter((n) => selectedNoteIds.has(n.id)).map((n) => n.id),
+    folderIds: folderOptions.filter((f) => selectedFolderIds.has(f.id)).map((f) => f.id),
+  });
+
+  /** 확인을 받고 고른 노트와 폴더를 아카이브에 넣거나 꺼낸다. 폴더는 안의 것까지 함께 간다. */
+  async function handleArchiveSelection(archived: boolean) {
+    const target = topLevelSelection(selection(), folderOptions, notes);
+    if (target.noteIds.length + target.folderIds.length === 0) return;
+    const inside = target.folderIds.length > 0 ? " 폴더 안의 하위 폴더와 노트도 함께 갑니다." : "";
+    const ok = await askConfirm({
+      title: archived ? "아카이브에 넣기" : "아카이브에서 꺼내기",
+      message: `고른 ${describeSelection(target)}를 ${archived ? "아카이브에 넣을까요?" : "전체 목록으로 꺼낼까요?"}${inside}`,
+      confirmLabel: archived ? "아카이브에 넣기" : "꺼내기",
+    });
+    if (!ok) return;
     try {
-      const results = await settleLimited(targetNotes, NOTE_REQUESTS_AT_ONCE, (n) => api.deleteNote(token, n.id));
-      await reloadNotes();
+      await runOnSelection(
+        target,
+        (id) => patchNote(token, id, { is_archived: archived }),
+        (id) => api.setFolderArchive(token, id, archived),
+      );
+    } catch (e) {
+      handleApiError(e);
+    }
+  }
+
+  async function handleDeleteSelection() {
+    const target = selection();
+    const { noteIds, folderIds } = target;
+    if (noteIds.length + folderIds.length === 0) return;
+    const lines: string[] = [];
+    if (noteIds.length === 1) {
+      const title = notes.find((n) => n.id === noteIds[0])?.title || "(무제 노트)";
+      lines.push(`'${title}' 노트를 휴지통으로 옮길까요? 30일 동안 휴지통에서 되살릴 수 있습니다.`);
+    } else if (noteIds.length > 1) {
+      lines.push(`고른 노트 ${noteIds.length}개를 휴지통으로 옮길까요? 30일 동안 휴지통에서 되살릴 수 있습니다.`);
+    }
+    if (folderIds.length > 0) {
+      lines.push(`고른 폴더 ${folderIds.length}개를 삭제할까요? 폴더는 되살릴 수 없습니다.`);
+      const gone = { notes: new Set(noteIds), folders: new Set(folderIds) };
+      const left = {
+        noteIds: notes.filter((n) => n.folder_id && gone.folders.has(n.folder_id) && !gone.notes.has(n.id)).map((n) => n.id),
+        folderIds: folderOptions.filter((f) => f.parent_id && gone.folders.has(f.parent_id) && !gone.folders.has(f.id)).map((f) => f.id),
+      };
+      if (left.noteIds.length + left.folderIds.length > 0) {
+        lines.push(`그 안에 있지만 고르지 않은 ${describeSelection(left)}는 지우지 않고 루트로 옮깁니다.`);
+      }
+    }
+    const title = folderIds.length === 0 ? "노트 삭제" : noteIds.length === 0 ? "폴더 삭제" : "폴더와 노트 삭제";
+    const confirmLabel = folderIds.length === 0 ? "휴지통으로" : "삭제";
+    if (!(await askConfirm({ title, message: lines.join("\n"), confirmLabel }))) return;
+    try {
+      const { doneNotes, doneFolders } = await runOnSelection(
+        target,
+        (id) => api.deleteNote(token, id),
+        (id) => api.deleteFolder(token, id),
+      );
       void refreshUsage();
-      const removed = new Set(targetNotes.filter((_, i) => results[i].status === "fulfilled").map((n) => n.id));
-      const failed = results.find((result) => result.status === "rejected");
-      if (failed) handleApiError(failed.reason);
-      if (activeNoteId && removed.has(activeNoteId)) closeActiveNote();
-      setSelectedNoteIds(new Set());
-      selectionAnchorRef.current = null;
+      if (activeNoteId && doneNotes.has(activeNoteId)) closeActiveNote();
+      if (selectedFolderId && doneFolders.has(selectedFolderId)) setSelectedFolderId(undefined);
     } catch (e) {
       handleApiError(e);
     }
@@ -448,25 +554,15 @@ export function useSidebarTree(options: Options) {
   );
 
   const resolveDraggedPayload = useCallback(
-    (ev: React.DragEvent): { noteId?: string; noteIds?: string[]; folderId?: string } => {
+    (ev: React.DragEvent): { noteId?: string; folderId?: string } => {
       const plain = ev.dataTransfer.getData("text/plain").trim();
-      const noteMultiRaw = ev.dataTransfer.getData(DND_MIME_NOTE_MULTI);
       let folderId = ev.dataTransfer.getData(DND_MIME_FOLDER);
       let noteId = ev.dataTransfer.getData(DND_MIME_NOTE);
-      let noteIds: string[] | undefined;
-      if (noteMultiRaw) {
-        try {
-          const parsed = JSON.parse(noteMultiRaw);
-          if (Array.isArray(parsed)) {
-            noteIds = parsed.filter((x): x is string => typeof x === "string");
-          }
-        } catch {}
-      }
       if (!folderId && !noteId && plain) {
         if (notes.some((x) => x.id === plain)) noteId = plain;
         else if (folderOptions.some((x) => x.id === plain)) folderId = plain;
       }
-      return { noteId: noteId || undefined, noteIds, folderId: folderId || undefined };
+      return { noteId: noteId || undefined, folderId: folderId || undefined };
     },
     [folderOptions, notes],
   );
@@ -482,8 +578,8 @@ export function useSidebarTree(options: Options) {
     setDraggedItem(null);
     setFolderDropHoverId(null);
     setRootDropActive(false);
-    if (payload.noteIds && payload.noteIds.length >= 2) {
-      void handleMoveNotesToFolder(payload.noteIds, targetFolderId);
+    if (ghost?.kind === "multi") {
+      void handleMoveSelection(ghost, targetFolderId);
       return;
     }
     if (payload.noteId) {
@@ -498,10 +594,6 @@ export function useSidebarTree(options: Options) {
       void handleMoveNoteToFolder(ghost.id, targetFolderId);
       return;
     }
-    if (ghost?.kind === "note-multi") {
-      void handleMoveNotesToFolder(ghost.ids, targetFolderId);
-      return;
-    }
     if (ghost?.kind === "folder" && ghost.id !== targetFolderId) {
       void handleMoveFolderToParent(ghost.id, targetFolderId);
     }
@@ -513,25 +605,15 @@ export function useSidebarTree(options: Options) {
       const { shiftKey, toggleKey } = opts;
       if (toggleKey) {
         setSelectedNoteIds((prev) => {
-          if (prev.size === 0) {
-            selectionAnchorRef.current = { noteId: note.id, folderId };
-            return new Set([note.id]);
-          }
-          const anchorFolder = selectionAnchorRef.current?.folderId ?? folderId;
-          // 다중 선택은 같은 위계(같은 folder_id) 안에서만 허용.
-          if (anchorFolder !== folderId) {
-            selectionAnchorRef.current = { noteId: note.id, folderId };
-            return new Set([note.id]);
-          }
           const next = new Set(prev);
           if (next.has(note.id)) next.delete(note.id);
           else next.add(note.id);
-          if (next.size === 0) selectionAnchorRef.current = null;
-          else if (!selectionAnchorRef.current) selectionAnchorRef.current = { noteId: note.id, folderId };
           return next;
         });
+        selectionAnchorRef.current = { noteId: note.id, folderId };
         return;
       }
+      setSelectedFolderIds(new Set());
       if (!shiftKey) {
         setSelectedNoteIds(new Set([note.id]));
         selectionAnchorRef.current = { noteId: note.id, folderId };
@@ -557,14 +639,24 @@ export function useSidebarTree(options: Options) {
     [notesInFolder],
   );
 
+  const toggleFolderSelected = useCallback((folderId: string) => {
+    setSelectedFolderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(folderId)) next.delete(folderId);
+      else next.add(folderId);
+      return next;
+    });
+  }, []);
+
   const canDropIntoFolder = useCallback(
     (folderId: string, item: DragItem | null): boolean => {
       if (!item) return false;
       if (item.kind === "note") {
         return (notes.find((n) => n.id === item.id)?.folder_id ?? null) !== folderId;
       }
-      if (item.kind === "note-multi") {
-        return item.ids.some((id) => (notes.find((n) => n.id === id)?.folder_id ?? null) !== folderId);
+      if (item.kind === "multi") {
+        const moving = movableInto(item, folderId, folderOptions, notes);
+        return !!moving && moving.noteIds.length + moving.folderIds.length > 0;
       }
       if (item.id === folderId) return false;
       const source = folderOptions.find((x) => x.id === item.id);
@@ -593,10 +685,11 @@ export function useSidebarTree(options: Options) {
     deleteNoteWithConfirm,
     expandFolder,
     handleMoveNoteToFolder,
-    handleMoveNotesToFolder,
     handleMoveFolderToParent,
     handleDeleteFolder,
     handleArchiveFolder,
+    handleArchiveSelection: (archived: boolean) => void handleArchiveSelection(archived),
+    handleDeleteSelection: () => void handleDeleteSelection(),
     dropOnto,
   });
 
@@ -618,6 +711,10 @@ export function useSidebarTree(options: Options) {
     rootDropActive,
     setRootDropActive,
     selectedNoteIds,
+    selectedFolderIds,
+    setSelection,
+    toggleFolderSelected,
+    bulkProgress,
     folderOptions,
     allFoldersExpanded,
     toggleExpandAllFolders,

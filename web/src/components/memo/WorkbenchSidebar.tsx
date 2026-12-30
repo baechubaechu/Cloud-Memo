@@ -3,7 +3,7 @@
 // ./useSidebarTree 와 Workbench 가 들고 있고, 이 컴포넌트는 props 로만 받는다
 // (= 단방향 표시 컴포넌트).
 
-import { memo, useState, type ReactElement, type RefObject } from "react";
+import { memo, useRef, useState, type DragEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
 import {
   IconChevronDown,
   IconChevronRight,
@@ -22,7 +22,9 @@ import {
 import { SearchHighlight } from "./SearchHighlight";
 import { searchText, type SearchMatch } from "./searchText";
 import { compareName, formatBytes, formatDateTime } from "./utils";
-import { DND_MIME_FOLDER, DND_MIME_NOTE, DND_MIME_NOTE_MULTI, dndHasMime } from "./utils";
+import { DND_MIME_FOLDER, DND_MIME_MULTI, DND_MIME_NOTE, dndHasMime } from "./utils";
+import { describeSelection } from "./treeSelection";
+import { useMarqueeSelect } from "./useMarqueeSelect";
 import type { Folder, NoteListItem, StorageUsage, Tag } from "@/lib/api";
 import type {
   ContextMenuTarget,
@@ -70,6 +72,11 @@ export type WorkbenchSidebarProps = {
   // ---- 활성 / 선택 ----
   activeNoteId: string | undefined;
   selectedNoteIds: Set<string>;
+  selectedFolderIds: Set<string>;
+  setSelection: (noteIds: Set<string>, folderIds: Set<string>) => void;
+  toggleFolderSelected: (folderId: string) => void;
+  /** 고른 여러 개를 옮기거나 지우는 중. */
+  bulkProgress: { done: number; total: number } | null;
   setSelectedFolderId: (id: string | undefined) => void;
   handleSelectNote: (
     note: NoteListItem,
@@ -164,6 +171,10 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     onRetryList,
     activeNoteId,
     selectedNoteIds,
+    selectedFolderIds,
+    setSelection,
+    toggleFolderSelected,
+    bulkProgress,
     setSelectedFolderId,
     handleSelectNote,
     loadNote,
@@ -199,18 +210,60 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
 
   const archiveView = mode === "archive";
   const needle = searchText(debouncedQuery);
+  const listRef = useRef<HTMLUListElement>(null);
+  const boxRef = useRef<HTMLLIElement>(null);
+  const onMarqueeStart = useMarqueeSelect({
+    listRef,
+    boxRef,
+    enabled: listStatus === "ready" && mode !== "trash",
+    selectedNoteIds,
+    selectedFolderIds,
+    onSelect: setSelection,
+    onStart: clearHoverMeta,
+  });
+  // 노트를 열면 그 노트 하나가 골라진 상태가 되므로, 둘 이상일 때만 "여러 개 선택"으로 보인다.
+  const multiSelected = selectedNoteIds.size + selectedFolderIds.size >= 2;
+  const selectedRow = "bg-sky-100 text-ink-900";
+
+  /** 고른 여러 개 중 하나를 끌면 전부 옮긴다. 그런 끌기였으면 true. */
+  const startMultiDrag = (ev: DragEvent, selected: boolean): boolean => {
+    if (!selected || !multiSelected) return false;
+    clearHoverMeta();
+    const item = { kind: "multi" as const, noteIds: [...selectedNoteIds], folderIds: [...selectedFolderIds] };
+    ev.dataTransfer.setData(DND_MIME_MULTI, "1");
+    ev.dataTransfer.effectAllowed = "move";
+    const badge = document.createElement("div");
+    badge.textContent = describeSelection(item);
+    badge.className = "fixed -top-24 left-0 rounded-md bg-sky-600 px-2.5 py-1 text-[13px] font-semibold text-white";
+    document.body.appendChild(badge);
+    ev.dataTransfer.setDragImage(badge, -12, -8);
+    draggedItemRef.current = item;
+    window.setTimeout(() => {
+      badge.remove();
+      setDraggedItem(item);
+    }, 0);
+    return true;
+  };
+  const openSelectionMenu = (ev: MouseEvent, selected: boolean): boolean => {
+    if (!selected || !multiSelected) return false;
+    setContextMenu({ kind: "selection", x: ev.clientX, y: ev.clientY });
+    return true;
+  };
+
   const renderNoteRow = (n: NoteListItem): ReactElement => {
     const isActive = n.id === activeNoteId;
     const isSelected = selectedNoteIds.has(n.id);
     const isRenaming = renaming?.kind === "note" && renaming.id === n.id;
     const isDragging =
       (draggedItem?.kind === "note" && draggedItem.id === n.id) ||
-      (draggedItem?.kind === "note-multi" && draggedItem.ids.includes(n.id));
+      (draggedItem?.kind === "multi" && draggedItem.noteIds.includes(n.id));
     return (
       <li key={`n-${n.id}`} className="list-none">
         <div
           role="button"
           tabIndex={0}
+          data-tree-row="note"
+          data-tree-id={n.id}
           draggable={!isRenaming}
           onDragStart={(ev) => {
             if (isRenaming) {
@@ -218,23 +271,11 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               return;
             }
             ev.stopPropagation();
-            const selectedInSameFolder = selectedNoteIds.has(n.id)
-              ? notesInFolder(n.folder_id ?? null)
-                  .map((x) => x.id)
-                  .filter((id) => selectedNoteIds.has(id))
-              : [];
-            const dragNoteIds =
-              selectedInSameFolder.length >= 2 ? selectedInSameFolder : [n.id];
+            if (startMultiDrag(ev, isSelected)) return;
             ev.dataTransfer.setData(DND_MIME_NOTE, n.id);
-            if (dragNoteIds.length >= 2) {
-              ev.dataTransfer.setData(DND_MIME_NOTE_MULTI, JSON.stringify(dragNoteIds));
-            }
             ev.dataTransfer.setData("text/plain", n.id);
             ev.dataTransfer.effectAllowed = "move";
-            const item: DragItem =
-              dragNoteIds.length >= 2
-                ? { kind: "note-multi", ids: dragNoteIds }
-                : { kind: "note", id: n.id };
+            const item: DragItem = { kind: "note", id: n.id };
             draggedItemRef.current = item;
             // dragstart 동기 처리 중 setState로 DOM이 변경되면 일부 브라우저가
             // 드래그를 중단하므로, draggedItem 상태 갱신은 한 틱 미룬다.
@@ -249,6 +290,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           onContextMenu={(ev) => {
             ev.preventDefault();
             ev.stopPropagation();
+            if (openSelectionMenu(ev, isSelected)) return;
             setContextMenu({ kind: "note", id: n.id, x: ev.clientX, y: ev.clientY });
           }}
           onClick={(ev) => {
@@ -298,7 +340,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           }}
           onMouseLeave={clearHoverMeta}
           className={`flex cursor-pointer items-center gap-1 rounded py-1 pr-2 outline-none touch:min-h-11 touch:pr-0 ${
-            isActive
+            isSelected && multiSelected
+              ? selectedRow
+              : isActive
               ? "bg-black/[0.08] text-ink-900"
               : isSelected
                 ? "bg-black/[0.05] text-ink-900"
@@ -372,7 +416,10 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
       const closed = f.locked && !locksOpen;
       const expanded = expandedFolders.has(f.id) && !closed;
       const isRenaming = renaming?.kind === "folder" && renaming.id === f.id;
-      const isDragging = draggedItem?.kind === "folder" && draggedItem.id === f.id;
+      const isSelected = selectedFolderIds.has(f.id);
+      const isDragging =
+        (draggedItem?.kind === "folder" && draggedItem.id === f.id) ||
+        (draggedItem?.kind === "multi" && draggedItem.folderIds.includes(f.id));
       const isDropTarget = folderDropHoverId === f.id;
       items.push(
         <li
@@ -404,6 +451,8 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           }}
         >
           <div
+            data-tree-row="folder"
+            data-tree-id={f.id}
             draggable={!isRenaming}
             onDragStart={(ev) => {
               if (isRenaming) {
@@ -411,6 +460,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                 return;
               }
               ev.stopPropagation();
+              if (startMultiDrag(ev, isSelected)) return;
               ev.dataTransfer.setData(DND_MIME_FOLDER, f.id);
               ev.dataTransfer.setData("text/plain", f.id);
               ev.dataTransfer.effectAllowed = "move";
@@ -427,10 +477,15 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             onContextMenu={(ev) => {
               ev.preventDefault();
               ev.stopPropagation();
+              if (openSelectionMenu(ev, isSelected)) return;
               setContextMenu({ kind: "folder", id: f.id, x: ev.clientX, y: ev.clientY });
             }}
-            onClick={() => {
+            onClick={(ev) => {
               if (isRenaming) return;
+              if (ev.ctrlKey || ev.metaKey) {
+                toggleFolderSelected(f.id);
+                return;
+              }
               if (closed) {
                 openLockedFolder(f.id);
                 return;
@@ -461,7 +516,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             }}
             onMouseLeave={clearHoverMeta}
             /* 위아래 테두리 1px 씩을 더해 폴더 한 줄이 24px 이 된다. 터치 화면은 누르기 쉽게 44px 그대로. */
-            className={`group flex h-[22px] items-center gap-1 rounded pr-1 hover:bg-black/5 touch:h-auto touch:min-h-11 touch:py-1 touch:pr-0 ${
+            className={`group flex h-[22px] items-center gap-1 rounded pr-1 touch:h-auto touch:min-h-11 touch:py-1 touch:pr-0 ${
+              isSelected ? selectedRow : "hover:bg-black/5"
+            } ${
               isDragging ? "opacity-40" : ""
             }`}
             style={{ paddingLeft: 4 }}
@@ -563,6 +620,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             </button>
           </div>
           <div
+            data-tree-collapsed={expanded ? undefined : ""}
             className="grid transition-[grid-template-rows,opacity] duration-200 ease-out"
             style={{
               gridTemplateRows: expanded ? "1fr" : "0fr",
@@ -631,10 +689,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     !!draggedItem &&
     ((draggedItem.kind === "note" &&
       (notes.find((n) => n.id === draggedItem.id)?.folder_id ?? null) != null) ||
-      (draggedItem.kind === "note-multi" &&
-        draggedItem.ids.some(
-          (id) => (notes.find((n) => n.id === id)?.folder_id ?? null) != null,
-        )) ||
+      (draggedItem.kind === "multi" &&
+        (draggedItem.noteIds.some((id) => (notes.find((n) => n.id === id)?.folder_id ?? null) != null) ||
+          draggedItem.folderIds.some((id) => (folderOptions.find((f) => f.id === id)?.parent_id ?? null) != null))) ||
       (draggedItem.kind === "folder" &&
         (folderOptions.find((f) => f.id === draggedItem.id)?.parent_id ?? null) !=
           null));
@@ -732,19 +789,27 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
         </span>
       </header>
 
+      {/* 오른쪽 여백은 끌어서 여러 개를 고르기 시작하는 자리다. */}
       <ul
-        className={`scrollbar-subtle relative z-[1] flex-1 overflow-y-auto px-1 py-1 ${
+        ref={listRef}
+        tabIndex={-1}
+        onPointerDown={onMarqueeStart}
+        className={`scrollbar-subtle relative z-[1] flex-1 overflow-y-auto py-1 pl-1 pr-6 !outline-none touch:pr-1 ${
           rootDropActive && draggedItem ? "bg-sky-50/60" : ""
         }`}
         onContextMenu={(ev) => {
           ev.preventDefault();
+          if (multiSelected) {
+            setContextMenu({ kind: "selection", x: ev.clientX, y: ev.clientY });
+            return;
+          }
           if (archiveView) return;
           setContextMenu({ kind: "blank", x: ev.clientX, y: ev.clientY });
         }}
         onDragOver={(ev) => {
           const mime =
             dndHasMime(ev.dataTransfer, DND_MIME_NOTE) ||
-            dndHasMime(ev.dataTransfer, DND_MIME_NOTE_MULTI) ||
+            dndHasMime(ev.dataTransfer, DND_MIME_MULTI) ||
             dndHasMime(ev.dataTransfer, DND_MIME_FOLDER);
           if (!mime && !draggedItemRef.current) return;
           ev.preventDefault();
@@ -762,6 +827,11 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           dropOnto(ev, null);
         }}
       >
+        <li
+          ref={boxRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute z-[6] hidden list-none rounded-sm border border-sky-500 bg-sky-400/20"
+        />
         {listStatus === "loading" ? (
           <li role="status" className="list-none px-3 py-8 text-center text-[13px] text-ink-900/45">
             노트를 불러오는 중입니다.
@@ -782,7 +852,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                   onDragOver={(ev) => {
                     const mime =
                       dndHasMime(ev.dataTransfer, DND_MIME_NOTE) ||
-                      dndHasMime(ev.dataTransfer, DND_MIME_NOTE_MULTI) ||
+                      dndHasMime(ev.dataTransfer, DND_MIME_MULTI) ||
                       dndHasMime(ev.dataTransfer, DND_MIME_FOLDER);
                     if (!mime && !draggedItemRef.current) return;
                     ev.preventDefault();
@@ -909,7 +979,11 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
       </ul>
 
       <footer className="touch-targets flex items-center touch:py-0 touch:text-[13px] justify-between border-t border-ink-900/10 px-3 py-1.5 text-[11px] text-ink-900/45">
-        <span>{usage ? formatBytes(usage.total_bytes) : "저장소"}</span>
+        <span role="status">
+          {bulkProgress
+            ? `처리하는 중 ${bulkProgress.done} / ${bulkProgress.total}`
+            : usage ? formatBytes(usage.total_bytes) : "저장소"}
+        </span>
         {mode === "trash" ? (
           <button
             type="button"

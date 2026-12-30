@@ -56,7 +56,7 @@ export function compareName(a: string, b: string): number {
 }
 
 export const DND_MIME_NOTE = "application/x-memo-note";
-export const DND_MIME_NOTE_MULTI = "application/x-memo-note-multi";
+export const DND_MIME_MULTI = "application/x-memo-multi";
 export const DND_MIME_FOLDER = "application/x-memo-folder";
 
 /** dragover에서는 getData 불가할 수 있으므로 types 배열만 검사한다. */

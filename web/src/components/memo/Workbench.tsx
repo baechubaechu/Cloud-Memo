@@ -589,6 +589,7 @@ export function MemoWorkbench({
   }, [notes, activeNoteId, title]);
 
   // ---------- 사이드바 트리 ----------
+  const showTree = isTreeMode(mode) && !debouncedQuery;
   const {
     expandedFolders,
     setExpandedFolders,
@@ -606,6 +607,10 @@ export function MemoWorkbench({
     rootDropActive,
     setRootDropActive,
     selectedNoteIds,
+    selectedFolderIds,
+    setSelection,
+    toggleFolderSelected,
+    bulkProgress,
     folderOptions,
     allFoldersExpanded,
     toggleExpandAllFolders,
@@ -619,6 +624,8 @@ export function MemoWorkbench({
     handleNoteContextDelete,
     handleDeleteFolder,
     handleArchiveFolder,
+    handleArchiveSelection,
+    handleDeleteSelection,
     childrenOf,
     notesInFolder,
     handleSelectNote,
@@ -629,6 +636,7 @@ export function MemoWorkbench({
   } = useSidebarTree({
     token,
     mode,
+    showTree,
     folders,
     notes,
     notesWithLiveTitle,
@@ -1223,7 +1231,6 @@ export function MemoWorkbench({
   );
 
   // ---------- 폴더 트리 빌드 ----------
-  const showTree = isTreeMode(mode) && !debouncedQuery;
   // 폴더 트리 / 검색 / DnD / 멀티선택은 ./WorkbenchSidebar 로 분리. 상태와 핸들러
   // 는 ./useSidebarTree 가 들고 있고, 이 컴포넌트는 props 로만 표시한다. (renderNoteRow,
   // renderTreeItems, sidebarCard JSX, 그리고 두 개의 작은 derived 값
@@ -1287,6 +1294,10 @@ export function MemoWorkbench({
       onRetryList={sidebarHandlers.retryList}
       activeNoteId={activeNoteId}
       selectedNoteIds={selectedNoteIds}
+      selectedFolderIds={selectedFolderIds}
+      setSelection={setSelection}
+      toggleFolderSelected={toggleFolderSelected}
+      bulkProgress={bulkProgress}
       setSelectedFolderId={setSelectedFolderId}
       handleSelectNote={handleSelectNote}
       loadNote={sidebarHandlers.loadNote}
@@ -1632,6 +1643,10 @@ export function MemoWorkbench({
           onDeleteFolder={(id) => void handleDeleteFolder(id)}
           archiveView={mode === "archive"}
           onArchiveFolder={(id, archived) => void handleArchiveFolder(id, archived)}
+          selectedCount={selectedNoteIds.size + selectedFolderIds.size}
+          onArchiveSelection={handleArchiveSelection}
+          onDeleteSelection={handleDeleteSelection}
+          onClearSelection={() => setSelection(new Set(), new Set())}
           lockState={folderLock.lockState}
           onLockFolder={(id) => void folderLock.lockFolder(id)}
           onOpenLockedFolder={sidebarHandlers.openLockedFolder}

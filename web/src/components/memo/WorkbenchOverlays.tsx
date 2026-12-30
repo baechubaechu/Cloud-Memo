@@ -29,6 +29,11 @@ type ContextMenuProps = {
   archiveView: boolean;
   /** 폴더 우클릭 → 폴더째 아카이브에 넣기(true), 꺼내기(false) */
   onArchiveFolder: (folderId: string, archived: boolean) => void;
+  /** 여러 개를 고르고 그중 하나를 우클릭 → 고른 것 전부에 */
+  selectedCount: number;
+  onArchiveSelection: (archived: boolean) => void;
+  onDeleteSelection: () => void;
+  onClearSelection: () => void;
   /** 폴더 잠금 (./useFolderLock) */
   lockState: (folderId: string) => FolderLockState;
   onLockFolder: (folderId: string) => void;
@@ -59,6 +64,10 @@ export function ContextMenu({
   onDeleteFolder,
   archiveView,
   onArchiveFolder,
+  selectedCount,
+  onArchiveSelection,
+  onDeleteSelection,
+  onClearSelection,
   lockState,
   onLockFolder,
   onOpenLockedFolder,
@@ -109,6 +118,40 @@ export function ContextMenu({
             }}
           >
             새 폴더
+          </button>
+        </>
+      ) : target.kind === "selection" ? (
+        <>
+          <p className="px-3 py-1 text-[12px] text-ink-900/55">{selectedCount}개 선택됨</p>
+          <button
+            type="button"
+            className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+            onClick={() => {
+              onClose();
+              onArchiveSelection(!archiveView);
+            }}
+          >
+            {archiveView ? "아카이브에서 꺼내기" : "아카이브에 넣기"}
+          </button>
+          <button
+            type="button"
+            className="block w-full px-3 py-1.5 text-left hover:bg-black/5"
+            onClick={() => {
+              onClose();
+              onClearSelection();
+            }}
+          >
+            선택 해제
+          </button>
+          <button
+            type="button"
+            className="block w-full px-3 py-1.5 text-left text-red-600 hover:bg-red-50"
+            onClick={() => {
+              onClose();
+              onDeleteSelection();
+            }}
+          >
+            삭제
           </button>
         </>
       ) : target.kind === "folder" ? (

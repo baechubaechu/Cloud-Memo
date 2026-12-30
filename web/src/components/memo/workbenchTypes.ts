@@ -46,6 +46,8 @@ export type SlashMenuState = {
 export type ContextMenuTarget =
   | { kind: "folder"; id: string; x: number; y: number }
   | { kind: "note"; id: string; x: number; y: number }
+  /** 여러 개를 고른 상태에서 그중 하나를 우클릭했을 때. */
+  | { kind: "selection"; x: number; y: number }
   | { kind: "blank"; x: number; y: number };
 
 /** 사이드바 트리 위에 1초 호버 후 뜨는 메타 툴팁. */
@@ -95,14 +97,14 @@ export type SlashCommand = {
 
 /**
  * 사이드바 트리에서 드래그 중인 항목. dragstart 시 dataTransfer 에 박는 mime
- * (DND_MIME_NOTE / DND_MIME_NOTE_MULTI / DND_MIME_FOLDER) 와 별개로, 컴포넌트
+ * (DND_MIME_NOTE / DND_MIME_MULTI / DND_MIME_FOLDER) 와 별개로, 컴포넌트
  * 내부 상태로도 들고 다녀서 dragover / drop 핸들러가 즉시 동기 판단을 할 수
  * 있게 한다.
  */
 export type DragItem =
   | { kind: "folder"; id: string }
   | { kind: "note"; id: string }
-  | { kind: "note-multi"; ids: string[] };
+  | { kind: "multi"; noteIds: string[]; folderIds: string[] };
 
 /** 사이드바 인라인 새 폴더 생성 상태. parentId=null 이면 루트. */
 export type CreatingFolderState = { parentId: string | null; draft: string } | null;
