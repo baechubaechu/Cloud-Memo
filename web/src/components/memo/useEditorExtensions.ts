@@ -105,13 +105,13 @@ export function useEditorExtensions(options: Options) {
     [handleApiError, reloadNotes, folders, setError],
   );
 
-  // 위키링크 클릭 → 같은 제목 노트로 이동. 없으면 그 자리에서 만든다.
+  // 위키링크 클릭 → 같은 제목 노트로 이동. 없으면 그 자리에서 만든다. sourceFolder 는 링크가 적힌 노트의 폴더.
   const navigateToWikilink = useCallback(
-    async (rawTitle: string, newTab = false) => {
+    async (rawTitle: string, newTab = false, sourceFolder = activeNoteRef.current?.folder_id ?? null) => {
       const openNote = (id: string) => loadNote(id, newTab ? (state) => openTab(state, id) : undefined);
       const title = rawTitle.trim();
       if (!title) return;
-      const matches = resolveLink(title, linkCandidates, activeNoteRef.current?.folder_id ?? null);
+      const matches = resolveLink(title, linkCandidates, sourceFolder);
       if (matches.length > 1) {
         setError(`'${title}' 링크에 여러 노트가 해당합니다. 선택창에서 폴더 경로를 골라 다시 연결해 주세요.`);
         return;
@@ -122,7 +122,7 @@ export function useEditorExtensions(options: Options) {
           return;
         }
         if (isSameNoteLink(title)) return;
-        const target = newLinkTarget(linkTargetWithoutSuffix(title), activeNoteRef.current?.folder_id ?? null, folders);
+        const target = newLinkTarget(linkTargetWithoutSuffix(title), sourceFolder, folders);
         const location = linkCreationLocation(target, folders);
         if (!location) {
           setError("링크의 폴더 경로를 찾을 수 없거나 같은 경로가 여러 개 있습니다.");
