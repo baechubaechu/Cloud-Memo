@@ -1,4 +1,5 @@
 import { wikilinkDisplayLabel } from "./wikilinkPaths";
+import { findWhen } from "./todoWhen";
 
 export function escapeHtml(s: string): string {
   return s
@@ -111,7 +112,8 @@ function renderAttachmentPlaceholderHtml(m: AttachmentMarker): string {
 /** `*기울임*`. `3*4*5` 나 `*.ts` 같은 글은 건드리지 않는다. 앞 글자를 함께 잡는다. */
 const ITALIC = /(^|[^\w*\\])\*((?![\s*])[^*\n]*[^\s*])\*(?![\w*])/g;
 
-export function renderInlineMarkdown(s: string): string {
+/** when 이면 할 일의 날짜 표시(`@1/10`)에 색을 입힌다. */
+export function renderInlineMarkdown(s: string, when = false): string {
   // 위키링크는 자리표시자로 빼 두었다가 마지막에 넣는다. 그대로 두면 아래의 굵게·코드
   // 변환이 링크 태그의 속성 안까지 들어가 HTML 이 깨지고 엉뚱한 노트로 이동한다.
   // 옵시디언의 노트 끼워 넣기(`![[노트]]`)는 아직 펼치지 않고 링크로 보여 준다.
@@ -124,7 +126,12 @@ export function renderInlineMarkdown(s: string): string {
     );
     return `\uE000${links.length - 1}\uE001`;
   });
-  let out = escapeHtml(masked);
+  let dated = masked;
+  for (const tag of when ? findWhen(masked).reverse() : []) {
+    links.push(`<span class="memo-when">${escapeHtml(masked.slice(tag.from, tag.to))}</span>`);
+    dated = `${dated.slice(0, tag.from)}\uE000${links.length - 1}\uE001${dated.slice(tag.to)}`;
+  }
+  let out = escapeHtml(dated);
   // Markdown link: [text](url)
   out = out.replace(
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
@@ -242,14 +249,14 @@ export function renderMarkdownLineHtml(line: string): string {
     const checkedAttr = checklist.checked ? ' aria-checked="true" data-checked="true"' : ' aria-checked="false"';
     const mark = checklist.checked ? "✓" : "";
     const textCls = checklist.checked ? "line-through text-ink-900/45" : "text-ink-900";
-    return `<span class="memo-checklist-line inline-flex items-start gap-2 align-top"><button type="button" role="checkbox"${checkedAttr} class="memo-checklist-box mt-[5px] grid h-4 w-4 shrink-0 place-items-center rounded border border-ink-900/25 bg-white text-[11px] leading-none text-white data-[checked=true]:border-emerald-500 data-[checked=true]:bg-emerald-500" data-checklist-toggle="1">${mark}</button><span class="${textCls}">${renderInlineMarkdown(checklist.text)}</span></span>`;
+    return `<span class="memo-checklist-line inline-flex items-start gap-2 align-top"><button type="button" role="checkbox"${checkedAttr} class="memo-checklist-box mt-[5px] grid h-4 w-4 shrink-0 place-items-center rounded border border-ink-900/25 bg-white text-[11px] leading-none text-white data-[checked=true]:border-emerald-500 data-[checked=true]:bg-emerald-500" data-checklist-toggle="1">${mark}</button><span class="${textCls}">${renderInlineMarkdown(checklist.text, !checklist.checked)}</span></span>`;
   }
   const heading = line.match(/^(#{1,6})\s+(.+)$/);
   // 크기와 여백은 줄 전체에 붙는 headingLevelClass 가 정한다 (편집 중인 줄과 같은 규칙).
   if (heading) return renderInlineMarkdown(heading[2]);
   const list = parseListLine(line);
   if (list) {
-    return `<span class="memo-list-prefix">${escapeHtml(list.marker)}</span>${renderInlineMarkdown(list.text)}`;
+    return `<span class="memo-list-prefix">${escapeHtml(list.marker)}</span>${renderInlineMarkdown(list.text, true)}`;
   }
   if (line.startsWith("> ")) {
     return `<span class="border-l-2 border-ink-900/20 pl-2 text-ink-900/75">${renderInlineMarkdown(line.slice(2))}</span>`;

@@ -195,21 +195,33 @@ export type AgentWrite = {
   undone_at: string | null;
 };
 
-/** 데일리 노트가 있는 날 하루. */
-export type CalendarDay = {
-  date: string;
-  note: { id: string; title: string };
-  todos: {
-    line_index: number;
-    text: string;
-    checked: boolean;
-    /** false 면 "Todos" 제목 아래의 일반 글머리표. */
-    checkbox: boolean;
-  }[];
+export type DayTodo = {
+  line_index: number;
+  /** 줄에 적힌 글 그대로. 줄을 고칠 때 견준다. 화면에는 label 을 보인다. */
+  text: string;
+  checked: boolean;
+  /** false 면 "Todos" 제목 아래의 일반 글머리표. */
+  checkbox: boolean;
+  /** 날짜와 반복 표시(`@1/10`)를 뺀 글. */
+  label: string;
+  /** on: start 그날, until: end 까지, from: start 부터, range: start~end. */
+  when: { kind: "on" | "until" | "from" | "range"; start: string | null; end: string | null } | null;
+  /** "14:00" */
+  time: string | null;
+  /** "매주 월" */
+  repeat: string | null;
+  /** 옆에 작게 보일 남은 날, 며칠째, 반복, 시각. */
+  badge: { text: string; tone: "late" | "soon" | "plain" } | null;
 };
 
+/** date 의 노트에는 없지만 그날의 할 일. 적힌 노트는 note_id. upcoming 이면 앞으로 돌아올 반복이라 체크할 수 없다. */
+export type DueTodo = DayTodo & { date: string; note_id: string; note_date: string; upcoming: boolean };
+
+/** 데일리 노트가 있는 날 하루. */
+export type CalendarDay = { date: string; note: { id: string; title: string }; todos: DayTodo[] };
+
 /** configured 가 false 면 "오늘 노트" 템플릿이 아직 없어 데일리 노트를 알 수 없다. */
-export type CalendarDays = { configured: boolean; days: CalendarDay[] };
+export type CalendarDays = { configured: boolean; days: CalendarDay[]; due: DueTodo[] };
 
 export type CalendarEvent = {
   id: string;
@@ -479,8 +491,8 @@ async function searchNotes(token: string, q: string, opts: { trash?: boolean; ar
   return fetchJson(`/api/search?${sp}`, {}, token) as Promise<NoteListItem[]>;
 }
 
-/** 지난 데일리 노트의 못 끝낸 할 일을 더한 본문. 저장하지 않는다. */
-async function carryDailyTodos(token: string, payload: { date: string; content: string }) {
+/** 지난 데일리 노트의 못 끝낸 할 일과 날짜·반복을 적은 그날의 할 일을 더한 본문. carry 가 false 면 뒤의 것만. 저장하지 않는다. */
+async function carryDailyTodos(token: string, payload: { date: string; content: string; carry?: boolean }) {
   return fetchJson(
     "/api/notes/daily/carry",
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) },

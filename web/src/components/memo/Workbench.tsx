@@ -1615,10 +1615,10 @@ export function MemoWorkbench({
                     onClose={() => setCalendarOpen(false)}
                     onOpenNote={(id) => void showNote(id)}
                     onCreateNote={(day) => void handleOpenDailyNote(dayToDate(day))}
-                    onToggleTodo={(note, todo) => {
-                      calendar.markTodo(note.id, todo.line_index, !todo.checked);
+                    onToggleTodo={(noteId, todo) => {
+                      calendar.markTodo(noteId, todo.line_index, !todo.checked);
                       void toggleTodoFromPanel({
-                        id: `${note.id}:${todo.line_index}`, noteId: note.id, lineIndex: todo.line_index, text: todo.text,
+                        id: `${noteId}:${todo.line_index}`, noteId, lineIndex: todo.line_index, text: todo.text,
                       }).then(calendar.reloadDays);
                     }}
                     confirm={askConfirm}

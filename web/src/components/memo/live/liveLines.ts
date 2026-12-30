@@ -4,7 +4,7 @@
 // 어긋난다 (scripts/test_editor_browser.cjs 가 두 에디터의 줄 위치를 비교한다).
 import { type EditorState, type Range, type Text } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
-import { blocksOf, editingField } from "../editorDecorations";
+import { blocksOf, editingField, whenMarks } from "../editorDecorations";
 import {
   headingLevelClass,
   listIndent,
@@ -180,6 +180,7 @@ function decorateLine(
       if (check.checked && line.to > start) {
         out.push(Decoration.mark({ class: "memo-checklist-text-checked" }).range(start, line.to));
       }
+      if (!check.checked) out.push(...whenMarks(check.text, start));
     } else if (list) {
       out.push(
         Decoration.line({ class: "memo-list-line", attributes: { style: `--memo-list-indent: ${listIndent(list)}` } }).range(from),
@@ -188,6 +189,7 @@ function decorateLine(
           from,
           from + list.prefixLen,
         ),
+        ...whenMarks(list.text, from + list.prefixLen),
       );
     } else if (quote) {
       out.push(lineClass("memo-live-quote").range(from));

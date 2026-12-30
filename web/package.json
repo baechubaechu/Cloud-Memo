@@ -7,7 +7,7 @@
     "build": "next build",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node ../scripts/test_calendar_dates.cjs && node ../scripts/test_device_storage.cjs && node ../scripts/test_offline_api.cjs && node ../scripts/test_note_tabs.cjs && node ../scripts/test_markdown_blocks.cjs && node ../scripts/test_limit_concurrency.cjs && node ../scripts/test_template_shortcuts.cjs && node ../scripts/test_quick_open.cjs && node ../scripts/test_live_syntax.cjs && node ../scripts/test_template_variables.cjs && node ../scripts/test_wikilink_paths.cjs && node ../scripts/test_widget.cjs"
+    "test": "node ../scripts/test_calendar_dates.cjs && node ../scripts/test_device_storage.cjs && node ../scripts/test_offline_api.cjs && node ../scripts/test_note_tabs.cjs && node ../scripts/test_markdown_blocks.cjs && node ../scripts/test_limit_concurrency.cjs && node ../scripts/test_template_shortcuts.cjs && node ../scripts/test_quick_open.cjs && node ../scripts/test_live_syntax.cjs && node ../scripts/test_template_variables.cjs && node ../scripts/test_wikilink_paths.cjs && node ../scripts/test_widget.cjs && node ../scripts/test_todo_when.cjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.1",

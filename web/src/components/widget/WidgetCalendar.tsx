@@ -3,9 +3,10 @@
 // 작을 때는 점으로만 알리고 내용은 칸에 마우스를 올리면 나온다.
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CalendarDay, CalendarEvent } from "@/lib/api";
+import type { CalendarDay, CalendarEvent, DueTodo } from "@/lib/api";
 import { IconArrowLeft, IconArrowRight, IconCalendar } from "../memo/Icons";
 import { WEEKDAYS, addMonths, eventTime, groupByDay, monthLabel } from "../memo/calendarDates";
+import { todosOf, type ShownTodo } from "../memo/todoWhen";
 
 // 가로로 넓은 창에서는 할 일과 달력을 나란히 둔다. 한 칸의 높이(--cell)는 여섯 주짜리 달도 할 일을
 // 밀어내지 않게 창 높이로도 막는다. 글자 크기는 칸을 따른다.
@@ -20,12 +21,13 @@ const TEXT_HEIGHT = 54;
 const NUMBER_HEIGHT = 22;
 const LINE_HEIGHT = 16;
 
-export function WidgetCalendar({ month, today, cells, days, events, buttonClass, onMonth, onOpen }: {
+export function WidgetCalendar({ month, today, cells, days, due, events, buttonClass, onMonth, onOpen }: {
   /** 보이는 달의 1일. */
   month: string;
   today: string;
   cells: string[];
   days: ReadonlyMap<string, CalendarDay> | null;
+  due: DueTodo[];
   events: CalendarEvent[];
   buttonClass: string;
   onMonth: (month: string) => void;
@@ -70,6 +72,7 @@ export function WidgetCalendar({ month, today, cells, days, events, buttonClass,
             key={cell}
             day={cell}
             row={days?.get(cell)}
+            todos={todosOf(cell, days?.get(cell), due)}
             events={byDay.get(cell) ?? []}
             inMonth={cell.slice(0, 7) === month.slice(0, 7)}
             isToday={cell === today}
@@ -82,22 +85,24 @@ export function WidgetCalendar({ month, today, cells, days, events, buttonClass,
   );
 }
 
-function DayCell({ day, row, events, inMonth, isToday, room, onOpen }: {
+function DayCell({ day, row, todos, events, inMonth, isToday, room, onOpen }: {
   day: string;
   row: CalendarDay | undefined;
+  todos: ShownTodo[];
   events: CalendarEvent[];
   inMonth: boolean;
   isToday: boolean;
   room: number;
   onOpen: () => void;
 }) {
-  const open = row?.todos.filter((todo) => !todo.checked) ?? [];
+  const open = todos.filter((todo) => !todo.checked);
+  const textOf = (todo: ShownTodo) => (todo.time ? `${todo.time} ${todo.label}` : todo.label);
   const lines = [
     ...events.map((event) => ({ key: `${event.source_id}:${event.id}:${event.start}`, color: event.color, text: event.title })),
-    ...open.map((todo) => ({ key: `todo:${todo.line_index}`, color: null, text: todo.text })),
+    ...open.map((todo) => ({ key: `todo:${todo.note_id}:${todo.line_index}`, color: null, text: textOf(todo) })),
   ];
   const shown = lines.length <= room ? lines : lines.slice(0, room - 1);
-  const details = [...events.map((event) => `${eventTime(event, day)} ${event.title}`), ...open.map((todo) => `□ ${todo.text}`)];
+  const details = [...events.map((event) => `${eventTime(event, day)} ${event.title}`), ...open.map((todo) => `□ ${textOf(todo)}`)];
   const label = [
     `${day}${row ? " 노트 열기" : ""}`,
     events.length ? `일정 ${events.length}개` : "",
@@ -141,7 +146,7 @@ function DayCell({ day, row, events, inMonth, isToday, room, onOpen }: {
   }
 
   const dots = [
-    ...(row ? [open.length ? "#d97706" : "rgb(var(--ink-900, 16 23 39) / 0.35)"] : []),
+    ...(row || open.length ? [open.length ? "#d97706" : "rgb(var(--ink-900, 16 23 39) / 0.35)"] : []),
     ...events.slice(0, 2).map((event) => event.color),
   ];
   return (
