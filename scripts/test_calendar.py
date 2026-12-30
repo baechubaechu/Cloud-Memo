@@ -148,10 +148,7 @@ def main() -> None:
             assert today("[[a/치과|병원]] 전화 @내일 14:00") == today("그냥 한 줄", kind="line") == today("그냥 한 줄", kind="line") == first
             assert client.get(f"/api/notes/{first}").json()["content"] == "- [ ] [[a/치과|병원]] 전화 @내일 14:00\n그냥 한 줄\n"
             assert client.post("/api/calendar/today", json={"text": "  "}).status_code == 400
-            rings = client.get("/api/calendar/reminders").json()["reminders"]
-            ring = rings[-1]
-            # Also one hour before, unless that passed already.
-            assert all(r["at"] == ring["at"] - 3_600_000 and r["label"] == "14:00 예정 · 병원 전화" for r in rings[:-1]) and len(rings) <= 2, rings
+            [ring] = client.get("/api/calendar/reminders").json()["reminders"]
             assert (ring["label"], ring["time"], ring["note_id"], ring["line_index"], ring["can_check"]) == ("병원 전화", "14:00", first, 0, True), ring
             assert 0 < ring["at"] / 1000 - time.time() < 48 * 3600
 

@@ -119,32 +119,19 @@ def _rings_on(todo: DatedTodo, day: date) -> bool:
     return when.shows_on(day)
 
 
-AHEAD = timedelta(hours=1)
-# 미리 알림을 목록에 남겨 두는 시간. 폰은 알람이 울린 뒤에 목록을 다시 읽고, 그 알람이 몇 분 늦을 수 있다.
-AHEAD_KEPT = timedelta(minutes=15)
-
-
-def reminders(db: Session, user: User, start: datetime, end: datetime, now: datetime) -> list[dict]:
-    """start~end 에 알릴, 시각을 적은 안 끝낸 할 일. 시각순. 세 시각은 같은 시간대(DAILY_TIMEZONE)다.
-
-    하루만 알리는 것(@1/10, @~1/10)은 한 시간 전에도 알린다. 미리 알림은 놓쳤으면 뒤늦게 알리지 않는다."""
-    days = [start.date() + timedelta(days=i) for i in range(((end + AHEAD).date() - start.date()).days + 1)]
+def reminders(db: Session, user: User, start: datetime, end: datetime) -> list[dict]:
+    """start~end 에 알릴, 시각을 적은 안 끝낸 할 일. 시각순. 두 시각은 같은 시간대(DAILY_TIMEZONE)다."""
+    days = [start.date() + timedelta(days=i) for i in range((end.date() - start.date()).days + 1)]
     rows = []
-    for todo in dated_todos(db, user, (end + AHEAD).date() + DAY):
+    for todo in dated_todos(db, user, end.date() + DAY):
         if not todo.when.time:
             continue
         label = text_with_link_names(todo.when.label)
         for day in days:
             at = datetime.combine(day, time.fromisoformat(todo.when.time), tzinfo=start.tzinfo)
-            if not _rings_on(todo, day):
-                continue
-            rings = [(at, label)] if start <= at <= end else []
-            once = todo.repeat is None and todo.when.kind in ("on", "until")
-            if once and max(start, now - AHEAD_KEPT) <= at - AHEAD <= end:
-                rings.append((at - AHEAD, f"{todo.when.time} 예정 · {label}"))
-            for ring_at, ring_label in rings:
+            if start <= at <= end and _rings_on(todo, day):
                 rows.append({
-                    "at": int(ring_at.timestamp() * 1000), "time": todo.when.time, "label": ring_label, "note_id": str(todo.note.id),
+                    "at": int(at.timestamp() * 1000), "time": todo.when.time, "label": label, "note_id": str(todo.note.id),
                     "line_index": todo.item["line_index"], "text": todo.item["text"],
                     # 지난번 줄뿐인 반복은 체크할 줄이 아직 없다.
                     "can_check": todo.repeat is None or todo.day >= day,
