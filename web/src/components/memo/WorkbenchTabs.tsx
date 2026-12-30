@@ -29,6 +29,16 @@ export function HistoryButtons({
   );
 }
 
+// 열린 탭은 아래 가로선을 덮고, 양옆 아래 모서리가 바깥으로 휘어 노트 바탕과 이어진다 (옵시디언과 같은 모양).
+// 휘는 조각은 막대 색 네모의 한 모서리를 둥글리고, 그 바깥을 노트 색 그림자로 채운 것이다.
+const FLARE =
+  "before:pointer-events-none before:absolute before:bottom-0 before:-left-2 before:h-2 before:w-2 before:rounded-br-lg before:border-b before:border-r before:border-ink-900/10 before:bg-ribbon before:shadow-[3px_3px_0_0_rgb(var(--surface,255_255_255))] " +
+  "after:pointer-events-none after:absolute after:bottom-0 after:-right-2 after:h-2 after:w-2 after:rounded-bl-lg after:border-b after:border-l after:border-ink-900/10 after:bg-ribbon after:shadow-[-3px_3px_0_0_rgb(var(--surface,255_255_255))]";
+const ACTIVE_TAB = `z-[1] rounded-t-lg border border-b-0 border-ink-900/10 bg-white text-ink-900 ${FLARE}`;
+// 열리지 않은 탭은 이름만 보이고, 마우스를 올리면 가로선 위에 뜬 바탕이 나온다.
+const IDLE_TAB =
+  "isolate border border-b-0 border-transparent before:absolute before:inset-x-0.5 before:bottom-1 before:top-0 before:-z-[1] before:rounded-md hover:before:bg-black/5";
+
 type Props = {
   state: NoteTabsState;
   titleOf: (noteId: string) => string | undefined;
@@ -54,12 +64,12 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
     <nav
       aria-label="열린 탭"
       // 왼쪽 막대, 사이드바 검색칸, 오른쪽 패널의 첫 줄과 높이가 같아야 가로선이 한 줄로 이어진다.
-      className={`flex h-10 shrink-0 items-end border-b border-ink-900/10 bg-ribbon pl-1 text-ink-900/60 touch:h-[52px] ${
+      className={`relative flex h-10 shrink-0 items-end bg-ribbon text-ink-900/60 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-ink-900/10 touch:h-[52px] ${
         state.tabs.length > 1 ? "" : "compact:hidden"
       }`}
     >
       <span className="hidden self-center compact:flex">{historyButtons}</span>
-      <div className="flex h-full min-w-0 items-end gap-0.5 overflow-x-auto pt-1 [scrollbar-width:none]">
+      <div className="relative z-[1] flex h-full min-w-0 items-end gap-0.5 overflow-x-auto px-2 pt-1 [scrollbar-width:none]">
         {state.tabs.map((tab) => {
           const noteId = tabNote(tab);
           const screen = tabScreen(tab);
@@ -78,8 +88,8 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
                 ev.preventDefault();
                 onClose(tab.id);
               }}
-              className={`group flex h-full w-[180px] min-w-[96px] shrink items-center rounded-t-md border border-b-0 text-[13px] ${
-                active ? "border-ink-900/10 bg-white text-ink-900" : "border-transparent hover:bg-black/5"
+              className={`group relative flex h-full w-[180px] min-w-[96px] shrink items-center text-[13px] ${
+                active ? ACTIVE_TAB : IDLE_TAB
               }`}
             >
               <button
@@ -112,7 +122,7 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
         title="새 탭"
         aria-label="새 탭"
         onClick={onNewTab}
-        className="mx-1 grid h-7 w-7 shrink-0 place-items-center self-center rounded hover:bg-black/5 hover:text-ink-900 touch:h-11 touch:w-11"
+        className="mr-1 grid h-7 w-7 shrink-0 place-items-center self-center rounded hover:bg-black/5 hover:text-ink-900 touch:h-11 touch:w-11"
       >
         <IconPlus size={15} />
       </button>

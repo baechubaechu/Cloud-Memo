@@ -38,6 +38,8 @@ import {
   IconTrash,
   IconUndo,
 } from "./Icons";
+import type { Screen } from "./noteTabs";
+import { StartMenu } from "./StartMenu";
 import {
   OverlayDrawingLayer,
   penColor,
@@ -110,6 +112,8 @@ function slashMenuPosition({ x, y }: { x: number; y: number }): CSSProperties {
 export type WorkbenchEditorCardProps = {
   activeNote: NoteDetail | undefined;
   onNewNote: () => void;
+  onOpenQuick: () => void;
+  onOpenScreen: (screen: Screen) => void;
   /** 뒤로·앞으로 버튼. 작은 화면에서는 탭 줄에 있다. */
   historyButtons: ReactNode;
 
@@ -184,6 +188,8 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
   const {
     activeNote,
     onNewNote,
+    onOpenQuick,
+    onOpenScreen,
     historyButtons,
     noteMenuOpen,
     onCloseNoteMenu,
@@ -245,17 +251,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           {historyButtons}
           <span>새 탭</span>
         </div>
-        <div className="m-auto max-w-sm text-center space-y-3 rounded-2xl bg-white p-8 shadow-pane ring-1 ring-ink-900/10">
-          <p className="text-xs uppercase tracking-[0.3em] text-ink-900/35">시작</p>
-          <p className="text-lg font-semibold text-ink-900">메모를 선택하거나 새로 만들어 보세요.</p>
-          <button
-            type="button"
-            className="rounded-full bg-ink-900 px-5 py-2 text-sm font-semibold text-white"
-            onClick={onNewNote}
-          >
-            새 노트 만들기
-          </button>
-        </div>
+        <StartMenu onNewNote={onNewNote} onOpenQuick={onOpenQuick} onOpenScreen={onOpenScreen} />
       </section>
     );
   }

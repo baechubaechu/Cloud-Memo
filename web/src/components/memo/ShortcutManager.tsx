@@ -13,6 +13,7 @@ import { useModalDialog } from "./useModalDialog";
 
 const FIXED: Array<[string, string]> = [
   ["이름으로 노트 열기", "Ctrl/Cmd+O"],
+  ["새 노트 (설치한 앱에서만)", "Ctrl+N"],
   ["명령 찾기", "Ctrl/Cmd+K, Ctrl/Cmd+P"],
   ["본문: 굵게 / 기울임 / 체크박스", "Ctrl/Cmd+B / Ctrl/Cmd+I / Ctrl/Cmd+L"],
   ["본문: 날짜 넣기 / 시간 넣기 (시간은 설치한 앱에서만)", "Ctrl/Cmd+D / Ctrl/Cmd+T"],

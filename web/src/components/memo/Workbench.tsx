@@ -245,16 +245,18 @@ export function MemoWorkbench({
   const [quickOpen, setQuickOpen] = useState(false);
   const modalOpen = quickOpen || !!templateDialog || !!shortcutDialog || agentDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
   const palette = useCommandPalette({ suspended: modalOpen });
-  // Ctrl+O. 다른 창이 떠 있어도 브라우저의 파일 열기 창은 막는다.
+  // Ctrl+O 와 Ctrl+N. 다른 창이 떠 있어도 브라우저의 파일 열기 창과 새 창은 막는다.
   const closePalette = palette.close;
+  const newNoteRef = useRef<() => void>(() => {});
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.code !== "KeyO" || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return;
+      if ((ev.code !== "KeyO" && ev.code !== "KeyN") || !(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey) return;
       ev.preventDefault();
       ev.stopPropagation();
       if (modalOpen || ev.repeat) return;
       closePalette();
-      setQuickOpen(true);
+      if (ev.code === "KeyN") newNoteRef.current();
+      else setQuickOpen(true);
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
@@ -724,6 +726,13 @@ export function MemoWorkbench({
     setNoteMenuOpen(false);
     void goToTabs((state) => revealScreen(state, next));
   };
+
+  useEffect(() => {
+    newNoteRef.current = () => {
+      setDrawerOpen(false);
+      void handleNewNote();
+    };
+  });
 
   const tabActions = useTabActions({ tabs: noteTabs, goToTabs, activeNoteId, activeNote, suspended: modalOpen || palette.open });
 
@@ -1344,6 +1353,8 @@ export function MemoWorkbench({
     <WorkbenchEditorCard
       activeNote={activeNote}
       onNewNote={handleNewNote}
+      onOpenQuick={() => setQuickOpen(true)}
+      onOpenScreen={openScreen}
       historyButtons={historyButtons}
       noteMenuOpen={noteMenuOpen}
       onCloseNoteMenu={() => setNoteMenuOpen(false)}
