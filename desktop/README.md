@@ -17,6 +17,7 @@
 - 새 버전은 메모 창을 닫았거나 컴퓨터를 쓰지 않을 때 저절로 바뀐다. 알림 영역 메뉴의 「업데이트 확인」으로 바로 바꿀 수도 있다.
 - 위젯은 다른 창 아래에 있고 바탕화면 보기(Win+D)에서는 남는다. 날짜 줄을 끌면 옮겨지고 가장자리를 끌면 크기가 바뀐다.
 - 위젯 날짜 줄의 달 단추로 위젯만 밝거나 어둡게 할 수 있다. 처음에는 메모 창과 같다.
+- 달 단추 왼쪽의 막대로 위젯의 투명도를 바꾼다(0~80%). 메뉴의 막대와 같은 값이다. 위젯이 아주 좁으면 메뉴에만 있다.
 - 구글 캘린더 연결은 기본 브라우저에서 이어진다. 구글이 앱 안에 띄운 화면에서 로그인하는 것을 막기 때문이다.
 - 지우기: Windows 설정의 설치된 앱에서. 서버의 노트는 그대로다.
 
@@ -40,6 +41,7 @@ powershell -File desktop\test\smoke.ps1 -Exe out\build\CloudMemo.exe -Older <옛
 
 - 앱 → 화면: `window.cloudMemoHost.open("?note=<id>")`, `.save()`, `.busy()` (`web/src/components/memo/useAppLinks.ts`). 없으면 주소로 연다.
 - 화면 → 앱: `theme:dark` / `theme:light` 를 `chrome.webview.postMessage` 로 보내면 제목 줄과 창 바탕을 맞춘다. 메모 창과 위젯의 밝기는 따로 기억한다 (`web/src/lib/theme.ts`).
+- 화면 ↔ 앱: 위젯의 투명도. 화면이 `transparency?` 로 물으면 앱이 `transparency:30` 으로 답하고, 화면은 끄는 동안 `transparency:30`, 놓을 때 `transparency:30:save` 를 보낸다 (`TransparencySlider.tsx`, `WidgetForm.cs`).
 - 화면 → 앱: `reminders:` 로 시작하는 글로 알릴 할 일의 목록을 통째로 보낸다 (`web/src/lib/reminderMessage.ts` → `Reminders.cs`).
 - 화면 → 앱: 새 창으로 여는 메모 앱 주소는 메모 창이 받는다.
 - 위젯은 15초마다 변경 번호 한 줄만 묻고, 바뀌었을 때만 한 번의 요청으로 한 달을 읽는다. 구글 일정도 한 달을 한 번에, 5분마다 읽는다.

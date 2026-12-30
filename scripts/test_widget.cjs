@@ -66,4 +66,9 @@ const { reminderMessage } = load("lib/reminderMessage");
 assert.equal(reminderMessage([]), "reminders:");
 assert.equal(reminderMessage([{ at: 1, note_id: id, label: "가\t나\n다" }]), `reminders:\n1\t${id}\t가 나 다`);
 
+// 앱이 알려 주는 투명도 (desktop/WidgetForm.cs). 다른 말은 듣지 않는다.
+const { transparencyFrom } = load("components/widget/transparencyMessage");
+assert.equal(transparencyFrom("transparency:35"), 35);
+for (const other of ["transparency?", "transparency:35:save", "theme:dark", { a: 1 }, null]) assert.equal(transparencyFrom(other), null);
+
 console.log("PASS: widget todo insertion, app links, login return");

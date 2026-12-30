@@ -50,6 +50,9 @@ internal sealed class MemoView : Panel
     /// <summary>알릴 할 일의 목록이 왔다 (Reminders.cs).</summary>
     public event Action<string>? RemindersReceived;
 
+    /// <summary>위젯 화면의 투명도 막대에서 온 말 (WidgetForm.cs).</summary>
+    public event Action<string>? TransparencyReceived;
+
     /// <summary>위젯을 오른쪽 단추로 눌렀다.</summary>
     public event Action? MenuRequested;
 
@@ -112,6 +115,7 @@ internal sealed class MemoView : Panel
             try { message = args.TryGetWebMessageAsString(); }
             catch (ArgumentException) { return; } // 글자가 아닌 것
             if (message.StartsWith(Reminders.Prefix, StringComparison.Ordinal)) RemindersReceived?.Invoke(message);
+            if (_isWidget && message.StartsWith("transparency", StringComparison.Ordinal)) TransparencyReceived?.Invoke(message);
             if (message is not ("theme:dark" or "theme:light")) return;
             var dark = message == "theme:dark";
             if (_isWidget) _settings.WidgetDark = dark;
@@ -161,6 +165,9 @@ internal sealed class MemoView : Panel
         if (_web.CoreWebView2 is null) return false;
         return await _web.CoreWebView2.ExecuteScriptAsync($"window.cloudMemoHost?.{call} === true") == "true";
     }
+
+    /// <summary>화면에 한마디 보낸다. 화면이 아직 없으면 아무 일도 없다.</summary>
+    public void Tell(string message) => _web.CoreWebView2?.PostWebMessageAsString(message);
 
     public void FocusPage() => _web.Focus();
 

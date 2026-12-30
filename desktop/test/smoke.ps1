@@ -175,6 +175,13 @@ try {
   [void][W]::SetCursorPos(5, 5); Start-Sleep 1; Shot "4c-transparent"
   Check "desktop shows through" ((Pixel) -ne $solid)
   Check "transparency is remembered" ((Get-Content (Join-Path $data "settings.txt")) -match "^transparency=[1-9]")
+  Check "menu slider tells the page" (Seen "/told-$((Get-Content (Join-Path $data "settings.txt")) -match "^transparency=" -replace "=", ":")")
+
+  # 화면에 있는 막대로도 바뀌고 기억한다.
+  Click ($r.L + 150) ($r.T + 186)
+  Check "the page changes the transparency" (WaitUntil { [Math]::Abs([W]::Alpha($h) - 128) -le 1 } 5)
+  Check "transparency from the page is remembered" (WaitUntil { (Get-Content (Join-Path $data "settings.txt")) -contains "transparency=50" } 5)
+  $alpha = [W]::Alpha($h)
   Check "still stays on the desktop" (OnTopAtCenter $h)
 
   # 화면의 제목 줄을 끌어 옮긴다.
@@ -214,6 +221,7 @@ try {
   Check "starts again" (WaitUntil { Seen "/ready-widget" } 60)
   $again = Rect (Widget)
   Check "widget remembers its place" ($again.L -eq $moved.L -and $again.T -eq $moved.T)
+  Check "page learns the transparency at start" (WaitUntil { Seen "/told-transparency:50" } 10)
   Check "transparency survives a restart" ([W]::Alpha((Widget)) -eq $alpha)
   Start-Sleep 7; Check "does not remind twice after a restart" ((Reminded).Count -eq 2)
   Check "starts quietly with Windows" (-not [W]::IsWindowVisible((Memo)))

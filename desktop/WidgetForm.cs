@@ -35,6 +35,7 @@ internal sealed class WidgetForm : Form
         _view.ThemeChanged += dark => BackColor = MemoView.Paper(dark);
         _view.LinkOpened += link => LinkOpened?.Invoke(link);
         _view.RemindersReceived += message => RemindersReceived?.Invoke(message);
+        _view.TransparencyReceived += OnTransparencyMessage;
         _view.MenuRequested += () => MenuRequested?.Invoke();
         Controls.Add(_view);
         SetTransparency(settings.Transparency);
@@ -79,7 +80,29 @@ internal sealed class WidgetForm : Form
     }
 
     /// <summary>글자까지 창 전체가 함께 비친다.</summary>
-    public void SetTransparency(int percent) => Opacity = 1 - percent / 100.0;
+    public void SetTransparency(int percent)
+    {
+        Opacity = 1 - percent / 100.0;
+        _view.Tell($"transparency:{percent}");
+    }
+
+    /// <summary>
+    /// 화면의 막대: "transparency?" 는 지금 값을 묻는 것, "transparency:30" 은 끄는 중, "transparency:30:save" 는 놓은 것.
+    /// 끄는 중에는 화면에 되돌려 말하지 않는다. 늦게 닿은 옛 값이 막대를 되돌려 놓는다.
+    /// </summary>
+    private void OnTransparencyMessage(string message)
+    {
+        if (message == "transparency?")
+        {
+            _view.Tell($"transparency:{_settings.Transparency}");
+            return;
+        }
+        var parts = message.Split(':');
+        if (parts.Length < 2 || !int.TryParse(parts[1], out var percent)) return;
+        percent = Math.Max(0, Math.Min(Settings.MaxTransparency, percent));
+        Opacity = 1 - percent / 100.0;
+        if (parts.Length == 3 && parts[2] == "save") _settings.Transparency = percent;
+    }
 
     public void ResetPlace()
     {

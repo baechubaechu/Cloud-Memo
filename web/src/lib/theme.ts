@@ -14,7 +14,13 @@ const listeners = new Set<() => void>();
 declare global {
   interface Window {
     /** Windows 앱(WebView2) 안에서만 있다. */
-    chrome?: { webview?: { postMessage: (message: unknown) => void } };
+    chrome?: {
+      webview?: {
+        postMessage: (message: unknown) => void;
+        addEventListener: (type: "message", listener: (event: MessageEvent) => void) => void;
+        removeEventListener: (type: "message", listener: (event: MessageEvent) => void) => void;
+      };
+    };
   }
 }
 

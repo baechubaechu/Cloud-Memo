@@ -6,7 +6,8 @@ header{height:60px;-webkit-app-region:drag;app-region:drag;background:#054}butto
 const pages = {
   "/widget": `${style}<body style="background:#0a7f5a"><header>drag</header>
 <button onclick="window.open('/memo?today=1','_blank','noopener')">open</button>
-<script>localStorage.setItem("login","widget");addEventListener("load",()=>{chrome.webview.postMessage("theme:dark");
+<button style="height:40px" onclick="for(const end of ['',':save'])chrome.webview.postMessage('transparency:50'+end)">half</button>
+<script>chrome.webview.addEventListener("message",(e)=>fetch("/told-"+e.data));localStorage.setItem("login","widget");addEventListener("load",()=>{chrome.webview.postMessage("theme:dark");chrome.webview.postMessage("transparency?");
 fetch("/remind").then((r)=>r.text()).then((text)=>{if(text.startsWith("reminders:"))chrome.webview.postMessage(text)});fetch("/ready-widget")})</script>`,
   "/memo": `${style}<body style="background:#246"><button onclick="window.open('http://localhost:8099/outside','_blank','noopener')">outside</button>
 <script>window.cloudMemoHost={open:(search)=>{fetch("/opened"+search);fetch("/login-from-"+localStorage.getItem("login"));return true},

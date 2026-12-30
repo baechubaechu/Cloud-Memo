@@ -15,6 +15,7 @@ import { TodoLabel } from "../memo/TodoLabel";
 import { toggledTodoLine } from "../memo/todoLines";
 import { byUrgency, canPostpone, isLater, postponed, replaceTodoText, todosOf, type ShownTodo } from "../memo/todoWhen";
 import { textWithLinkNames } from "../memo/wikilinkPaths";
+import { TransparencySlider } from "./TransparencySlider";
 import { WidgetCalendar } from "./WidgetCalendar";
 import { addTodo } from "./widgetTodos";
 
@@ -226,9 +227,11 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     <main className="flex h-dvh select-none flex-col overflow-hidden bg-paper text-ink-900">
       {/* Windows 앱에서는 이 줄을 끌어 창을 옮긴다. */}
       <header className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3 [-webkit-app-region:drag] [app-region:drag]">
-        <h1 className="flex-1 text-[17px] font-semibold tracking-tight">
+        <h1 className="flex-1 whitespace-nowrap text-[17px] font-semibold tracking-tight">
           {now.getMonth() + 1}월 {now.getDate()}일 <span className="font-normal text-ink-900/65">{WEEKDAYS[now.getDay()]}요일</span>
         </h1>
+        {/* 좁은 위젯에서는 날짜에 자리를 내준다. 투명도는 앱 메뉴에서도 바꿀 수 있다. */}
+        <TransparencySlider className="h-7 w-32 min-w-0 cursor-pointer accent-check [@media(max-width:280px)]:hidden [-webkit-app-region:no-drag] [app-region:no-drag]" />
         <WidgetThemeButton className={`${iconButton} [-webkit-app-region:no-drag] [app-region:no-drag]`} />
         <button
           type="button"
