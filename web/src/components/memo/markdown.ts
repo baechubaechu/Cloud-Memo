@@ -249,7 +249,7 @@ export function renderMarkdownLineHtml(line: string): string {
     const checkedAttr = checklist.checked ? ' aria-checked="true" data-checked="true"' : ' aria-checked="false"';
     const mark = checklist.checked ? "✓" : "";
     const textCls = checklist.checked ? "line-through text-ink-900/45" : "text-ink-900";
-    return `<span class="memo-checklist-line inline-flex items-start gap-2 align-top"><button type="button" role="checkbox"${checkedAttr} class="memo-checklist-box mt-[5px] grid h-4 w-4 shrink-0 place-items-center rounded border border-ink-900/25 bg-white text-[11px] leading-none text-white data-[checked=true]:border-emerald-500 data-[checked=true]:bg-emerald-500" data-checklist-toggle="1">${mark}</button><span class="${textCls}">${renderInlineMarkdown(checklist.text, !checklist.checked)}</span></span>`;
+    return `<span class="memo-checklist-line inline-flex items-start gap-2 align-top"><button type="button" role="checkbox"${checkedAttr} class="memo-checklist-box mt-[5px] grid h-4 w-4 shrink-0 place-items-center rounded border border-ink-900/25 bg-white text-[11px] leading-none text-white data-[checked=true]:border-check data-[checked=true]:bg-check" data-checklist-toggle="1">${mark}</button><span class="${textCls}">${renderInlineMarkdown(checklist.text, !checklist.checked)}</span></span>`;
   }
   const heading = line.match(/^(#{1,6})\s+(.+)$/);
   // 크기와 여백은 줄 전체에 붙는 headingLevelClass 가 정한다 (편집 중인 줄과 같은 규칙).

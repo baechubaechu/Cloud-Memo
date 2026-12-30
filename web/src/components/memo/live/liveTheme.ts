@@ -69,7 +69,7 @@ export const liveTheme = EditorView.theme({
   },
   // 손가락으로 누르기 쉽게 네모보다 넓게 받는다.
   ".memo-live-check button::after": { content: '""', position: "absolute", inset: "-6px -8px -6px -10px" },
-  ".memo-live-check button[aria-checked=true]": { backgroundColor: "#10b981", borderColor: "#10b981" },
+  ".memo-live-check button[aria-checked=true]": { backgroundColor: "#429479", borderColor: "#429479" },
   ".memo-checklist-text-checked": { color: `${faint(45)} !important` },
 
   ".cm-line.memo-live-quote": {
