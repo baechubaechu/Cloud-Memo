@@ -265,6 +265,8 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
         folders={folderOptions}
         folderId={activeNote.folder_id}
         onMoveFolder={onMoveNoteFolder}
+        favorite={activeNote.is_favorite}
+        onToggleFavorite={() => void onToggleFavorite()}
         saveState={saveState}
         attachActions={attachActions}
         reading={reading}
@@ -468,13 +470,14 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                 placeholder={TITLE_PLACEHOLDER}
               />
             </div>
+            {/* 넓은 화면의 별은 위쪽 도구 줄에 있다. */}
             <button
               type="button"
               onClick={() => void onToggleFavorite()}
               title={activeNote.is_favorite ? "즐겨찾기에서 빼기" : "즐겨찾기에 넣기"}
               aria-label="즐겨찾기 토글"
               aria-pressed={activeNote.is_favorite}
-              className={`grid h-8 w-8 shrink-0 place-items-center rounded hover:bg-black/5 touch:h-11 touch:w-11 ${
+              className={`hidden h-8 w-8 shrink-0 place-items-center rounded hover:bg-black/5 compact:grid touch:h-11 touch:w-11 ${
                 activeNote.is_favorite ? "text-ink-900" : "text-ink-900/40 hover:text-ink-900"
               }`}
             >

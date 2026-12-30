@@ -1,11 +1,11 @@
 "use client";
 
-// 노트 위쪽 도구 줄 (넓은 화면): 앞뒤 이동, 폴더 경로, 첨부와 그리기, 읽기 전환, ⋮ 메뉴 단추.
+// 노트 위쪽 도구 줄 (넓은 화면): 앞뒤 이동, 폴더 경로, 즐겨찾기, 첨부와 그리기, 읽기 전환, ⋮ 메뉴 단추.
 // 작은 화면에서는 숨지만, 파일 고르는 칸은 메뉴와 명령이 같이 쓰므로 늘 붙어 있다.
 
 import { useRef, type ReactNode, type RefObject } from "react";
 import type { Folder } from "@/lib/api";
-import { IconBook, IconBrush, IconFile, IconImage, IconMic, IconMoreVertical, IconMusic, IconPencil, IconStop } from "./Icons";
+import { IconBook, IconBrush, IconFile, IconImage, IconMic, IconMoreVertical, IconMusic, IconPencil, IconStar, IconStop } from "./Icons";
 import { NOTE_MENU_TOGGLE, type AttachAction } from "./NoteMenu";
 import { SaveBadge, type SaveState } from "./SaveBadge";
 
@@ -14,6 +14,8 @@ type Props = {
   folders: Folder[];
   folderId: string | null;
   onMoveFolder: (folderId: string | null) => void;
+  favorite: boolean;
+  onToggleFavorite: () => void;
   saveState: SaveState;
   attachActions: AttachAction[];
   reading: boolean;
@@ -104,7 +106,7 @@ export function NoteToolbar(props: Props) {
         onChange={(ev) => props.onMoveFolder(ev.target.value || null)}
         aria-label="폴더 배치"
         title="폴더 옮기기"
-        className="h-6 min-w-[56px] max-w-[180px] rounded border border-transparent bg-transparent px-1 text-[13px] text-ink-900/80 hover:bg-black/5 touch:h-9 touch:min-w-[112px]"
+        className="h-6 max-w-[180px] cursor-pointer appearance-none truncate [field-sizing:content] rounded border border-transparent bg-transparent px-1 text-[13px] text-ink-900/80 hover:bg-black/5 touch:h-9"
       >
         <option value="">루트</option>
         {folders.map((f) => (
@@ -113,6 +115,16 @@ export function NoteToolbar(props: Props) {
           </option>
         ))}
       </select>
+      <button
+        type="button"
+        onClick={props.onToggleFavorite}
+        title={props.favorite ? "즐겨찾기에서 빼기" : "즐겨찾기에 넣기"}
+        aria-label="즐겨찾기 토글"
+        aria-pressed={props.favorite}
+        className={`${TOOL} ${props.favorite ? "text-ink-900 hover:bg-black/5" : IDLE}`}
+      >
+        <IconStar size={15} filled={props.favorite} />
+      </button>
       {/* 저장이 끝난 평소에는 비워 둔다. */}
       {props.saveState === "saved" ? null : <SaveBadge saveState={props.saveState} />}
 
