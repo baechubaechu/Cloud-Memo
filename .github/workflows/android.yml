@@ -1,25 +1,9 @@
 name: Android app
 
+# Slow, so it does not run on a push: release.yml runs it before a deploy (docs/RELEASE.md).
 on:
-  push:
-    # release 는 main 과 같은 커밋을 가리키므로 한 번만 돌린다.
-    branches-ignore:
-      - release
-    paths:
-      - "android/**"
-      - "web/src/lib/saveFile.ts"
-      - "web/src/components/memo/useAppLinks.ts"
-      - "web/src/lib/appLinks.ts"
-      - "api/app/routers/calendar.py"
-      - "api/app/services/daily_notes.py"
-      - "web/src/lib/offlineShell.ts"
-      - "web/next.config.ts"
-      - ".github/workflows/android.yml"
+  workflow_call:
   workflow_dispatch:
-
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   phone:

@@ -70,7 +70,7 @@ keytool -genkeypair -keystore cloudmemo.jks -alias cloudmemo -keyalg RSA -keysiz
 
 `test/smoke.cjs` 가 가상 폰에 앱을 깔고 실제로 써 본다: 로그인, 파일 내려받기, 바깥 링크, **서버를 끈 채로 앱을 껐다 켜서**
 노트 목록과 안 열어 본 노트의 사진 보기, 새 노트 쓰기, 다시 연결하면 서버에 올라가는지. 위젯은 할 일이 보이는지, 체크가 노트에
-적히는지, 한 줄 적기와 그 시각의 알림, 누르면 앱에서 열리는지, 연결이 끊겼을 때를 본다. 앱이 스스로 새 버전으로 바뀌는 것도 본다. GitHub Actions 의 "Android app" 이 `android/` 가 바뀔 때마다 돌린다.
+적히는지, 한 줄 적기와 그 시각의 알림, 누르면 앱에서 열리는지, 연결이 끊겼을 때를 본다. 앱이 스스로 새 버전으로 바뀌는 것도 본다. GitHub Actions 의 "Android app" 은 서버에 올리기 전에 돈다 ([`docs/RELEASE.md`](../docs/RELEASE.md)).
 시험 빌드(`assembleDebug`)만 http 주소와 화면 조작 통로를 열고, 홈 화면 대신 위젯을 띄우는 `WidgetHostActivity` 를 갖는다.
 
 자동으로 보지 못하는 것: 파일 고르는 화면, 마이크 허락, 화면 키보드와 한글 입력, 실제 폰의 비행기 모드. 실제 폰에서 확인한다

@@ -35,7 +35,7 @@ powershell -File desktop\test\smoke.ps1 -Exe out\build\CloudMemo.exe -Older <옛
   -Auto <스스로 받을 더 새 버전.exe> -Signature <그 서명> -Out out\smoke
 ```
 
-시험은 설치부터 지우기까지 실제로 하므로 쓰던 PC 에서는 돌리지 않는다. GitHub Actions 의 "Desktop app" 이 이 폴더가 바뀔 때마다 돌린다.
+시험은 설치부터 지우기까지 실제로 하므로 쓰던 PC 에서는 돌리지 않는다. GitHub Actions 의 "Desktop app" 은 서버에 올리기 전에 돈다 ([`docs/RELEASE.md`](../docs/RELEASE.md)).
 
 ## 화면과 주고받는 것
 

@@ -4,6 +4,7 @@
 한 사용자(=한 인스턴스)를 전제로 하며, **벤더 메모 SaaS가 아닙니다.** 데이터는 사용자가 통제하는 VPS·집 허브·PC에만 둡니다.
 
 **배포 프로필:** [`deploy/README.md`](./deploy/README.md) — VPS / 집 허브(저전력) / 데스크톱 로컬 / 기존 Caddy 뒤  
+**시험하고 서버에 올리기:** [`docs/RELEASE.md`](./docs/RELEASE.md)  
 **앞으로 할 일:** [`docs/ROADMAP.md`](./docs/ROADMAP.md)
 
 | 모드 | 문서 | 요약 |

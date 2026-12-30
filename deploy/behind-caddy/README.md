@@ -53,9 +53,11 @@ bash /opt/cloud-memo/deploy/behind-caddy/install-auto-update.sh
 ```
 
 ```bash
-# 올리기: 개발 PC 에서
-git push origin origin/main:release
+# 올리기: main 의 전체 시험을 돌리고, 모두 통과하면 release 를 그 커밋으로 옮긴다
+gh api -X POST repos/OWNER/NAME/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[deploy]=true'
 ```
+
+`release` 를 손으로 옮기지 않는다. 이유와 자세한 순서는 [`docs/RELEASE.md`](../../docs/RELEASE.md).
 
 - 서버는 GitHub 에서 읽기만 한다 (공개 저장소라 열쇠가 필요 없다).
 - DB 마이그레이션이 바뀐 커밋은 올리기 전에 백업을 한 번 더 남긴다.

@@ -1,14 +1,52 @@
 name: CI
 
+# A push runs only the tests of what changed. Everything runs before a deploy (release.yml, docs/RELEASE.md).
 on:
   push:
+    branches-ignore:
+      - release
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      all:
+        description: Run every job, whatever changed
+        type: boolean
+        default: false
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+# No concurrency group on purpose: a cancelled check counts as failed for the server's auto-update.
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.pick.outputs.web }}
+      api: ${{ steps.pick.outputs.api }}
+      editor: ${{ steps.pick.outputs.editor }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pick the tests for what changed
+        id: pick
+        env:
+          ALL: ${{ inputs.all || github.event_name != 'push' }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # On a branch: everything since it left main. On main (or a branch already merged): this push.
+          base=
+          if [ "$ALL" != true ]; then
+            [ "$GITHUB_REF" = refs/heads/main ] || base=$(git merge-base origin/main HEAD || true)
+            if [ -z "$base" ] || [ "$base" = "$(git rev-parse HEAD)" ]; then
+              base=$(git rev-parse -q --verify "$BEFORE^{commit}" || true)
+            fi
+          fi
+          if [ -n "$base" ]; then
+            git diff --name-only --no-renames "$base" HEAD | tee changed.txt
+          else
+            echo "everything" | tee changed.txt
+          fi
+          scripts/changed-tests.sh < changed.txt | tee -a "$GITHUB_OUTPUT"
+
   # 깔린 앱이 받아 가는 파일이 지금 소스로 만든 것인지 (docs/APP_UPDATES.md).
   apps:
     runs-on: ubuntu-latest
@@ -17,6 +55,8 @@ jobs:
       - run: scripts/check-apps.sh
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,6 +75,8 @@ jobs:
       - run: npm run build
 
   api:
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -72,6 +114,8 @@ jobs:
           TEST_DATABASE_URL: postgresql://memo:memo@localhost:5432/memo
 
   editor:
+    needs: changes
+    if: needs.changes.outputs.editor == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

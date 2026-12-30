@@ -1,10 +1,8 @@
 name: Desktop app
 
+# Slow, so it does not run on a push: release.yml runs it before a deploy (docs/RELEASE.md).
 on:
-  push:
-    paths:
-      - "desktop/**"
-      - ".github/workflows/desktop.yml"
+  workflow_call:
   workflow_dispatch:
 
 jobs:

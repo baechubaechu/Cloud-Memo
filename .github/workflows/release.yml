@@ -1,0 +1,45 @@
+name: Release
+
+# Every test on one commit, then (only when asked with deploy=true, on main) move `release` to it.
+# The server follows `release`. How to use it: docs/RELEASE.md
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Move release to this commit when everything passes (main only)
+        type: boolean
+        default: false
+  # Someone moved release by hand: still run everything; the server waits for the checks.
+  # The move below does not start this again (GitHub ignores pushes made with the workflow's own token).
+  push:
+    branches:
+      - release
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    with:
+      all: true
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+  android:
+    uses: ./.github/workflows/android.yml
+
+  deploy:
+    needs: [ci, desktop, android]
+    if: inputs.deploy && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Move release to the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/release" -f sha="$GITHUB_SHA" -F force=false
