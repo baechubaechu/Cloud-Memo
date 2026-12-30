@@ -156,6 +156,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | 단축키 설정 | ✅ 명령·노트·템플릿 — [`docs/SHORTCUTS.md`](./docs/SHORTCUTS.md) |
 | 캘린더 | ✅ 데일리 노트, 할 일, 구글 일정 — [`docs/CALENDAR.md`](./docs/CALENDAR.md) |
 | Windows 앱과 바탕화면 위젯 | ✅ [`desktop/`](./desktop/README.md) |
+| 앱 자동 업데이트 | ✅ Windows 앱과 안드로이드 앱이 서버에서 새 버전을 받아 스스로 바뀐다 — [`docs/APP_UPDATES.md`](./docs/APP_UPDATES.md) |
 | 안드로이드 앱과 홈 화면 위젯 | ✅ 연결이 없어도 열리고 쓸 수 있다. 위젯에서 오늘 할 일을 체크한다 — [`android/`](./android/README.md) |
 | 버전 히스토리 | ✅ 편집 중 1시간마다 + 병합 직전 자동 스냅샷, 30일 보관, 되돌리기 |
 | 검색 (제목·본문·태그·첨부 파일명) | ✅ ILIKE + pg_trgm 인덱스 |

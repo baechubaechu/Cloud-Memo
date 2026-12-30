@@ -1,7 +1,7 @@
 # 안드로이드 앱
 
 서버의 메모 앱(`/memo`)을 보여 주는 창 하나짜리 앱. 노트 기능과 오프라인 동작은 모두 그 화면에 있다([docs/SYNC.md](../docs/SYNC.md)).
-그래서 메모 기능은 서버를 갱신하면 같이 바뀌고, 이 앱은 아래 목록의 일을 고칠 때만 새로 설치한다.
+그래서 메모 기능은 서버를 갱신하면 같이 바뀐다. 앱 자체의 새 버전은 앱이 스스로 받아 설치한다([docs/APP_UPDATES.md](../docs/APP_UPDATES.md)).
 
 크롬에서 "홈 화면에 추가"한 것과 다른 점:
 
@@ -13,7 +13,7 @@
 ## 설치와 사용
 
 `CloudMemo.apk` 를 폰에서 열어 설치한다. 스토어에 올린 앱이 아니라서 처음에 "출처를 알 수 없는 앱" 설치를 허용해야 한다.
-새 버전도 같은 방법으로 덮어 설치하면 되고 로그인과 노트 사본은 남는다. 앱을 지우면 **아직 서버로 보내지 못한 변경도 같이 지워진다.**
+그 뒤의 새 버전은 앱이 알아서 받는다. 처음 한 번 앱이 안내하는 화면에서 설치를 허용하면 된다. 직접 덮어 설치해도 되고, 어느 쪽이든 로그인과 노트 사본은 남는다. 앱을 지우면 **아직 서버로 보내지 못한 변경도 같이 지워진다.**
 
 - 처음 켜면 비밀번호를 묻는다. **"이 기기에 노트 보관"을 켜야** 연결이 없을 때도 열리고 쓸 수 있다.
 - 한 번 연결된 상태로 열어 두면 노트와 최근 첨부를 기기에 받는다. 그 뒤에는 비행기 모드에서도 열린다.
@@ -63,7 +63,7 @@ keytool -genkeypair -keystore cloudmemo.jks -alias cloudmemo -keyalg RSA -keysiz
 
 `test/smoke.cjs` 가 가상 폰에 앱을 깔고 실제로 써 본다: 로그인, 파일 내려받기, 바깥 링크, **서버를 끈 채로 앱을 껐다 켜서**
 노트 목록과 안 열어 본 노트의 사진 보기, 새 노트 쓰기, 다시 연결하면 서버에 올라가는지. 위젯은 할 일이 보이는지, 체크가 노트에
-적히는지, 누르면 앱에서 열리는지, 연결이 끊겼을 때를 본다. GitHub Actions 의 "Android app" 이 `android/` 가 바뀔 때마다 돌린다.
+적히는지, 누르면 앱에서 열리는지, 연결이 끊겼을 때를 본다. 앱이 스스로 새 버전으로 바뀌는 것도 본다. GitHub Actions 의 "Android app" 이 `android/` 가 바뀔 때마다 돌린다.
 시험 빌드(`assembleDebug`)만 http 주소와 화면 조작 통로를 열고, 홈 화면 대신 위젯을 띄우는 `WidgetHostActivity` 를 갖는다.
 
 자동으로 보지 못하는 것: 파일 고르는 화면, 마이크 허락, 화면 키보드와 한글 입력, 실제 폰의 비행기 모드. 실제 폰에서 확인한다
@@ -71,7 +71,7 @@ keytool -genkeypair -keystore cloudmemo.jks -alias cloudmemo -keyalg RSA -keysiz
 
 ## 화면과 주고받는 것
 
-- 앱 → 화면: `window.cloudMemoHost.open("?today=1")`, `.save()` (`web/src/components/memo/useAppLinks.ts`). Windows 앱과 같다.
+- 앱 → 화면: `window.cloudMemoHost.open("?today=1")`, `.save()`, `.busy()` (`web/src/components/memo/useAppLinks.ts`). Windows 앱과 같다.
   위젯이 여는 것은 `?today=1`, `?new=1`, `?note=<id>` (`web/src/lib/appLinks.ts`).
 - 앱이 화면에서 읽는 것: 로그인 표 하나 (`localStorage` 의 `cloud_memo_token`). 위젯이 쓰도록 앱 전용 저장소에 둔다. 백업되지 않는다.
 - 화면 → 앱: `window.cloudMemoAndroid.saveBegin/saveChunk/saveEnd` 로 내려받을 파일을 조각으로 넘긴다 (`web/src/lib/saveFile.ts`).
@@ -81,5 +81,5 @@ keytool -genkeypair -keystore cloudmemo.jks -alias cloudmemo -keyalg RSA -keysiz
 
 ## 아직 없는 것
 
-다른 앱에서 "공유"로 노트에 보내기, 사진을 바로 찍어 붙이기(찍어 둔 사진을 고르는 것은 된다), 자동 업데이트.
+다른 앱에서 "공유"로 노트에 보내기, 사진을 바로 찍어 붙이기(찍어 둔 사진을 고르는 것은 된다).
 위젯: 연결이 없을 때 체크하기, 위젯에서 바로 글 쓰기, 잠금 화면.

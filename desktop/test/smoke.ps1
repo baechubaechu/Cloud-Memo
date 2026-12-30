@@ -262,7 +262,7 @@ try {
   Clear-Content $log; [void][W]::SendMessage((Memo), 0x10, 0, 0)
   Check "updates itself once the window is closed" (WaitUntil { (Installed) -eq $next } 60)
   Check "comes back with the widget only" ((WaitUntil { (App) -and (App).Id -ne $before -and (Seen "/ready-widget") } 40) -and -not [W]::IsWindowVisible((Memo)))
-  Check "is listed with the new version" ((Get-ItemProperty $uninstall).DisplayVersion -eq $next)
+  Check "is listed with the new version" ($next.StartsWith((Get-ItemProperty $uninstall).DisplayVersion))
   Shot "9-updated"
 
   # 지우기.

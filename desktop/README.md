@@ -1,7 +1,7 @@
 # Windows 앱
 
 메모 창과 바탕화면 위젯이 든 설치형 프로그램. 화면은 서버의 메모 앱(`/memo`, `/widget`)을 WebView2 로 보여 준다.
-그래서 메모 기능은 서버를 갱신하면 같이 바뀌고, 이 프로그램은 창 동작을 고칠 때만 새로 설치한다.
+그래서 메모 기능은 서버를 갱신하면 같이 바뀐다. 창 동작을 고친 새 프로그램은 앱이 스스로 받아 설치한다([docs/APP_UPDATES.md](../docs/APP_UPDATES.md)).
 
 ## 설치와 사용
 
@@ -13,6 +13,7 @@
 - 위젯이 켜져 있으면 메모 창을 닫아도 알림 영역에 남는다. 위젯을 껐으면 창을 닫을 때 끝난다.
 - Windows 를 시작할 때 위젯만 조용히 뜬다. 위젯 켜기, 다른 창 위에 두기, 투명도, 자동 실행, 끝내기는
   알림 영역 아이콘 메뉴에 있다. 위젯을 오른쪽 단추로 눌러도 같은 메뉴가 나온다.
+- 새 버전은 메모 창을 닫았거나 컴퓨터를 쓰지 않을 때 저절로 바뀐다. 알림 영역 메뉴의 「업데이트 확인」으로 바로 바꿀 수도 있다.
 - 위젯은 다른 창 아래에 있고 바탕화면 보기(Win+D)에서는 남는다. 날짜 줄을 끌면 옮겨지고 가장자리를 끌면 크기가 바뀐다.
 - 구글 캘린더 연결은 기본 브라우저에서 이어진다. 구글이 앱 안에 띄운 화면에서 로그인하는 것을 막기 때문이다.
 - 지우기: Windows 설정의 설치된 앱에서. 서버의 노트는 그대로다.
@@ -27,14 +28,15 @@
 
 ```
 dotnet build desktop -c Release -o out/build -p:DefaultAddress=https://memo.example.org
-powershell -File desktop\test\smoke.ps1 -Exe out\build\CloudMemo.exe -Older <옛 버전.exe> -Newer <새 버전.exe> -Out out\smoke
+powershell -File desktop\test\smoke.ps1 -Exe out\build\CloudMemo.exe -Older <옛 버전.exe> -Newer <새 버전.exe> `
+  -Auto <스스로 받을 더 새 버전.exe> -Signature <그 서명> -Out out\smoke
 ```
 
 시험은 설치부터 지우기까지 실제로 하므로 쓰던 PC 에서는 돌리지 않는다. GitHub Actions 의 "Desktop app" 이 이 폴더가 바뀔 때마다 돌린다.
 
 ## 화면과 주고받는 것
 
-- 앱 → 화면: `window.cloudMemoHost.open("?note=<id>")`, `.save()` (`web/src/components/memo/useAppLinks.ts`). 없으면 주소로 연다.
+- 앱 → 화면: `window.cloudMemoHost.open("?note=<id>")`, `.save()`, `.busy()` (`web/src/components/memo/useAppLinks.ts`). 없으면 주소로 연다.
 - 화면 → 앱: `theme:dark` / `theme:light` 를 `chrome.webview.postMessage` 로 보내면 제목 줄과 창 바탕을 맞춘다 (`web/src/lib/theme.ts`).
 - 화면 → 앱: 새 창으로 여는 메모 앱 주소는 메모 창이 받는다.
 - 위젯은 15초마다 변경 번호 한 줄만 묻고, 바뀌었을 때만 한 번의 요청으로 한 달을 읽는다. 구글 일정도 한 달을 한 번에, 5분마다 읽는다.
