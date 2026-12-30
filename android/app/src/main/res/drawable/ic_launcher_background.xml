@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 로고의 남색 바탕. 색은 scripts/make_icons.cjs 와 같다. 보이는 곳은 가운데 2/3 이다. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270" android:startColor="#34487A" android:endColor="#18213A" />
+</shape>
