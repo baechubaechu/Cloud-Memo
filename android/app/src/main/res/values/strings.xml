@@ -3,11 +3,16 @@
     <string name="app_name">Cloud Memo</string>
     <string name="today_note">오늘 노트</string>
     <string name="widget_name">오늘</string>
-    <string name="widget_description">오늘 할 일과 일정. 할 일을 바로 체크하고, 오늘 노트와 새 노트를 엽니다.</string>
+    <string name="widget_description">오늘 할 일과 일정. 할 일을 바로 적고 체크하고, 오늘 노트와 새 노트를 엽니다.</string>
     <string name="widget_refresh">새로 고침</string>
     <string name="widget_new_note">새 노트</string>
     <string name="widget_preview_date">12월 29일 화요일</string>
     <string name="widget_preview_event">10:00  회의</string>
     <string name="widget_preview_todo_1">☐  장보기</string>
     <string name="widget_preview_todo_2">☑  운동</string>
+    <string name="widget_add">할 일 추가</string>
+    <string name="add_title">오늘 노트에 한 줄 적기</string>
+    <string name="add_hint">예: 치과 전화 @내일 14:00</string>
+    <string name="add_line">글로 적기</string>
+    <string name="add_todo">할 일로 추가</string>
 </resources>

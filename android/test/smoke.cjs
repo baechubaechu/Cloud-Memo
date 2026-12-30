@@ -201,6 +201,8 @@ async function main() {
     body: JSON.stringify({ content: `위\n\n![pc.png](attachment://${photo.id})\n\n[${tag}.bin](attachment://${file.id})\n\n아래` }),
   });
 
+  // 한 줄 적기는 서버의 오늘(서울)에 적으므로 폰도 서울 시각으로 맞춘다.
+  adb("shell", "cmd", "alarm", "set-timezone", "Asia/Seoul");
   // 홈 화면 위젯이 읽을 오늘 노트. 날짜는 폰의 오늘이다.
   const day = adb("shell", "date", "+%F").trim();
   const folder = await (await fetch(`${API}/api/folders`, { method: "POST", headers: json, body: JSON.stringify({ name: `${tag}매일` }) })).json();
@@ -390,6 +392,49 @@ async function main() {
   shot("widget-dark");
   adb("shell", "cmd", "uimode", "night", "no");
   await sleep(2500);
+
+  // 한 줄 적기: 앱을 열지 않고 위젯에서 바로 적는다. 화면 자판 대신 adb 로 치므로 글자는 영어다.
+  await tap("text", "할 일 추가");
+  await until("한 줄 적기 창", () => focused().includes("AddActivity"), 15);
+  await sleep(1000);
+  shot("add");
+  // 폰의 시각으로 다음 분보다 넉넉히 뒤에 알리게 적는다.
+  const ring = adb("shell", `date -d @$(($(date +%s)+150)) +%H:%M`).trim();
+  adb("shell", "pm", "grant", PACKAGE, "android.permission.POST_NOTIFICATIONS");
+  adb("shell", "input", "text", `${tag}call%s@${ring}`);
+  await tap("text", "할 일로 추가");
+  await verdict("위젯에서 적은 한 줄이 오늘 노트의 할 일이 됨", until("적힌 노트", async () => (await noteNow()).includes(`- [ ] ${tag}call @${ring}`), 20));
+  await verdict("적고 나면 창이 닫힘", until("닫힌 창", () => !focused().includes("AddActivity"), 15));
+  showWidget();
+  const timed = await until("시각이 붙은 할 일", () => {
+    const xml = ui();
+    return xml.includes(`text="${tag}call"`) && xml.includes(`text="오늘 ${ring}"`) ? xml : null;
+  }, 30).catch((error) => String(error));
+  check("위젯에 시각과 함께 보임", timed.includes(`text="${tag}call"`), timed.slice(0, 200));
+  shot("widget-timed");
+  const alarms = adb("shell", "dumpsys", "alarm");
+  check("알람이 걸림", alarms.includes("app.cloudmemo.reminder.RING"), "");
+  // 제시간에 알림이 뜨고, 「완료」를 누르면 노트에 체크된다.
+  const shade = await until("할 일 알림", () => {
+    const list = adb("shell", "dumpsys", "notification", "--noredact");
+    return list.includes(`${tag}call`) ? list : null;
+  }, 200).catch((error) => String(error));
+  check("적은 시각에 알림이 뜸", shade.includes(`${tag}call`), shade.slice(0, 200));
+  check("제시간보다 일찍 뜨지 않음", adb("shell", "date", "+%H:%M").trim() >= ring || ring < "00:05", ring);
+  adb("shell", "cmd", "statusbar", "expand-notifications");
+  await sleep(2000);
+  shot("notification");
+  await tap("text", "완료").catch(async () => {
+    // 접혀 있으면 단추가 보이지 않는다. 알림을 아래로 끌어 편다.
+    const box = boundsOf(ui(), "text", `${tag}call`);
+    if (box) adb("shell", "input", "swipe", "500", String(box[1]), "500", String(box[1] + 500), "400");
+    await tap("text", "완료");
+  });
+  await verdict("알림의 「완료」가 노트에 체크함", until("체크된 노트", async () => (await noteNow()).includes(`- [x] ${tag}call`), 20));
+  await verdict("끝내면 알림이 사라짐", until("알림 없음", () => !adb("shell", "dumpsys", "notification", "--noredact").split("Notification List")[1]?.split("mArchive")[0].includes(`${tag}call`), 15));
+  adb("shell", "cmd", "statusbar", "collapse");
+  await sleep(1000);
+  showWidget();
 
   const before = (await get("/api/notes")).length;
   await tap("content-desc", "새 노트");

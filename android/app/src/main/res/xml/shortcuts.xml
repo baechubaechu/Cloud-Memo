@@ -12,4 +12,14 @@
             android:targetClass="app.cloudmemo.MainActivity"
             android:targetPackage="app.cloudmemo.android" />
     </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="add"
+        android:shortcutShortLabel="@string/widget_add">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="app.cloudmemo.AddActivity"
+            android:targetPackage="app.cloudmemo.android" />
+    </shortcut>
 </shortcuts>

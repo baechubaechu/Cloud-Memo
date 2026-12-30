@@ -14,4 +14,11 @@
         <item name="android:windowLightNavigationBar">true</item>
         <item name="android:colorAccent">@color/ink</item>
     </style>
+
+    <!-- 한 줄 적기 (AddActivity). 폰의 테마를 따른다. -->
+    <style name="AddTheme" parent="android:Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:windowBackground">@drawable/widget_background</item>
+        <item name="android:windowCloseOnTouchOutside">true</item>
+        <item name="android:colorAccent">@color/widget_accent</item>
+    </style>
 </resources>

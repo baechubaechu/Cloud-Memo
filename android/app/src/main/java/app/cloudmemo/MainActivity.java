@@ -94,6 +94,10 @@ public class MainActivity extends Activity {
             if ("\"?\"".equals(answer)) return;
             Session.setToken(getApplicationContext(), Session.tokenFromPage(answer));
             TodayWidget.refresh(getApplicationContext());
+            Reminders.schedule(getApplicationContext());
+            Reminders.refresh(this, () -> {
+                if (hasWindowFocus() && !isFinishing()) Reminders.askPermission(this);
+            });
         });
     }
 

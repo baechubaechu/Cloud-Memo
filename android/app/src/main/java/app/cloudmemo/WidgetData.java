@@ -30,8 +30,18 @@ final class WidgetData {
     enum State { READY, NO_ADDRESS, NO_LOGIN, EXPIRED, OFFLINE }
 
     static final class Todo {
+        /** 적힌 노트. 오늘 할 일이 다른 날의 노트에 적혀 있을 수 있다. */
+        String note;
         int line;
+        /** 줄에 적힌 글. 줄을 고칠 때 견준다. */
         String text;
+        /** 보일 글. 날짜 표시를 빼고 링크는 이름만 남긴 것. */
+        String label;
+        /** 남은 날 같은 것. 없으면 "". */
+        String badge = "";
+        boolean late;
+        /** 지난 마감 0, 오늘 1, 나머지 2. */
+        int rank = 2;
         boolean checked;
     }
 
@@ -48,7 +58,7 @@ final class WidgetData {
     final List<Todo> todos = new ArrayList<>();
     final List<Event> events = new ArrayList<>();
 
-    private static final class Refused extends IOException {
+    static final class Refused extends IOException {
         final int status;
 
         Refused(int status) {
@@ -72,6 +82,7 @@ final class WidgetData {
         try {
             JSONObject days = new JSONObject(call(address, token, "GET", "/api/calendar/days?start=" + day + "&end=" + day, null));
             data.configured = days.optBoolean("configured");
+            JSONArray due = days.optJSONArray("due");
             JSONArray list = days.optJSONArray("days");
             for (int i = 0; list != null && i < list.length(); i++) {
                 JSONObject entry = list.getJSONObject(i);
@@ -80,13 +91,17 @@ final class WidgetData {
                 JSONArray todos = entry.optJSONArray("todos");
                 for (int j = 0; todos != null && j < todos.length(); j++) {
                     JSONObject item = todos.getJSONObject(j);
-                    Todo todo = new Todo();
-                    todo.line = item.getInt("line_index");
-                    todo.text = item.getString("text");
-                    todo.checked = item.optBoolean("checked");
-                    data.todos.add(todo);
+                    JSONObject when = item.optJSONObject("when");
+                    // 오늘 노트에 적었어도 나중에 할 일은 그날 보인다.
+                    if (!item.optBoolean("checked") && when != null && !when.isNull("start") && when.getString("start").compareTo(day) > 0) continue;
+                    data.todos.add(todo(item, data.noteId, day));
                 }
             }
+            for (int i = 0; due != null && i < due.length(); i++) {
+                JSONObject item = due.getJSONObject(i);
+                if (day.equals(item.optString("date")) && !item.optBoolean("upcoming")) data.todos.add(todo(item, item.getString("note_id"), day));
+            }
+            data.todos.sort((a, b) -> Integer.compare(a.rank, b.rank)); // 같은 무리에서는 적힌 순서
         } catch (Refused e) {
             data.state = e.status == 401 ? State.EXPIRED : State.OFFLINE;
             return data;
@@ -112,6 +127,25 @@ final class WidgetData {
         return data;
     }
 
+    private static Todo todo(JSONObject item, String note, String day) throws org.json.JSONException {
+        Todo todo = new Todo();
+        todo.note = note;
+        todo.line = item.getInt("line_index");
+        todo.text = item.getString("text");
+        todo.label = item.optString("plain", todo.text);
+        todo.checked = item.optBoolean("checked");
+        JSONObject badge = item.optJSONObject("badge");
+        if (badge != null) {
+            todo.badge = badge.optString("text");
+            todo.late = "late".equals(badge.optString("tone"));
+        }
+        JSONObject when = item.optJSONObject("when");
+        String kind = when == null ? "" : when.optString("kind");
+        String date = "on".equals(kind) ? when.optString("start") : "until".equals(kind) ? when.optString("end") : null;
+        if (date != null) todo.rank = date.compareTo(day) < 0 ? 0 : date.equals(day) ? 1 : 2;
+        return todo;
+    }
+
     /** "2026-12-29T10:00:00+09:00" 에서 "10:00". 오늘 시작한 일정이 아니면 "계속". */
     private static String clock(String start, String day) {
         Matcher match = Pattern.compile("^(\\d{4}-\\d{2}-\\d{2})T(\\d{2}:\\d{2})").matcher(start);
@@ -124,12 +158,21 @@ final class WidgetData {
      * 앱이나 다른 기기에서 같은 노트를 쓰고 있어도 서버가 합친다.
      */
     static void toggle(Context context, String noteId, int line, String text) throws Exception {
+        change(context, noteId, content -> toggled(content, line, text));
+    }
+
+    /** 끝낸 것으로 한다. 이미 끝냈거나 그 할 일이 없어졌으면 그대로 둔다. */
+    static void check(Context context, String noteId, int line, String text) throws Exception {
+        change(context, noteId, content -> checked(content, line, text));
+    }
+
+    private static void change(Context context, String noteId, java.util.function.UnaryOperator<String> edit) throws Exception {
         String address = Session.address(context);
         String token = Session.token(context);
         if (address == null || token == null || !noteId.matches("[0-9a-fA-F-]{36}")) return;
         JSONObject note = new JSONObject(call(address, token, "GET", "/api/notes/" + noteId, null));
         String content = note.getString("content");
-        String changed = toggled(content, line, text);
+        String changed = edit.apply(content);
         if (changed == null) return;
         JSONObject body = new JSONObject();
         body.put("content", changed);
@@ -158,6 +201,31 @@ final class WidgetData {
             lines[line] = bullet.group(1) + "[x] " + bullet.group(2);
         }
         return String.join("\n", lines);
+    }
+
+    /** 그 할 일을 체크한 본문. 알림은 한참 뒤에 누를 수 있어, 줄이 밀렸으면 같은 글의 안 끝낸 줄을 찾는다. */
+    static String checked(String content, int line, String text) {
+        String[] lines = content.split("\n", -1);
+        for (int i = -1; i < lines.length; i++) {
+            int at = i < 0 ? line : i;
+            String changed = toggled(content, at, text);
+            if (changed == null) continue;
+            Matcher box = BOX.matcher(lines[at]);
+            if (box.matches() && !box.group(2).equals(" ")) {
+                if (i < 0) return null; // 이미 끝냈다
+                continue;
+            }
+            if (i < 0 || box.matches()) return changed;
+        }
+        return null;
+    }
+
+    /** 로그인한 서버를 부른다. 로그인하지 않았으면 401 로 거절된 것과 같다. */
+    static String call(Context context, String method, String path, String json) throws IOException {
+        String address = Session.address(context);
+        String token = Session.token(context);
+        if (address == null || token == null) throw new Refused(401);
+        return call(address, token, method, path, json);
     }
 
     private static String call(String address, String token, String method, String path, String json) throws IOException {

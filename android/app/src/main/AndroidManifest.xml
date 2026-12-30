@@ -9,6 +9,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
+    <!-- 시각을 적은 할 일을 제시간에 알린다 (Reminders). 정확한 알람은 Android 13 부터 두 번째 것으로 받는다. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- 노트 사본과 로그인이 다른 기기나 백업으로 나가지 않게 한다. -->
@@ -45,6 +51,28 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget" />
         </receiver>
+
+        <!-- 한 줄 적기: 홈 화면 위에 뜨는 입력 칸. -->
+        <activity
+            android:name=".AddActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/add_title"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@style/AddTheme" />
+
+        <!-- 시각을 적은 할 일 알리기. -->
+        <receiver android:name=".ReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <service
+            android:name=".ReminderJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- 새 버전을 설치한 결과를 폰이 여기로 알려 준다. -->
         <receiver android:name=".UpdateResult" android:exported="false" />

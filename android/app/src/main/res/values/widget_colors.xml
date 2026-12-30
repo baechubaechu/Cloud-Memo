@@ -5,4 +5,5 @@
     <color name="widget_ink">#101727</color>
     <color name="widget_faint">#6B7280</color>
     <color name="widget_accent">#0F7B5C</color>
+    <color name="widget_late">#B42318</color>
 </resources>

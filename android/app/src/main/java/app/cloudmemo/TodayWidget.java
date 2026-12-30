@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 홈 화면 위젯 「오늘」: 오늘의 일정과 오늘 노트의 할 일. 할 일은 여기서 바로 체크하고, 날짜를 누르면 오늘 노트가,
- * ＋ 를 누르면 새 노트가 앱에서 열린다.
+ * ＋ 를 누르면 새 노트가 앱에서 열린다. 아래의 「할 일 추가」는 앱을 열지 않고 한 줄을 적는다 (AddActivity).
  *
  * 내용은 기기에 저장하지 않고 그릴 때마다 서버에서 읽는다. 읽지 못하면 마지막으로 읽은 것을 그대로 두고 "연결 안 됨"이라고 적는다.
  * 읽는 때: 30분마다(today_widget.xml), 앱에서 나올 때, 새로 고침을 누를 때, 자정이 지났을 때.
@@ -73,6 +73,7 @@ public class TodayWidget extends AppWidgetProvider {
                     // 저장하지 못했다. 아래에서 다시 읽으면 체크가 그대로인 것이 보인다.
                 }
                 draw(context);
+                Reminders.refresh(context, null); // 끝낸 것은 알리지 않게
             });
         } else {
             super.onReceive(context, intent);
@@ -142,7 +143,7 @@ public class TodayWidget extends AppWidgetProvider {
     private static int rowsFor(Bundle options) {
         int height = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
         if (height <= 0) height = 180;
-        return Math.max(2, (height - 56) / 32);
+        return Math.max(1, (height - 84) / 32);
     }
 
     private static void header(Context context, RemoteViews views, String status) {
@@ -150,6 +151,9 @@ public class TodayWidget extends AppWidgetProvider {
         views.setTextViewText(R.id.widget_status, status);
         views.setOnClickPendingIntent(R.id.widget_today, open(context, "today"));
         views.setOnClickPendingIntent(R.id.widget_new, open(context, "new"));
+        views.setOnClickPendingIntent(R.id.widget_add, PendingIntent.getActivity(context, 0,
+                new Intent(context, AddActivity.class).setAction(Intent.ACTION_VIEW).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
         views.setOnClickPendingIntent(R.id.widget_refresh, PendingIntent.getBroadcast(context, 0,
                 new Intent(context, TodayWidget.class).setAction(REFRESH), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
     }
@@ -198,22 +202,27 @@ public class TodayWidget extends AppWidgetProvider {
             // 색은 배치 파일에 둔다. 폰의 밝고 어두운 테마가 바뀌면 홈 화면이 그 색을 다시 읽는다.
             RemoteViews row = new RemoteViews(name, todo.checked ? R.layout.widget_todo_done : R.layout.widget_todo);
             row.setImageViewResource(R.id.widget_todo_box, todo.checked ? R.drawable.widget_box_checked : R.drawable.widget_box);
-            row.setContentDescription(R.id.widget_todo_box, (todo.checked ? "안 한 것으로: " : "한 것으로: ") + todo.text);
-            row.setTextViewText(R.id.widget_todo_text, todo.text);
+            row.setContentDescription(R.id.widget_todo_box, (todo.checked ? "안 한 것으로: " : "한 것으로: ") + todo.label);
+            row.setTextViewText(R.id.widget_todo_text, todo.label);
+            if (!todo.checked && !todo.badge.isEmpty()) {
+                int badge = todo.late ? R.id.widget_todo_late : R.id.widget_todo_badge;
+                row.setTextViewText(badge, todo.badge);
+                row.setViewVisibility(badge, View.VISIBLE);
+            }
             row.setInt(R.id.widget_todo_text, "setPaintFlags", Paint.ANTI_ALIAS_FLAG | (todo.checked ? Paint.STRIKE_THRU_TEXT_FLAG : 0));
             Intent toggle = new Intent(context, TodayWidget.class).setAction(TOGGLE)
-                    .setData(Uri.parse("cloudmemo:toggle/" + data.noteId + "/" + todo.line))
-                    .putExtra(EXTRA_NOTE, data.noteId).putExtra(EXTRA_LINE, todo.line).putExtra(EXTRA_TEXT, todo.text);
+                    .setData(Uri.parse("cloudmemo:toggle/" + todo.note + "/" + todo.line))
+                    .putExtra(EXTRA_NOTE, todo.note).putExtra(EXTRA_LINE, todo.line).putExtra(EXTRA_TEXT, todo.text);
             row.setOnClickPendingIntent(R.id.widget_todo_box,
                     PendingIntent.getBroadcast(context, 0, toggle, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
-            row.setOnClickPendingIntent(R.id.widget_todo_text, open(context, "note/" + data.noteId));
+            row.setOnClickPendingIntent(R.id.widget_todo_text, open(context, "note/" + todo.note));
             views.addView(R.id.widget_rows, row);
         }
         if (more) {
             int open = 0;
             for (int i = shown; i < todos.size(); i++) if (!todos.get(i).checked) open++;
             int rest = todos.size() - shown;
-            views.addView(R.id.widget_rows, note(context, open > 0 ? "할 일 " + open + "개 더" : "끝낸 일 " + rest + "개", open(context, "note/" + data.noteId)));
+            views.addView(R.id.widget_rows, note(context, open > 0 ? "할 일 " + open + "개 더" : "끝낸 일 " + rest + "개", open(context, "today")));
         }
         return views;
     }
@@ -226,7 +235,7 @@ public class TodayWidget extends AppWidgetProvider {
     }
 
     /** 앱을 여는 누름. where: "today", "new", "note/<id>", "app". MainActivity.linkOf 가 읽는다. */
-    private static PendingIntent open(Context context, String where) {
+    static PendingIntent open(Context context, String where) {
         Intent intent = new Intent(context, MainActivity.class).setAction(Intent.ACTION_VIEW)
                 .setData(Uri.parse("cloudmemo:" + where)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
