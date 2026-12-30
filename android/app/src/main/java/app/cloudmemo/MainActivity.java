@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
     private PermissionRequest microphoneRequest;
     private Downloads downloads;
     private boolean backAsked;
+    private Updater updater;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -63,9 +64,13 @@ public class MainActivity extends Activity {
         paint();
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
 
+        updater = new Updater(this);
         address = Session.address(this);
         if (address == null) askAddress(null);
-        else start(linkOf(getIntent()));
+        else {
+            Session.keepAddress(this, address);
+            start(linkOf(getIntent()));
+        }
     }
 
     /** 앱 아이콘의 바로 가기나 홈 화면 위젯이 연 것이면 화면에 넘길 주소 뒷부분, 아니면 "". */
@@ -336,10 +341,30 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (web != null) web.onResume();
+        updater.onResume(address);
+    }
+
+    @Override
+    protected void onStop() {
+        updater.onStop();
+        super.onStop();
+    }
+
+    /** 지금 앱을 닫아도 잃을 것이 없는지: 파일을 고르거나 녹음하는 중이 아니고, 저장되지 않은 글도 없다. */
+    void whenIdle(Runnable then) {
+        if (filePicker != null || microphoneRequest != null) return;
+        if (web == null || problem != null) {
+            then.run();
+            return;
+        }
+        web.evaluateJavascript("!!(window.cloudMemoHost && window.cloudMemoHost.busy && window.cloudMemoHost.busy())", busy -> {
+            if ("false".equals(busy)) then.run();
+        });
     }
 
     @Override
     protected void onDestroy() {
+        updater.onDestroy();
         if (web != null) {
             root.removeView(web);
             web.destroy();

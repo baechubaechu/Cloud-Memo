@@ -9,6 +9,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 깔린 앱이 받아 가는 파일이 지금 소스로 만든 것인지 (docs/APP_UPDATES.md).
+  apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-apps.sh
+
   web:
     runs-on: ubuntu-latest
     defaults:

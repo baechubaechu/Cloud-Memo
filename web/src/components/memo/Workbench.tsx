@@ -1065,6 +1065,7 @@ export function MemoWorkbench({
       void handleNewNote();
     },
     saveNow: () => flushAutosaveRef.current(),
+    isBusy: () => audioRecorder.isRecording || saveState !== "saved",
     closeTop: () => {
       if (modalOpen || palette.open) {
         // 창과 명령 찾기는 저마다 Esc 로 닫히게 되어 있다.

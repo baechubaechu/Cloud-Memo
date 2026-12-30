@@ -12,6 +12,7 @@ internal sealed class MainForm : Form
     private readonly Settings _settings;
     private readonly MemoView _view;
     private bool _placed;
+    private bool _startMinimized;
 
     public MainForm(Settings settings, Task<CoreWebView2Environment> environment, string path)
     {
@@ -46,6 +47,13 @@ internal sealed class MainForm : Form
         Native.SetForegroundWindow(Handle);
     }
 
+    /// <summary>작업 표시줄에 내려 둔 채로 띄운다. 업데이트 전에 그랬을 때.</summary>
+    public void ShowMinimized()
+    {
+        _startMinimized = true;
+        Show();
+    }
+
     /// <summary>메모 앱 주소(/memo?note=…, /memo?today=1)를 연다. 화면이 떠 있으면 새로 열지 않고 그 안에서 옮긴다.</summary>
     public async Task OpenLink(string path)
     {
@@ -56,6 +64,9 @@ internal sealed class MainForm : Form
     }
 
     public Task SaveNow() => _view.Ask("save()");
+
+    /// <summary>녹음 중이거나 아직 저장되지 않은 글이 있다.</summary>
+    public Task<bool> IsBusy() => _view.Ask("busy?.()");
 
     public void Reload() => _view.Reload();
 
@@ -68,6 +79,7 @@ internal sealed class MainForm : Form
         Bounds = _settings.GetBounds("main")
             ?? new Rectangle(area.Left + (area.Width - size.Width) / 2, area.Top + (area.Height - size.Height) / 2, size.Width, size.Height);
         if (_settings.Maximized) WindowState = FormWindowState.Maximized;
+        if (_startMinimized) WindowState = FormWindowState.Minimized;
         ShowTheme(_settings.Dark);
         _placed = true;
     }

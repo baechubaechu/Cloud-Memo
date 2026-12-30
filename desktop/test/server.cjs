@@ -1,6 +1,6 @@
 // 시험용 가짜 메모 앱. 받은 요청의 주소를 한 줄씩 파일에 적는다. 화면이 하는 일도 요청으로 알린다.
 const fs = require("node:fs");
-const [, , log] = process.argv;
+const [, , log, apps] = process.argv; // apps: 새 버전 파일을 두는 폴더 (서버의 /apps/)
 const style = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:16px sans-serif;color:#fff}
 header{height:60px;-webkit-app-region:drag;app-region:drag;background:#054}button{display:block;width:100%;height:100px}</style>`;
 const pages = {
@@ -13,6 +13,12 @@ save:()=>{fetch("/saved");return true}};addEventListener("load",()=>fetch("/read
 };
 require("node:http").createServer((request, response) => {
   fs.appendFileSync(log, `${request.url}\n`);
+  if (request.url.startsWith("/apps/")) {
+    const file = `${apps}/${request.url.slice(6)}`;
+    response.statusCode = fs.existsSync(file) ? 200 : 404;
+    response.end(response.statusCode === 200 ? fs.readFileSync(file) : "");
+    return;
+  }
   response.setHeader("Content-Type", "text/html; charset=utf-8");
   response.end(pages[request.url.split("?")[0]] ?? "ok");
 }).listen(8099);

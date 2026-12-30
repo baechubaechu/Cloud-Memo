@@ -421,7 +421,48 @@ async function main() {
   launch();
   await sleep(1500);
 
-  // 10. 한 번도 연 적 없는 기기가 연결 없이 켜지면 안내 화면이 나오고, 연결된 뒤 「다시 열기」로 열린다.
+  // 10. 새 버전이 나오면 스스로 바뀐다. 처음에는 설치를 허용해 달라고 묻고, 그 뒤에는 앱에서 나간 사이에 묻지 않고 바꾼다.
+  const NEWER = process.env.NEWER_APK;
+  if (NEWER) {
+    const versionOf = () => Number(adb("shell", "dumpsys", "package", PACKAGE).match(/versionCode=(\d+)/)[1]);
+    const apps = path.join(__dirname, "..", "..", "web", "out", "apps");
+    const old = versionOf();
+    fs.mkdirSync(apps, { recursive: true });
+    fs.copyFileSync(NEWER, path.join(apps, "CloudMemo.apk"));
+    const describe = (sha256) => fs.writeFileSync(path.join(apps, "android.txt"), `version=900000000\nsha256=${sha256}\n`);
+    const home = () => adb("shell", "input", "keyevent", "3");
+
+    describe("0".repeat(64));
+    home();
+    await sleep(1500);
+    launch();
+    await sleep(6000);
+    check("설명과 다른 파일은 받아들이지 않음", !ui().includes("새 버전이 있습니다"));
+
+    describe(crypto.createHash("sha256").update(fs.readFileSync(NEWER)).digest("hex"));
+    home();
+    await sleep(1500);
+    launch();
+    await verdict("새 버전이 나오면 설치를 허용해 달라고 알림", until("허용 안내", () => ui().includes("허용하러 가기"), 30));
+    shot("update-allow");
+    await tap("text", "허용하러 가기");
+    await verdict("허용하는 설정 화면이 열림", until("설정 화면", () => focused().includes("com.android.settings"), 15));
+    adb("shell", "appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow");
+    launch();
+    await sleep(6000);
+    check("쓰는 동안에는 바꾸지 않음", versionOf() === old && focused().includes("MainActivity"), focused());
+    home();
+    await verdict("앱에서 나가면 묻지 않고 새 버전으로 바뀜", until("새 버전", () => versionOf() === 900000000, 40));
+    await sleep(3000);
+    launch();
+    await attach();
+    // 새 버전 파일에는 주소가 없다. 앞 버전이 쓰던 주소와 로그인이 남아 있어야 열린다.
+    await verdict("업데이트한 뒤에도 주소와 로그인, 노트가 그대로", until("노트 목록", () => page(`return location.pathname.startsWith("/memo") && document.body.textContent.includes("${tag}사진")`), 40));
+    shot("updated");
+    adb("install", "-r", "-d", APK); // 아래 시험은 주소가 든 앱으로 한다
+  }
+
+  // 11. 한 번도 연 적 없는 기기가 연결 없이 켜지면 안내 화면이 나오고, 연결된 뒤 「다시 열기」로 열린다.
   serverDown();
   adb("shell", "pm", "clear", PACKAGE);
   await sleep(3000); // 지우는 일이 끝나기 전에 켜면 안드로이드가 방금 켠 앱까지 끈다

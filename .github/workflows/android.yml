@@ -70,7 +70,11 @@ jobs:
 
       - name: Build the app (test build, pointed at the test server)
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug -PdefaultAddress=http://localhost:3000
+        # 먼저 만든 더 높은 버전은 앱이 스스로 업데이트할 때 받는다.
+        run: |
+          ./gradlew --no-daemon assembleDebug -PdefaultAddress= -PappVersion=900000000
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/newer.apk"
+          ./gradlew --no-daemon assembleDebug -PdefaultAddress=http://localhost:3000
 
       - name: Build the web app
         working-directory: web
@@ -101,7 +105,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: node android/test/smoke.cjs
+          script: NEWER_APK="$RUNNER_TEMP/newer.apk" node android/test/smoke.cjs
 
       - name: API log
         if: failure()

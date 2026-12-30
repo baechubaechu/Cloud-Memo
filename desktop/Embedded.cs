@@ -10,8 +10,11 @@ internal static class Embedded
 {
     private static readonly Assembly Self = typeof(Embedded).Assembly;
 
-    public static string DefaultAddress =>
-        Self.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(item => item.Key == "DefaultAddress")?.Value ?? "";
+    public static string DefaultAddress => Metadata("DefaultAddress");
+
+    /// <summary>빌드할 때 넣은 값 (CloudMemo.csproj 의 AssemblyMetadata).</summary>
+    public static string Metadata(string name) =>
+        Self.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(item => item.Key == name)?.Value ?? "";
 
     /// <summary>WebView2 형식을 처음 쓰기 전에 불러야 한다.</summary>
     public static void ResolveAssemblies() => AppDomain.CurrentDomain.AssemblyResolve += (_, args) =>

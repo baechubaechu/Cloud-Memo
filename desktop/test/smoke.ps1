@@ -1,7 +1,7 @@
 ﻿# 앱을 실제 Windows 바탕화면에 설치해 써 본다. 받은 파일 하나를 켜는 것부터 지우는 것까지.
 # 이 사용자에게 설치된 Cloud Memo 를 바꾸고 마지막에 지우므로, 쓰던 PC 에서는 돌리지 않는다.
-#   powershell -File desktop\test\smoke.ps1 -Exe <CloudMemo.exe> -Older <옛 버전> -Newer <새 버전> -Out <결과 폴더>
-param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Older, [Parameter(Mandatory)][string]$Newer, [Parameter(Mandatory)][string]$Out)
+#   powershell -File desktop\test\smoke.ps1 -Exe <CloudMemo.exe> -Older <옛 버전> -Newer <새 버전> -Auto <스스로 받을 더 새 버전> -Signature <그 서명, base64> -Out <결과 폴더>
+param([Parameter(Mandatory)][string]$Exe, [Parameter(Mandatory)][string]$Older, [Parameter(Mandatory)][string]$Newer, [Parameter(Mandatory)][string]$Auto, [Parameter(Mandatory)][string]$Signature, [Parameter(Mandatory)][string]$Out)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
@@ -62,6 +62,7 @@ public static class W {
 [void][W]::SetProcessDPIAware()
 New-Item -ItemType Directory -Force $Out | Out-Null
 $log = Join-Path $Out "requests.log"; Set-Content $log ""
+$apps = Join-Path $Out "apps"; New-Item -ItemType Directory -Force $apps | Out-Null
 $data = Join-Path $env:LOCALAPPDATA "CloudMemo"; $program = Join-Path $env:LOCALAPPDATA "Programs\CloudMemo\CloudMemo.exe"
 if ((Test-Path $data) -or (Test-Path $program)) { throw "Cloud Memo is already installed for this user. Not touching it." }
 New-Item -ItemType Directory -Force $data | Out-Null
@@ -88,7 +89,7 @@ function Quit { $e = [Threading.EventWaitHandle]::OpenExisting("Local\CloudMemo.
 function RunKey { Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" }
 # node 가 실제 서버를 자식 프로세스로 띄우는 환경이 있어, 포트를 쥔 쪽을 끝낸다.
 function Stop-Server { Get-NetTCPConnection -LocalPort 8099 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force } }
-function Start-Server { Start-Process node -ArgumentList "`"$PSScriptRoot\server.cjs`"", "`"$log`"" -PassThru -WindowStyle Hidden }
+function Start-Server { Start-Process node -ArgumentList "`"$PSScriptRoot\server.cjs`"", "`"$log`"", "`"$apps`"" -PassThru -WindowStyle Hidden }
 function Rect($h) { $r = New-Object W+RECT; [void][W]::GetWindowRect($h, [ref]$r); $r }
 function OnTopAtCenter($h) { $r = Rect $h; [W]::TopAt(($r.L + $r.R) / 2, ($r.T + $r.B) / 2) -eq $h }
 function Click($x, $y) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 200; [W]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 100; [W]::mouse_event(4,0,0,0,0) }
@@ -240,6 +241,29 @@ try {
   Check "update keeps removed shortcuts removed" (-not (Test-Path $icon))
   Check "update refreshes the copy on the desktop" ((Get-Item $copy).VersionInfo.FileVersion -eq $latest)
   Remove-Item $copy
+
+  # 스스로 업데이트한다. 서명이 맞지 않는 파일은 받아도 켜지 않는다.
+  function Installed { (Get-Item $program).VersionInfo.FileVersion }
+  $next = (Get-Item $Auto).VersionInfo.FileVersion
+  Check "quits before the next version appears" (Quit)
+  Copy-Item $Newer (Join-Path $apps "CloudMemo.exe"); Set-Content (Join-Path $apps "windows.txt") "version=$next`nsignature=$Signature"
+  Clear-Content $log; Start-Process $program
+  Check "looks for a new version" (WaitUntil { Seen "/apps/CloudMemo.exe" } 60)
+  [void][W]::SendMessage((Memo), 0x10, 0, 0); Start-Sleep 25
+  Check "refuses a file with a wrong signature" ((Installed) -eq $latest -and (App))
+  Check "quits after refusing" (Quit)
+
+  # 메모 창을 쓰는 동안에는 바꾸지 않고, 닫으면 바꾼 뒤 위젯만 다시 띄운다.
+  Copy-Item $Auto (Join-Path $apps "CloudMemo.exe") -Force
+  Clear-Content $log; Start-Process $program
+  Check "downloads the new version" (WaitUntil { Seen "/apps/CloudMemo.exe" } 60)
+  $before = (App).Id; Start-Sleep 25
+  Check "does not update while the window is open" ((Installed) -eq $latest -and (App).Id -eq $before)
+  Clear-Content $log; [void][W]::SendMessage((Memo), 0x10, 0, 0)
+  Check "updates itself once the window is closed" (WaitUntil { (Installed) -eq $next } 60)
+  Check "comes back with the widget only" ((WaitUntil { (App) -and (App).Id -ne $before -and (Seen "/ready-widget") } 40) -and -not [W]::IsWindowVisible((Memo)))
+  Check "is listed with the new version" ((Get-ItemProperty $uninstall).DisplayVersion -eq $next)
+  Shot "9-updated"
 
   # 지우기.
   Check "uninstall finishes" ((Start-Process $program -ArgumentList "--uninstall", "--quiet" -PassThru).WaitForExit(40000))

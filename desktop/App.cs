@@ -21,9 +21,14 @@ internal sealed class App : ApplicationContext
     private readonly Control _ui = new(); // 다른 스레드에서 온 신호를 화면 스레드로 옮긴다
     private MainForm? _main;
     private WidgetForm? _widget;
+    private readonly Updater _updater;
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 15_000 };
+    private DateTime _nextCheck = DateTime.UtcNow.AddSeconds(20);
+    private string? _update; // 받아 둔 새 버전
+    private bool _updating;
     private bool _quitting;
 
-    public App(Settings settings, bool background, WaitHandle showSignal, WaitHandle quitSignal)
+    public App(Settings settings, bool background, bool minimized, bool updated, WaitHandle showSignal, WaitHandle quitSignal)
     {
         _settings = settings;
         var loader = Path.Combine(settings.Folder, "bin");
@@ -36,8 +41,69 @@ internal sealed class App : ApplicationContext
         Listen(quitSignal, () => _ = Quit());
         BuildTray();
         if (settings.ShowWidget) ShowWidget();
-        if (!background || !settings.ShowWidget) ShowMain("/memo");
+        if (minimized)
+        {
+            CreateMain("/memo");
+            _main!.ShowMinimized();
+        }
+        else if (!background || !settings.ShowWidget) ShowMain("/memo");
+
+        _updater = new Updater(settings);
+        _updateTimer.Tick += (_, _) => _ = Update(asked: false);
+        _updateTimer.Start();
+        if (updated) Say($"새 버전으로 업데이트했습니다 ({Updater.Current}).");
     }
+
+    /// <summary>
+    /// 새 버전을 받아 두었다가 쓰지 않을 때 바꾼다: 메모 창이 닫혔거나 내려가 있거나, 10분 동안 컴퓨터를 쓰지 않았을 때.
+    /// 메뉴에서 직접 고르면(asked) 바로 바꾼다.
+    /// </summary>
+    private async Task Update(bool asked)
+    {
+        if (_updating || _quitting) return;
+        _updating = true;
+        try
+        {
+            if (asked || (_update is null && DateTime.UtcNow >= _nextCheck))
+            {
+                _nextCheck = DateTime.UtcNow.AddHours(1);
+                _update = await _updater.Download();
+                if (asked && _update is null) Say($"최신 버전입니다 ({Updater.Current}).");
+            }
+            if (_update is null) return;
+            var version = Installer.VersionOf(_update).ToString();
+            if (!asked && (version == _settings.UpdateTried || !IsAway())) return;
+            if (_main is not null)
+            {
+                await _main.SaveNow();
+                await Task.Delay(1500);
+                if (await _main.IsBusy())
+                {
+                    if (asked) Say("녹음 중이거나 저장하지 못한 글이 있어 나중에 업데이트합니다.");
+                    return;
+                }
+                if (!asked && !IsAway()) return; // 그 사이에 돌아왔다
+            }
+            _settings.UpdateTried = version;
+            Updater.Install(_update, _main is not { Visible: true } ? "--background"
+                : _main.WindowState == FormWindowState.Minimized ? "--minimized" : "");
+            _update = null;
+        }
+        catch (Exception error)
+        {
+            // 연결이 없거나 파일을 못 쓰는 것. 앱은 그대로 쓰고 다음에 다시 본다.
+            if (asked) Say($"업데이트하지 못했습니다. {error.Message}");
+        }
+        finally
+        {
+            _updating = false;
+        }
+    }
+
+    private bool IsAway() => _main is not { Visible: true } || _main.WindowState == FormWindowState.Minimized
+        || Native.IdleTime() > TimeSpan.FromMinutes(10);
+
+    private void Say(string text) => _tray.ShowBalloonTip(5000, "Cloud Memo", text, ToolTipIcon.None);
 
     private void Listen(WaitHandle signal, Action action) => ThreadPool.RegisterWaitForSingleObject(
         signal, (_, _) => _ui.BeginInvoke(action), null, Timeout.Infinite, executeOnlyOnce: false);
@@ -47,13 +113,18 @@ internal sealed class App : ApplicationContext
         if (_quitting) return;
         if (_main is null)
         {
-            _main = new MainForm(_settings, _environment, path);
-            _main.FormClosing += OnMainClosing;
-            _main.Reveal();
+            CreateMain(path);
+            _main!.Reveal();
             return;
         }
         _main.Reveal();
         if (path != "/memo") _ = _main.OpenLink(path);
+    }
+
+    private void CreateMain(string path)
+    {
+        _main = new MainForm(_settings, _environment, path);
+        _main.FormClosing += OnMainClosing;
     }
 
     private void OnMainClosing(object sender, FormClosingEventArgs args)
@@ -146,6 +217,7 @@ internal sealed class App : ApplicationContext
             _main.Reload();
         });
         menu.Items.Add("메모 앱 주소 바꾸기…", null, (_, _) => ChangeAddress());
+        menu.Items.Add("업데이트 확인", null, (_, _) => _ = Update(asked: true));
         menu.Items.Add("끝내기", null, (_, _) => _ = Quit());
         menu.Opening += (_, _) =>
         {
@@ -188,6 +260,7 @@ internal sealed class App : ApplicationContext
     {
         if (disposing)
         {
+            _updateTimer.Dispose();
             _tray.Dispose();
             _widget?.Dispose();
             _main?.Dispose();

@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- 앱이 자기 새 버전을 설치한다 (Updater). 두 번째 것은 Android 12 부터 확인을 묻지 않게 한다. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
@@ -42,6 +45,9 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget" />
         </receiver>
+
+        <!-- 새 버전을 설치한 결과를 폰이 여기로 알려 준다. -->
+        <receiver android:name=".UpdateResult" android:exported="false" />
     </application>
 
     <!-- 바깥 링크를 브라우저로 넘길 수 있는지 물어볼 수 있게 한다. -->

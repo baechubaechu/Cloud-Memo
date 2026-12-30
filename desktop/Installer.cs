@@ -35,10 +35,30 @@ internal static class Installer
         else StartInstalled();
     }
 
-    private static void StartInstalled() =>
-        Process.Start(new ProcessStartInfo(ProgramFile) { UseShellExecute = false })?.Dispose();
+    /// <summary>앱이 스스로 받은 새 버전이 켜졌다. 묻거나 알리는 창 없이 덮어쓰고, 안 되면 있던 것을 다시 켠다.</summary>
+    /// <param name="windowState">업데이트 전의 창 상태를 그대로 넘겨받는 인수.</param>
+    public static void Update(string windowState)
+    {
+        var installed = false;
+        try
+        {
+            if (StopRunning())
+            {
+                CopyProgram();
+                installed = true;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 백신 등이 파일을 잡고 있다. 있던 파일은 그대로다.
+        }
+        StartInstalled(installed ? $"{windowState} --updated" : windowState);
+    }
 
-    private static Version VersionOf(string file) =>
+    private static void StartInstalled(string arguments = "") =>
+        Process.Start(new ProcessStartInfo(ProgramFile, arguments) { UseShellExecute = false })?.Dispose();
+
+    public static Version VersionOf(string file) =>
         Version.TryParse(FileVersionInfo.GetVersionInfo(file).FileVersion, out var version) ? version : new Version(0, 0);
 
     private static void Install()
@@ -51,15 +71,26 @@ internal static class Installer
         }
         RemoveOldWidget();
 
-        Directory.CreateDirectory(ProgramFolder);
-        File.Copy(Application.ExecutablePath, ProgramFile, overwrite: true);
-        Embedded.Extract("CloudMemo.exe.config", ProgramFile + ".config");
+        CopyProgram();
         // 새 버전을 덮어쓸 때, 지운 바로 가기나 끈 자동 실행을 되살리지 않는다.
         if (!update)
         {
             foreach (var path in Shortcuts) CreateShortcut(path);
             Settings.StartWithWindows = true;
         }
+        StartInstalled();
+    }
+
+    /// <summary>자기 자신을 설치 자리에 놓고, 설치된 앱 목록과 바탕화면의 옛 사본을 새 버전에 맞춘다.</summary>
+    private static void CopyProgram()
+    {
+        Directory.CreateDirectory(ProgramFolder);
+        // 복사하다 끊겨도 있던 프로그램이 반쪽이 되지 않게 옆에 쓰고 바꿔 끼운다.
+        var fresh = ProgramFile + ".new";
+        File.Copy(Application.ExecutablePath, fresh, overwrite: true);
+        if (File.Exists(ProgramFile)) File.Replace(fresh, ProgramFile, null);
+        else File.Move(fresh, ProgramFile);
+        Embedded.Extract("CloudMemo.exe.config", ProgramFile + ".config");
         using (var key = Registry.CurrentUser.CreateSubKey(UninstallKey))
         {
             key.SetValue("DisplayName", "Cloud Memo");
@@ -73,7 +104,6 @@ internal static class Installer
             key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
         RefreshDesktopCopy();
-        StartInstalled();
     }
 
     /// <summary>

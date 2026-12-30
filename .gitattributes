@@ -1,3 +1,5 @@
 # Shell scripts and Caddy configs are mounted into Linux containers: keep LF on every checkout.
 *.sh text eol=lf
 Caddyfile* text eol=lf
+# Signed app files: never change a byte on checkout.
+web/public/apps/* -text

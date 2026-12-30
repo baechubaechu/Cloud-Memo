@@ -15,11 +15,13 @@ type Options = {
   openToday: () => void;
   newNote: () => void;
   saveNow: () => void;
+  /** 녹음 중이거나 아직 저장되지 않은 글이 있는지. 앱은 이때 자기를 업데이트하지 않는다. */
+  isBusy: () => boolean;
   /** 맨 위에 열린 것(창, 메뉴, 서랍)을 하나 닫는다. 닫을 것이 없었으면 false. */
   closeTop: () => boolean;
 };
 
-type AppHost = { open: (search: string) => boolean; save: () => boolean; back: () => boolean };
+type AppHost = { open: (search: string) => boolean; save: () => boolean; back: () => boolean; busy: () => boolean };
 
 declare global {
   interface Window {
@@ -65,6 +67,7 @@ export function useAppLinks({ ready, ...options }: Options) {
         return true;
       },
       back: () => handlers.closeTop(),
+      busy: () => handlers.isBusy(),
     };
     return () => {
       delete window.cloudMemoHost;

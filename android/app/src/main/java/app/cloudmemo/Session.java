@@ -25,6 +25,11 @@ final class Session {
         return Address.clean(prefs(context).getString(KEY_ADDRESS, BuildConfig.DEFAULT_ADDRESS), BuildConfig.DEBUG);
     }
 
+    /** 빌드할 때 넣은 주소로 열었으면 적어 둔다. 스스로 받는 새 버전 파일에는 주소가 없다 (Updater). */
+    static void keepAddress(Context context, String address) {
+        if (!prefs(context).contains(KEY_ADDRESS)) prefs(context).edit().putString(KEY_ADDRESS, address).apply();
+    }
+
     static void setAddress(Context context, String address) {
         // 주소가 바뀌면 앞 주소의 로그인은 쓸 수 없다.
         prefs(context).edit().putString(KEY_ADDRESS, address).remove(KEY_TOKEN).apply();

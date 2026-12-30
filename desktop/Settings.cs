@@ -72,6 +72,13 @@ internal sealed class Settings
         set => Set("dark", value ? "1" : "0");
     }
 
+    /// <summary>스스로 설치해 본 마지막 버전. 설치에 실패한 버전을 되풀이해 앱을 자꾸 다시 켜지 않게 한다.</summary>
+    public string UpdateTried
+    {
+        get => _values.TryGetValue("updateTried", out var raw) ? raw : "";
+        set => Set("updateTried", value);
+    }
+
     public bool Maximized
     {
         get => _values.TryGetValue("maximized", out var raw) && raw == "1";
