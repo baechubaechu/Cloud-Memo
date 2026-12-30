@@ -88,7 +88,7 @@ export function SaveBadge({ saveState }: { saveState: SaveState }) {
 
 // 툴바 버튼. 작은 화면에서는 툴바가 이름이 붙은 메뉴로 바뀌므로 한 줄짜리 항목이 된다.
 const TOOL =
-  "grid h-7 w-7 place-items-center rounded touch:h-11 touch:w-11 compact:flex compact:h-11 compact:w-full compact:justify-start compact:gap-3 compact:px-3";
+  "grid h-7 w-7 min-w-6 place-items-center rounded touch:h-11 touch:w-11 touch:shrink-0 compact:flex compact:h-11 compact:w-full compact:justify-start compact:gap-3 compact:px-3";
 const TOOL_LABEL = "hidden compact:inline";
 
 export type SlashMenuEntry = {
@@ -240,7 +240,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
   if (!activeNote) {
     return (
       <section className="flex h-full min-h-0 flex-col">
-        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-ink-900/10 bg-panel px-3 text-[12px] text-ink-900/65 touch:h-12 compact:hidden">
+        <div className="flex h-9 shrink-0 items-center gap-2 bg-white px-3 text-[12px] text-ink-900/65 touch:h-12 compact:hidden">
           {historyButtons}
           <span>새 탭</span>
         </div>
@@ -259,13 +259,24 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
     );
   }
 
+  // 옵시디언처럼 "바깥 폴더 / 안쪽 폴더" 로 보인다. 마지막 폴더는 옮기기 선택칸이 맡는다.
+  const parentNames: string[] = [];
+  const seen = new Set<string>();
+  let folder = folderOptions.find((f) => f.id === activeNote.folder_id);
+  while (folder?.parent_id && !seen.has(folder.parent_id)) {
+    seen.add(folder.parent_id);
+    folder = folderOptions.find((f) => f.id === folder?.parent_id);
+    if (folder) parentNames.unshift(folder.name);
+  }
+  const folderParents = parentNames.join(" / ");
+
   return (
     <section className="flex h-full min-h-0 flex-col bg-white compact:relative">
       {noteMenuOpen ? (
         <div className="absolute inset-0 z-[31] hidden compact:block" aria-hidden="true" onClick={onCloseNoteMenu} />
       ) : null}
       <div
-        className={`flex h-9 items-center gap-2 border-b touch:h-12 border-ink-900/10 bg-panel px-3 text-[12px] text-ink-900/65 ${
+        className={`flex h-9 shrink-0 items-center gap-1 border-ink-900/10 bg-white px-3 text-[12px] touch:h-12 touch:overflow-x-auto [scrollbar-width:none] text-ink-900/65 ${
           noteMenuOpen
             ? "compact:absolute compact:right-2 compact:top-2 compact:z-[32] compact:grid compact:h-auto compact:max-h-[calc(100%-16px)] compact:w-[min(340px,calc(100%-16px))] compact:grid-cols-2 compact:gap-1 compact:overflow-y-auto compact:rounded-xl compact:border compact:bg-white compact:p-2 compact:text-[14px] compact:shadow-xl"
             : "compact:hidden"
@@ -275,14 +286,17 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
         }}
       >
         <span className="flex compact:hidden">{historyButtons}</span>
-        <span className="flex compact:hidden">
-          <SaveBadge saveState={saveState} />
-        </span>
+        {folderParents ? (
+          <span className="min-w-0 shrink-[4] truncate text-[13px] text-ink-900/55 compact:hidden" title={folderParents}>
+            {folderParents} /
+          </span>
+        ) : null}
         <select
           value={activeNote.folder_id ?? ""}
           onChange={onMoveNoteFolder}
           aria-label="폴더 배치"
-          className="h-6 rounded border touch:h-9 compact:col-span-2 compact:h-11 compact:w-full border-ink-900/12 bg-white/70 px-1 text-[12px]"
+          title="폴더 옮기기"
+          className="h-6 min-w-[56px] max-w-[180px] touch:min-w-[112px] rounded border border-transparent bg-transparent px-1 text-[13px] text-ink-900/80 hover:bg-black/5 touch:h-9 compact:col-span-2 compact:h-11 compact:w-full compact:max-w-none compact:border-ink-900/12 compact:bg-white/70"
         >
           <option value="">루트</option>
           {folderOptions.map((f) => (
@@ -291,6 +305,9 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
             </option>
           ))}
         </select>
+        <span className="flex shrink-0 compact:hidden">
+          <SaveBadge saveState={saveState} />
+        </span>
         <button
           type="button"
           onClick={() => void onToggleFavorite()}
@@ -326,18 +343,20 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
             <span className={TOOL_LABEL}>노트 삭제</span>
         </button>
 
-        {/* 작은 화면에서는 그리기 막대를 켰을 때만 보이므로 켜는 버튼이 여기에 있다. */}
+        {/* 그리기 막대는 켰을 때만 보인다. */}
         <button
           type="button"
           onClick={() => setDrawingMode((v) => !v)}
+          title={drawingMode ? "그리기 끄기" : "본문 위에 자유 그리기"}
+          aria-label={drawingMode ? "그리기 끄기" : "본문 위에 자유 그리기"}
           aria-pressed={drawingMode}
-          className={`${TOOL} hidden ${drawingMode ? "bg-indigo-500 text-white" : ""}`}
+          className={`${TOOL} ${drawingMode ? "bg-indigo-500 text-white" : "hover:bg-black/5 hover:text-ink-900"}`}
         >
           <IconBrush size={15} />
           <span className={TOOL_LABEL}>{drawingMode ? "그리기 끄기" : "그리기"}</span>
         </button>
 
-        <div className="ml-auto flex items-center gap-1 compact:contents">
+        <div className="ml-auto flex min-w-[280px] items-center gap-0.5 touch:shrink-0 compact:contents">
           <label
             title="이미지 본문에 삽입"
             aria-label="이미지 본문에 삽입"
@@ -483,8 +502,8 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
       </div>
 
       <div
-        className={`touch-targets flex items-center gap-1 border-b border-ink-900/10 bg-panel px-3 py-1.5 compact:flex-wrap compact:px-2 ${
-          drawingMode ? "" : "compact:hidden"
+        className={`touch-targets items-center gap-1 bg-white px-3 pb-1.5 compact:flex-wrap compact:border-b compact:border-ink-900/10 compact:px-2 compact:pt-1.5 ${
+          drawingMode ? "flex" : "hidden"
         }`}
       >
         <button
@@ -492,7 +511,8 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           onClick={() => setDrawingMode((v) => !v)}
           title={drawingMode ? "그리기 끄기" : "본문 위에 자유 그리기"}
           aria-pressed={drawingMode}
-          className={`grid h-7 w-7 place-items-center rounded ${
+          // 넓은 화면에서는 위 줄의 그리기 버튼으로 끈다.
+          className={`hidden h-7 w-7 place-items-center rounded compact:grid ${
             drawingMode ? "bg-indigo-500 text-white" : "text-ink-900/65 hover:bg-black/5 hover:text-ink-900"
           }`}
         >
@@ -500,7 +520,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
         </button>
         {drawingMode && (
           <>
-            <span className="mx-1 h-4 w-px bg-ink-900/15" />
+            <span className="mx-1 hidden h-4 w-px bg-ink-900/15 compact:block" />
             <button
               type="button"
               onClick={() => setDrawingTool("pen")}
