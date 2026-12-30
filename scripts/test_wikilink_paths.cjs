@@ -8,12 +8,16 @@ const source = fs.readFileSync(path.join(__dirname, "../web/src/components/memo/
 const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const context = { exports: {} };
 vm.runInNewContext(js, context);
-const { buildLinkCandidates, resolveLink, newLinkTarget, linkCreationLocation, linkTargetWithoutSuffix, wikilinkDisplayLabel } = context.exports;
+const { buildLinkCandidates, resolveLink, newLinkTarget, linkCreationLocation, linkTargetWithoutSuffix, wikilinkDisplayLabel, linkHeading } = context.exports;
 const candidates = buildLinkCandidates(fixture.notes, fixture.folders);
 for (const check of fixture.cases) {
   assert.deepEqual(Array.from(resolveLink(check.target, candidates, check.source), (n) => n.id), check.ids, check.target);
 }
 assert.equal(newLinkTarget("새 노트", "project", fixture.folders), "/업무/프로젝트/새 노트");
+const sharpNotes = [{ id: "a", title: "회의", folder_id: null, path: "/회의" }, { id: "b", title: "C#", folder_id: null, path: "/C%23" }];
+for (const [target, heading] of [["회의", ""], ["회의#결정", "결정"], ["회의#큰#작은|별명", "작은"], ["회의|별#명", ""], ["C#", ""], ["C##문법", "문법"], ["#여기", "여기"], ["없음#제목", ""]]) {
+  assert.equal(linkHeading(target, sharpNotes, null), heading, target);
+}
 const created = linkCreationLocation("/업무/프로젝트/새 노트", fixture.folders);
 assert.equal(created.folderId, "project");
 assert.equal(created.title, "새 노트");
@@ -38,7 +42,6 @@ vm.runInNewContext(markdownJs, markdownContext);
 const { renderInlineMarkdown, parseWikilinks, isWikilinkEditPosition, parseListLine, getRenderedOffset, getRawOffset } = markdownContext.exports;
 const rendered = renderInlineMarkdown("[[/업무/회의록]]");
 assert.ok(rendered.includes('data-link="/업무/회의록"'));
-assert.ok(rendered.includes('title="/업무/회의록"'));
 assert.ok(rendered.endsWith('>회의록</a>'));
 assert.ok(renderInlineMarkdown("[[/폴더/%3Cimg%3E]]").endsWith('>&lt;img&gt;</a>'));
 assert.ok(renderInlineMarkdown("[[/폴더/A&B]]").endsWith('>A&amp;B</a>'));

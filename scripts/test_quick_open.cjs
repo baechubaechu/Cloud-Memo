@@ -64,7 +64,9 @@ assert.equal(quickOpenResults(notes, "react hooks", []).create, null);
 assert.equal(quickOpenResults(notes, "", []).create, null);
 
 // ---- 목차 ----
-const { noteOutline } = load("outline");
+const { noteOutline, headingLine } = load("outline");
+assert.equal(headingLine("앞\n# 하나\n## 둘: **굵게**\n", "둘 굵게"), 3);
+assert.equal(headingLine("# 하나", "없음"), null);
 assert.deepEqual(
   noteOutline("---\na: 1\n---\n## 첫 **제목**\n글 # 아님\n#태그\n### [[폴더/노트|별칭]] `코드` ##\n```\n# 주석\n```\n## [링크](https://a.b)\n# "),
   [{ lineIndex: 3, depth: 0, text: "첫 제목" }, { lineIndex: 6, depth: 1, text: "별칭 코드" }, { lineIndex: 10, depth: 0, text: "링크" }],

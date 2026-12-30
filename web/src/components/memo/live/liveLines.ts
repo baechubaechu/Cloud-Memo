@@ -88,7 +88,6 @@ class LabelWidget extends WidgetType {
     const el = document.createElement("span");
     el.className = STYLE_CLASS.wikilink;
     el.dataset.link = this.target;
-    el.title = this.target;
     el.textContent = this.label;
     return el;
   }
@@ -135,7 +134,7 @@ function decorateInline(
     const attributes: Record<string, string> = {};
     // 원문이 보이는 링크는 누르면 커서가 간다.
     if (!open && token.href) attributes["data-href"] = attributes.title = token.href;
-    if (!open && token.target) attributes["data-link"] = attributes.title = token.target;
+    if (!open && token.target) attributes["data-link"] = token.target;
     if (to > from) out.push(Decoration.mark({ class: token.styles.map((s) => STYLE_CLASS[s]).join(" "), attributes }).range(from, to));
     for (const h of token.hidden) if (h.to > h.from) out.push((open ? SYMBOL : HIDE).range(base + h.from, base + h.to));
   }

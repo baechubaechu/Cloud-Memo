@@ -29,7 +29,7 @@ internal sealed class WidgetForm : Form
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None;
-        BackColor = MemoView.Paper(settings.Dark);
+        BackColor = MemoView.Paper(settings.WidgetDark);
         Font = SystemFonts.MessageBoxFont;
         _view = new MemoView(settings, "/widget", isWidget: true);
         _view.ThemeChanged += dark => BackColor = MemoView.Paper(dark);

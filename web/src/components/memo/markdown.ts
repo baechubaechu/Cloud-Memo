@@ -120,7 +120,7 @@ export function renderInlineMarkdown(s: string): string {
     const target = escapeHtml(inner);
     const label = escapeHtml(wikilinkDisplayLabel(inner));
     links.push(
-      `<a class="memo-wikilink text-indigo-700 underline underline-offset-2" href="#" data-link="${target}" title="${target}">${label}</a>`,
+      `<a class="memo-wikilink text-indigo-700 underline underline-offset-2" href="#" data-link="${target}">${label}</a>`,
     );
     return `\uE000${links.length - 1}\uE001`;
   });
