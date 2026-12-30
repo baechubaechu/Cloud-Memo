@@ -161,7 +161,7 @@ export function GraphView({ notes, folders, links: { links, failed, retry }, his
                       setQuery("");
                     }
                   }}
-                  className="h-7 min-w-0 flex-1 bg-transparent outline-none touch:h-11"
+                  className="h-7 min-w-0 flex-1 bg-transparent outline-none focus-visible:outline-none touch:h-11"
                 />
                 {query ? (
                   <button type="button" aria-label="찾기 지우기" onClick={() => setQuery("")} className="grid h-5 w-5 place-items-center rounded hover:bg-black/10 touch:h-11 touch:w-11">

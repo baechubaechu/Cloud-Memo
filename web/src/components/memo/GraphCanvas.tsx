@@ -252,11 +252,14 @@ function createEngine(canvas: HTMLCanvasElement, propsRef: { current: Props }): 
       const title = shorten(info.get(id)?.title || "무제 노트", id === pointed ? 60 : 22);
       let textWidth = textWidths.get(title);
       if (textWidth === undefined) textWidths.set(title, (textWidth = ctx.measureText(title).width));
-      const top = sy(y) + screenRadius(id) + 4;
       const left = sx(x) - textWidth / 2;
-      const box: [number, number, number, number] = [left - 3, top - 1, left + textWidth + 3, top + 14];
-      if (id !== pointed && boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
-      boxes.push(box);
+      const taken = (y0: number) => boxes.some((b) => left - 3 < b[2] && left + textWidth + 3 > b[0] && y0 - 1 < b[3] && y0 + 14 > b[1]);
+      // 점 아래에 적고, 다른 이름과 겹치면 위에 적어 본다.
+      const below = sy(y) + screenRadius(id) + 4;
+      const above = sy(y) - screenRadius(id) - 17;
+      const top = id === pointed || !taken(below) ? below : above;
+      if (id !== pointed && taken(top)) continue;
+      boxes.push([left - 3, top - 1, left + textWidth + 3, top + 14]);
       ctx.globalAlpha = strong(id) ? 1 : 0.25;
       ctx.lineWidth = 3;
       ctx.lineJoin = "round";

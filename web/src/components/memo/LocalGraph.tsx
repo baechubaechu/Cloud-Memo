@@ -29,7 +29,6 @@ type Props = {
 export function LocalGraph({ noteId, notes, links: { links, failed, retry }, onOpen }: Props): ReactElement {
   const [depth, setDepth] = useState(readDepth);
   // 노트나 거리를 바꾸면 자리를 처음부터 잡는다.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   const memory = useMemo(newGraphMemory, [noteId, depth]);
   const { nodes, shown } = useMemo(() => {
     const live = visibleLinks(links ?? [], new Set(notes.map((note) => note.id)));
