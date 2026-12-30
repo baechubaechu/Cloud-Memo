@@ -57,25 +57,28 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       </button>
       </div>
       <div className="my-1 hidden h-[1px] w-6 bg-ink-900/10 compact:block" />
-      <button
-        type="button"
-        title="새 노트"
-        aria-label="새 노트"
-        disabled={newNoteDisabled}
-        onClick={onNewNote}
-        className={`${BUTTON} hover:bg-black/5 hover:text-ink-900 disabled:opacity-30`}
-      >
-        <IconPlus size={16} /><span className={LABEL}>새 노트</span>
-      </button>
-      <button
-        type="button"
-        title="이름으로 노트 열기 (Ctrl+O)"
-        aria-label="이름으로 노트 열기"
-        onClick={onOpenQuick}
-        className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}
-      >
-        <IconSearch size={16} /><span className={LABEL}>노트 열기</span>
-      </button>
+      {/* PC 에서는 사이드바 위, 빈 탭, Ctrl+O 로 충분해서 숨긴다. 키보드가 없는 기기와 서랍에서만 보인다. */}
+      <div className="hidden touch:contents compact:contents">
+        <button
+          type="button"
+          title="새 노트"
+          aria-label="새 노트"
+          disabled={newNoteDisabled}
+          onClick={onNewNote}
+          className={`${BUTTON} hover:bg-black/5 hover:text-ink-900 disabled:opacity-30`}
+        >
+          <IconPlus size={16} /><span className={LABEL}>새 노트</span>
+        </button>
+        <button
+          type="button"
+          title="이름으로 노트 열기 (Ctrl+O)"
+          aria-label="이름으로 노트 열기"
+          onClick={onOpenQuick}
+          className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}
+        >
+          <IconSearch size={16} /><span className={LABEL}>노트 열기</span>
+        </button>
+      </div>
       <button
         type="button"
         title={todayShortcut ? `오늘 노트 열기 (${todayShortcut})` : "오늘 노트 열기"}
