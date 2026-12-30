@@ -1,7 +1,7 @@
 // 여러 줄이 한 덩어리로 그려지는 블록 찾기: 속성, 코드 블록, 표, 구분선, HTML.
 // 닫히지 않은 블록(쓰는 중인 ``` 나 <details>)은 블록으로 보지 않는다. 그래야 첫 줄을 치는 순간
 // 아래 본문이 통째로 바뀌지 않는다.
-import { renderInlineMarkdown } from "./markdown";
+import type { Text } from "@codemirror/state";
 
 export type MarkdownBlockKind = "properties" | "code" | "table" | "rule" | "html";
 /** 줄 번호는 1부터. 두 끝을 모두 포함한다. */
@@ -85,6 +85,15 @@ export function findMarkdownBlocks(lines: readonly string[]): MarkdownBlock[] {
   return out;
 }
 
+/** 커서만 움직일 때는 본문이 같으므로 다시 찾지 않는다. */
+const blockCache = new WeakMap<Text, MarkdownBlock[]>();
+
+export function blocksOf(doc: Text): MarkdownBlock[] {
+  let blocks = blockCache.get(doc);
+  if (!blocks) blockCache.set(doc, (blocks = findMarkdownBlocks(doc.toString().split("\n"))));
+  return blocks;
+}
+
 /** 표 한 칸. from 은 원문 줄에서 칸의 글이 시작하는 위치. */
 export type TableCell = { text: string; from: number };
 
@@ -115,16 +124,6 @@ export function tableAligns(delimiter: string): TableAlign[] {
     const right = text.endsWith(":");
     return left && right ? "center" : right ? "right" : left ? "left" : null;
   });
-}
-
-const CELL_TAG = /&lt;(\/?)(br|strong|b|em|i|u|s|del|mark|sub|sup|kbd|small)\s*\/?&gt;/gi;
-
-/** 표 칸의 HTML. 원문의 태그는 속성이 없는 글자 서식만 살리고 나머지는 글자로 보인다. */
-export function renderTableCellHtml(text: string): string {
-  return renderInlineMarkdown(text.replace(/\\\|/g, "|"))
-    .split(/(<code[^>]*>.*?<\/code>|<a [^>]*>)/)
-    .map((part, i) => (i % 2 ? part : part.replace(CELL_TAG, "<$1$2>")))
-    .join("");
 }
 
 /** 속성 한 줄. line 은 블록 안에서의 줄 번호(0부터). values 가 여럿이면 목록이다. */

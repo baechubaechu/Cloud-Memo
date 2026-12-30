@@ -3,8 +3,8 @@
 import { StateField, type EditorState, type Range } from "@codemirror/state";
 import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
 import { MarkdownBlockWidget } from "../editorBlockWidgets";
-import { blocksOf, editingField } from "../editorDecorations";
-import type { MarkdownBlock } from "../markdownBlocks";
+import { blocksOf, type MarkdownBlock } from "../markdownBlocks";
+import { editingField } from "./editing";
 import { refreshLive, showTableSource } from "./liveEffects";
 import { LiveTableWidget } from "./liveTable";
 
@@ -70,7 +70,7 @@ export const liveBlocksField = StateField.define<LiveBlocks>({
   provide: (f) => EditorView.decorations.from(f, (value) => value.deco),
 });
 
-/** pos 를 덮고 있는, 위젯으로 그려진 블록. 새 에디터가 꺼져 있으면 늘 null. */
+/** pos 를 덮고 있는, 위젯으로 그려진 블록. 표 칸 안에서는 늘 null. */
 export function drawnBlockAt(state: EditorState, pos: number): BlockRange | null {
   const field = state.field(liveBlocksField, false);
   if (!field) return null;

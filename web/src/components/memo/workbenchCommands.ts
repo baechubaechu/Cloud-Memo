@@ -38,8 +38,6 @@ export type AppCommandDeps = {
   canWrite: boolean;
   format: (command: FormatCommand) => void;
   handleExport: () => void | Promise<void>;
-  liveEditor: boolean;
-  toggleLiveEditor: () => void;
   reading: boolean;
   toggleReading: () => void;
   /** 인쇄 창이 없는 기기에서는 undefined. */
@@ -75,8 +73,6 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     openNewTab,
     closeCurrentTab,
     handleExport,
-    liveEditor,
-    toggleLiveEditor,
     reading,
     toggleReading,
     printNote,
@@ -226,13 +222,6 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       },
     },
     ...FORMATS.map(({ command, ...rest }) => ({ ...rest, disabled: !canWrite, run: () => format(command) })),
-    {
-      id: "live-editor",
-      title: liveEditor ? "새 에디터 끄기" : "새 에디터 켜기 (시험)",
-      description: "이 기기에서만 바뀌고, 노트의 원문은 그대로입니다",
-      keywords: "editor live preview 에디터 편집기 설정",
-      run: toggleLiveEditor,
-    },
     {
       id: "toggle-reading",
       title: reading ? "편집 화면으로 바꾸기" : "읽기 화면으로 바꾸기",

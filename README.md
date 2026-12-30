@@ -145,7 +145,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | 단일 비밀번호 잠금 | ✅ 토큰 기반 세션. 연속 5회 틀리면 잠금(최대 60초), 비밀번호 변경 시 모든 기기 로그아웃 |
 | 메모 CRUD | ✅ |
 | 자동 저장 (debounce 900ms) | ✅ |
-| 옵시디언 풍 라이브 마크다운 | ✅ 현재 줄은 원문, 그 외는 렌더. 커서가 닿은 기호만 보이는 새 에디터는 켜서 쓴다 — [`docs/EDITOR.md`](./docs/EDITOR.md) |
+| 옵시디언 풍 라이브 마크다운 | ✅ 커서가 닿은 기호만 원문으로 보임. 표는 칸에서 바로 고침 — [`docs/EDITOR.md`](./docs/EDITOR.md) |
 | 폴더 / 태그 | ✅ 드래그앤드롭 이동 |
 | 비밀번호로 여는 잠금 폴더 | ✅ 하위 폴더까지 목록·검색·AI 에서 숨김 — [`docs/LOCKED_FOLDERS.md`](./docs/LOCKED_FOLDERS.md) |
 | 즐겨찾기 / 아카이브 | ✅ 아카이브는 폴더째 넣고 꺼내기, 아카이브 안에서만 검색 |

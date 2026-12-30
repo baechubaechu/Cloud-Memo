@@ -108,7 +108,7 @@ class LiveTable {
   }
 
   private draw(cell: Cell): void {
-    cell.el.replaceChildren(renderInline(cell.text));
+    cell.el.replaceChildren(renderInline(cell.text, { cell: true }));
   }
 
   /** 되돌리기나 다른 기기의 수정으로 고치던 칸이 바뀌었을 때. */

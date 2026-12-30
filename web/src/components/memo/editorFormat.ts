@@ -128,7 +128,7 @@ export function formatTransaction(state: EditorState, command: FormatCommand, no
   return { ...state.replaceSelection(command === "date" ? dateText(now) : timeText(now)), scrollIntoView: true, userEvent: "input" };
 }
 
-/** 커서 자리에 체크박스를 넣을 수 없는지. 새 에디터의 표 칸과 그려진 표가 알려 준다 (줄 앞에 넣으면 표가 깨진다). */
+/** 커서 자리에 체크박스를 넣을 수 없는지. 표 칸과 그려진 표가 알려 준다 (줄 앞에 넣으면 표가 깨진다). */
 export const noChecklist = Facet.define<(state: EditorState) => boolean>();
 
 export function runFormat(view: EditorView, command: FormatCommand): void {

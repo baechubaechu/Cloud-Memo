@@ -4,7 +4,7 @@
 import { codeFolding, foldEffect, foldedRanges, unfoldEffect } from "@codemirror/language";
 import type { EditorState, Extension, Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { blocksOf } from "../editorDecorations";
+import { blocksOf } from "../markdownBlocks";
 
 const levels = new WeakMap<Text, number[]>();
 

@@ -1,14 +1,17 @@
 // PDF로 내보내기: 노트를 화면과 같은 모양으로 한 번에 그려 인쇄 창을 연다. 인쇄 창에서 "PDF로 저장"을 고른다.
-// 에디터는 보이는 부분만 그리므로 그대로 인쇄하지 않고, 같은 위젯으로 #memo-print 에 전부 그린다 (globals.css 의 @media print).
+// 에디터는 보이는 부분만 그리므로 그대로 인쇄하지 않고, 같은 모양으로 #memo-print 에 전부 그린다 (globals.css 의 @media print).
 
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import type { OverlayStroke } from "@/lib/api";
 import { loadFile } from "@/lib/offlineApi";
-import { cmEditorVisualTheme, editorBlockTheme, memoEditorContextExtension, RenderedMarkdownLineWidget } from "./editor";
-import { MarkdownBlockWidget } from "./editorBlockWidgets";
-import { blocksOf } from "./editorDecorations";
+import { cmEditorVisualTheme, editorBlockTheme, memoEditorContextExtension } from "./editor";
+import { renderBlock, renderLine } from "./editorBlockWidgets";
 import { EDITOR_CLASS } from "./editorTheme";
+import { LiveAttachmentWidget } from "./live/liveAttachments";
+import { liveTheme } from "./live/liveTheme";
+import { headingLevelClass, parseAttachmentLine } from "./markdown";
+import { blocksOf } from "./markdownBlocks";
 import { HIGHLIGHT_BLEND, pathFromStroke, penColor } from "./OverlayDrawingLayer";
 
 const ROOT_ID = "memo-print";
@@ -47,6 +50,7 @@ function drawBody(view: EditorView): HTMLElement {
   const { doc } = view.state;
   const content = div("cm-content cm-lineWrapping");
   content.style.minHeight = "0";
+  const isImage = (n: number) => n > 0 && parseAttachmentLine(doc.line(n).text)?.kind === "image";
   const blocks = blocksOf(doc);
   let next = 0;
   for (let n = 1; n <= doc.lines; n += 1) {
@@ -54,10 +58,14 @@ function drawBody(view: EditorView): HTMLElement {
     const block = blocks[next];
     if (block?.fromLine === n) {
       next += 1;
-      content.append(new MarkdownBlockWidget(block.kind, doc.sliceString(line.from, doc.line(block.toLine).to), false).toDOM(view));
+      const lines = doc.sliceString(line.from, doc.line(block.toLine).to).split("\n");
+      content.append(div(`memo-block memo-block-${block.kind}`, renderBlock(block.kind, lines)));
       n = block.toLine;
     } else {
-      content.append(new RenderedMarkdownLineWidget(line.text, line.from, 0, 0).toDOM(view));
+      const el = renderLine(line.text, (source, alone) => new LiveAttachmentWidget(source, alone).toDOM(view));
+      if (n > 1 && headingLevelClass(line.text)) el.classList.add("memo-heading-gap");
+      if (isImage(n) && isImage(n - 1)) el.classList.add("memo-live-after-image");
+      content.append(el);
     }
   }
   return div(EDITOR_CLASS, div(`cm-editor ${view.themeClasses}`, div("cm-scroller", content)));
@@ -127,6 +135,7 @@ export async function printNote(note: PrintNote): Promise<void> {
       extensions: [
         cmEditorVisualTheme,
         editorBlockTheme,
+        liveTheme,
         memoEditorContextExtension({
           token: note.token,
           loadFile: (id) => loadFile(note.token, note.id, id),

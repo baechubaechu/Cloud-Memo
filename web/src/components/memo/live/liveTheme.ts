@@ -1,5 +1,5 @@
-// 새 에디터의 모양. 회색은 모두 글자색에서 옅게 만들어(color-mix) 어두운 화면에서도 따로 정하지 않아도 된다.
-// 크기와 여백은 옛 에디터가 그리던 것과 같다 — 바꾸면 기존 손그림이 글과 어긋난다.
+// 본문의 모양. 회색은 모두 글자색에서 옅게 만들어(color-mix) 어두운 화면에서도 따로 정하지 않아도 된다.
+// 크기와 여백을 바꾸면 기존 손그림이 글과 어긋난다.
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { EditorView } from "@codemirror/view";
@@ -7,7 +7,6 @@ import { EditorView } from "@codemirror/view";
 const faint = (percent: number) => `color-mix(in srgb, currentColor ${percent}%, transparent)`;
 
 export const liveTheme = EditorView.theme({
-  // 고른 글은 CodeMirror 가 그린다. editorTheme.ts 는 옛 에디터를 위해 이것을 숨긴다.
   "&.cm-editor .cm-scroller .cm-selectionLayer .cm-selectionBackground": {
     backgroundColor: "var(--memo-selection, #cfd0e8) !important",
     borderRadius: "2px",
@@ -107,10 +106,14 @@ export const liveTheme = EditorView.theme({
     textAlign: "center",
     fontSize: "13px",
     fontWeight: "400",
-    lineHeight: "inherit",
+    // 글자는 작아도 제목 한 줄의 높이를 다 써야 화살표가 제목 가운데에 오고 어디를 눌러도 접힌다.
+    lineHeight: "calc(1.125rem * 1.4)",
     opacity: "0",
     cursor: "pointer",
   },
+  ".cm-line.memo-foldable.cm-heading-l1::before": { lineHeight: "calc(1.875rem * 1.25)" },
+  ".cm-line.memo-foldable.cm-heading-l2::before": { lineHeight: "calc(1.5rem * 1.3)" },
+  ".cm-line.memo-foldable.cm-heading-l3::before": { lineHeight: "calc(1.25rem * 1.35)" },
   ".cm-line.memo-foldable:hover::before": { opacity: "0.45" },
   ".cm-line.memo-foldable.is-folded::before": { content: '"▸"', opacity: "0.6" },
   "@media (hover: none)": { ".cm-line.memo-foldable:not(.is-folded)::before": { opacity: "0.3" } },
@@ -158,7 +161,7 @@ export const liveTheme = EditorView.theme({
   "@media (pointer: coarse)": { ".memo-table-tools": { lineHeight: "36px", fontSize: "13px" } },
 });
 
-/** 코드 블록 안의 색. 어두운 화면의 값은 globals.css 의 `--code-…` 를 옛 에디터와 같이 쓴다. 마크다운 서식은 liveLines 가 맡으므로 여기서는 정하지 않는다. */
+/** 코드 블록 안의 색. 어두운 화면의 값은 globals.css 의 `--code-…` 에 있다. 마크다운 서식은 liveLines 가 맡으므로 여기서는 정하지 않는다. */
 export const liveCodeColors = syntaxHighlighting(
   HighlightStyle.define([
     { tag: [tags.keyword, tags.operatorKeyword, tags.modifier], color: "var(--code-708, #708)" },

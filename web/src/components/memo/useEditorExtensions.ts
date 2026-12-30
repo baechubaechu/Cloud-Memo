@@ -12,21 +12,16 @@ import { loadFile } from "@/lib/offlineApi";
 import {
   cmEditorVisualTheme,
   editorBlockTheme,
-  editorHighlight,
   editorCursorBackupSync,
   editorCursorTracker,
   editorFormatExtension,
   editorListKeymap,
   editorMediaInputHandlers,
-  editorMouseHandlers,
   editorEditKeymap,
-  editorNavAndDeleteKeymap,
   editorQuoteEnterKeymap,
   editorRevealExtension,
   editorSearchPanel,
-  editorSelectionGuard,
   editorUndoRedoKeymap,
-  hybridMarkdownField,
   memoEditorContextExtension,
   readingExtension,
 } from "./editor";
@@ -51,8 +46,6 @@ type Options = {
   /** 붙여넣거나 끌어 놓은 파일을 올리고 캐럿 위치에 넣는다. */
   uploadAndInsert: (file: File) => Promise<void>;
   slashMenuExtension: Extension;
-  /** 새 에디터를 켰는지 (useLiveEditor.ts). */
-  live: boolean;
   /** 읽기 화면인지 (editorReading.ts). */
   reading: boolean;
   setError: Dispatch<SetStateAction<string | null>>;
@@ -72,7 +65,6 @@ export function useEditorExtensions(options: Options) {
     createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
-    live,
     reading,
     setError,
     handleApiError,
@@ -182,11 +174,10 @@ export function useEditorExtensions(options: Options) {
       memoEditorContextExt,
       editorListKeymap,
       markdown({ addKeymap: false, base: markdownLanguage, codeLanguages: languages }),
-      live ? liveEditor([memoEditorContextExt, wikilinkExt, editorFormatExtension]) : hybridMarkdownField,
+      liveEditor([memoEditorContextExt, wikilinkExt, editorFormatExtension, editorMediaInputHandlers]),
       EditorView.lineWrapping,
       cmEditorVisualTheme,
       editorBlockTheme,
-      live ? [] : [editorHighlight, editorMouseHandlers, editorSelectionGuard()],
       editorMediaInputHandlers,
       editorCursorTracker,
       editorCursorBackupSync,
@@ -195,25 +186,25 @@ export function useEditorExtensions(options: Options) {
       editorSearchPanel,
       editorUndoRedoKeymap,
       editorQuoteEnterKeymap,
-      live ? editorEditKeymap : editorNavAndDeleteKeymap,
+      editorEditKeymap,
       slashMenuExtension,
       wikilinkExt,
     ],
-    [live, memoEditorContextExt, slashMenuExtension, wikilinkExt],
+    [memoEditorContextExt, slashMenuExtension, wikilinkExt],
   );
   const readingOnly = useMemo(
     () => [
       memoEditorContextExt,
       readingExtension,
-      live ? [markdown({ addKeymap: false, base: markdownLanguage, codeLanguages: languages }), liveEditor([])] : hybridMarkdownField,
+      markdown({ addKeymap: false, base: markdownLanguage, codeLanguages: languages }),
+      liveEditor([]),
       EditorView.lineWrapping,
       cmEditorVisualTheme,
       editorBlockTheme,
-      live ? [] : [editorMouseHandlers, editorSelectionGuard()],
       editorRevealExtension,
       editorSearchPanel,
     ],
-    [live, memoEditorContextExt],
+    [memoEditorContextExt],
   );
   const codeMirrorExtensions = reading ? readingOnly : editing;
 

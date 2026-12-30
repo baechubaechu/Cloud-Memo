@@ -57,7 +57,7 @@ export class LiveAttachmentWidget extends WidgetType {
       }),
     );
     wrap.addEventListener("mousedown", (ev) => {
-      if (ev.button !== 0 || (ev.target as HTMLElement).closest("audio, a")) return;
+      if (ev.button !== 0 || view.state.readOnly || (ev.target as HTMLElement).closest("audio, a")) return;
       ev.preventDefault();
       view.dispatch({ selection: { anchor: range().to } });
       view.focus();
@@ -89,7 +89,7 @@ export class LiveAttachmentWidget extends WidgetType {
 
 /**
  * 첨부 바로 앞뒤에 글을 치면 그 글을 다음(이전) 줄로 내린다. 첨부는 한 줄을 혼자 쓰는 형식이라, 글이 붙으면
- * 예전 에디터와 다른 화면에서 원문으로 보인다. 한글은 조합이 끝난 뒤에 내려야 글자가 끊기지 않는다.
+ * 한 줄짜리 첨부로 읽는 곳에서 원문으로 보인다. 한글은 조합이 끝난 뒤에 내려야 글자가 끊기지 않는다.
  */
 export const attachmentLineGuard = ViewPlugin.fromClass(
   class {

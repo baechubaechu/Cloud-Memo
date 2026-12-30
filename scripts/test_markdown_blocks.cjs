@@ -53,11 +53,6 @@ assert.equal(found("<details>\n<summary>쓰는 중\n글\n\n글"), "");
 assert.equal(found("<div>\n글\n</div>\n\n글"), "html:1-3");
 assert.equal(found("<divider> 글\na < b\n<https://a.b>"), "");
 
-// 표 칸: 줄바꿈과 글자 서식만 살고 나머지 태그는 글자로 남는다.
-assert.match(B.renderTableCellHtml("a<br>b **c**"), /^a<br>b <strong>c<\/strong>$/);
-const hostile = B.renderTableCellHtml('<img src=x onerror=alert(1)><script>x</script><b onclick="x">y</b>`<br>`');
-assert.doesNotMatch(hostile, /<(img|script|b |br)/);
-
 // 닫지 않은 <details> 가 많아도 느려지지 않는다.
 const started = Date.now();
 B.findMarkdownBlocks(Array(20000).fill("<details>\n글").join("\n").split("\n"));

@@ -1,17 +1,16 @@
-// 표, 코드 블록, 구분선, 속성, HTML 블록을 그리는 위젯. 보여 주기만 하고, 고칠 때는 원문이 나온다.
+// 고치는 중이 아닌 글을 통째로 그린다: 속성과 HTML 접는 블록의 위젯, 그리고 그 안에 든 표, 코드, 목록 같은 줄.
 import { EditorView, WidgetType } from "@codemirror/view";
-import { getRawOffset, headingLevelClass, listIndent, parseListLine, renderInlineMarkdown, renderMarkdownLineHtml } from "./markdown";
+import { checklistDepth, headingLevelClass, listIndent, parseChecklistLine, parseListLine, parseQuoteLine } from "./markdown";
 import {
   findMarkdownBlocks,
   parseProperties,
-  renderTableCellHtml,
   splitTableRow,
   tableAligns,
   type MarkdownBlockKind,
 } from "./markdownBlocks";
+import { renderInline, type DrawAttachment } from "./live/inlineSyntax";
+import { openLiveLink } from "./live/liveLinks";
 import { safeHtmlFragment } from "./safeHtml";
-import { hydrateWikilinksIn } from "./editorHydrate";
-import { textOffsetAtPoint } from "./editorWidgets";
 
 const LINE_HEIGHT = 26;
 const MAX_NESTING = 5;
@@ -22,36 +21,27 @@ function element(tag: string, className = ""): HTMLElement {
   return el;
 }
 
-/** 누르면 원문의 어느 줄(블록 안에서 0부터), 어느 칸으로 갈지 적어 둔다. */
-function markSource(el: HTMLElement, line: number, col = 0): void {
-  el.dataset.srcLine = String(line);
-  el.dataset.srcCol = String(col);
-}
-
 function renderTable(lines: string[]): HTMLElement {
   const aligns = tableAligns(lines[1]);
   const table = element("table");
-  const addRow = (parent: HTMLElement, line: string, index: number, tag: "th" | "td") => {
+  const addRow = (parent: HTMLElement, line: string, tag: "th" | "td") => {
     const row = element("tr");
     const cells = splitTableRow(line);
     aligns.forEach((align, column) => {
       const cell = element(tag);
-      const source = cells[column];
       if (align) cell.style.textAlign = align;
-      if (source) cell.innerHTML = renderTableCellHtml(source.text);
-      markSource(cell, index, source?.from ?? line.length);
-      cell.dataset.srcText = source?.text ?? "";
-      row.appendChild(cell);
+      cell.append(renderInline(cells[column]?.text ?? "", { cell: true }));
+      row.append(cell);
     });
-    parent.appendChild(row);
+    parent.append(row);
   };
   const head = element("thead");
-  addRow(head, lines[0], 0, "th");
+  addRow(head, lines[0], "th");
   const body = element("tbody");
-  lines.slice(2).forEach((line, i) => addRow(body, line, i + 2, "td"));
+  for (const line of lines.slice(2)) addRow(body, line, "td");
   table.append(head, body);
   const scroll = element("div", "memo-table-scroll");
-  scroll.appendChild(table);
+  scroll.append(table);
   return scroll;
 }
 
@@ -59,16 +49,54 @@ function renderCode(lines: string[]): HTMLElement {
   const box = element("div", "memo-code");
   const language = element("div", "memo-code-language");
   language.textContent = lines[0].trim().replace(/^[`~]+/, "").trim();
-  markSource(language, 0, lines[0].length);
-  box.appendChild(language);
-  lines.slice(1, -1).forEach((line, i) => {
+  box.append(language);
+  for (const line of lines.slice(1, -1)) {
     const row = element("div", "memo-code-line");
     row.textContent = line || "\u200b";
-    markSource(row, i + 1);
-    row.dataset.srcText = line;
-    box.appendChild(row);
-  });
+    box.append(row);
+  }
   return box;
+}
+
+/** 한 줄. 본문의 줄(liveLines.ts)과 같은 클래스를 써서 모양이 같다. */
+export function renderLine(text: string, attachment?: DrawAttachment): HTMLElement {
+  const line = element("div", "cm-line");
+  if (!text.trim()) {
+    line.append(element("br"));
+    return line;
+  }
+  const heading = headingLevelClass(text);
+  const check = parseChecklistLine(text);
+  const list = parseListLine(text);
+  const quote = parseQuoteLine(text);
+  if (heading) {
+    line.classList.add(heading);
+    line.append(renderInline(text.replace(/^#{1,6}\s+/, ""), { attachment }));
+  } else if (check) {
+    line.classList.add("memo-live-check-line");
+    line.style.setProperty("--memo-depth", String(checklistDepth(text)));
+    const wrap = element("span", "memo-live-check");
+    const box = element("button");
+    box.setAttribute("type", "button");
+    box.setAttribute("role", "checkbox");
+    box.setAttribute("aria-checked", String(check.checked));
+    box.setAttribute("disabled", "");
+    box.textContent = check.checked ? "✓" : "";
+    wrap.append(box);
+    const body = element("span", check.checked ? "memo-checklist-text-checked" : "");
+    body.append(renderInline(check.text, { when: !check.checked, attachment }));
+    line.append(wrap, body);
+  } else if (list) {
+    line.classList.add("memo-list-line");
+    line.style.setProperty("--memo-list-indent", listIndent(list));
+    const prefix = element("span", "memo-list-prefix");
+    prefix.textContent = list.marker;
+    line.append(prefix, renderInline(list.text, { when: true, attachment }));
+  } else {
+    if (quote) line.classList.add("memo-live-quote");
+    line.append(renderInline(quote ? quote.text : text, { attachment }));
+  }
+  return line;
 }
 
 function renderProperties(lines: string[]): HTMLElement {
@@ -78,13 +106,13 @@ function renderProperties(lines: string[]): HTMLElement {
   box.appendChild(title);
   for (const property of parseProperties(lines)) {
     const row = element("div", "memo-property");
-    markSource(row, property.line, lines[property.line].length);
+    row.dataset.srcLine = String(property.line);
     const key = element("span", "memo-property-key");
     key.textContent = property.key;
     const value = element("span", "memo-property-value");
     for (const text of property.values) {
       const item = element("span", property.list ? "memo-property-chip" : "");
-      item.innerHTML = renderInlineMarkdown(text);
+      item.append(renderInline(text));
       value.append(item, " ");
     }
     row.append(key, value);
@@ -113,21 +141,13 @@ function renderHtml(source: string, depth: number): Node {
       i = block.toLine - 1;
       continue;
     }
-    const line = element("div", headingLevelClass(lines[i]) ?? "");
-    const list = parseListLine(lines[i]);
-    if (list) {
-      line.classList.add("memo-list-line");
-      line.style.setProperty("--memo-list-indent", listIndent(list));
-    }
-    line.innerHTML = renderMarkdownLineHtml(lines[i]);
-    line.querySelectorAll("[data-checklist-toggle]").forEach((box) => box.setAttribute("disabled", ""));
-    body.appendChild(line);
+    body.append(renderLine(lines[i]));
   }
   details.append(summary, body);
   return details;
 }
 
-function renderBlock(kind: MarkdownBlockKind, lines: string[], depth = 0): Node {
+export function renderBlock(kind: MarkdownBlockKind, lines: string[], depth = 0): Node {
   if (kind === "table") return renderTable(lines);
   if (kind === "code") return renderCode(lines);
   if (kind === "properties") return renderProperties(lines);
@@ -157,7 +177,7 @@ const drawnSource = new WeakMap<HTMLElement, string>();
 
 export class MarkdownBlockWidget extends WidgetType {
   constructor(
-    readonly kind: MarkdownBlockKind,
+    readonly kind: "properties" | "html",
     readonly source: string,
     readonly selected: boolean,
   ) {
@@ -177,7 +197,6 @@ export class MarkdownBlockWidget extends WidgetType {
 
   get estimatedHeight(): number {
     const lines = this.source.split("\n").length;
-    if (this.kind === "table") return (lines - 1) * 40;
     if (this.kind === "html") return LINE_HEIGHT + 8;
     return lines * LINE_HEIGHT;
   }
@@ -188,13 +207,18 @@ export class MarkdownBlockWidget extends WidgetType {
     el.classList.toggle("is-selected", this.selected);
     el.contentEditable = "false";
     el.appendChild(renderBlock(this.kind, this.source.split("\n")));
-    hydrateWikilinksIn(el, view);
+    // 위젯 안의 누름은 에디터가 받지 않으므로 링크를 여기서 연다.
+    for (const type of ["click", "auxclick"] as const) {
+      el.addEventListener(type, (ev) => {
+        if (openLiveLink(view, ev)) ev.stopPropagation();
+      });
+    }
 
     // 위쪽 글이 바뀌면 위치도 바뀌므로 누른 순간의 위치를 쓴다.
-    const editAt = (line: number, col: number) => {
+    const editAt = (line: number, end: boolean) => {
       const first = view.state.doc.lineAt(view.posAtDOM(el));
       const target = view.state.doc.line(Math.min(first.number + line, view.state.doc.lines));
-      view.dispatch({ selection: { anchor: Math.min(target.from + col, target.to) }, scrollIntoView: true });
+      view.dispatch({ selection: { anchor: end ? target.to : target.from }, scrollIntoView: true });
       view.focus();
     };
 
@@ -208,7 +232,7 @@ export class MarkdownBlockWidget extends WidgetType {
       edit.setAttribute("aria-label", "원문 고치기");
       edit.textContent = "</>";
       edit.addEventListener("mousedown", (ev) => ev.preventDefault());
-      edit.addEventListener("click", () => editAt(0, 0));
+      edit.addEventListener("click", () => editAt(0, false));
       el.appendChild(edit);
       return el;
     }
@@ -216,23 +240,10 @@ export class MarkdownBlockWidget extends WidgetType {
     el.addEventListener("mousedown", (ev) => {
       if (ev.button !== 0) return;
       const target = ev.target as HTMLElement;
-      if (target.closest("a")) return;
-      // 넓은 표의 가로 스크롤 막대
-      const scroll = target.closest(".memo-table-scroll");
-      if (scroll && target === scroll) return;
       ev.preventDefault();
-      const source = target.closest<HTMLElement>("[data-src-line]");
-      if (!source) {
-        editAt(0, 0);
-        return;
-      }
-      let col = Number(source.dataset.srcCol);
-      const text = source.dataset.srcText;
-      if (text) {
-        const offset = textOffsetAtPoint(source, ev.clientX, ev.clientY);
-        col += Math.min(text.length, this.kind === "code" ? offset : getRawOffset(text, offset));
-      }
-      editAt(Number(source.dataset.srcLine), col);
+      if (target.closest("[data-href], [data-link]")) return;
+      const row = target.closest<HTMLElement>("[data-src-line]");
+      editAt(Number(row?.dataset.srcLine ?? 0), !!row);
     });
     return el;
   }

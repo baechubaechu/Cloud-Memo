@@ -17,7 +17,6 @@ export const editorBlockTheme = EditorView.theme({
   },
   ".memo-block.is-selected": { backgroundColor: "var(--memo-selection)", borderRadius: "2px" },
   ".memo-block a[href]": { color: "rgb(var(--text-sky-700, 3 105 161))", textDecoration: "underline", textUnderlineOffset: "2px", cursor: "pointer" },
-  ".memo-block a.memo-wikilink": { color: "rgb(var(--text-indigo-700, 67 56 202))" },
 
   ".memo-table-scroll": { overflowX: "auto", padding: "4px 0" },
   ".memo-block table": { borderCollapse: "collapse", fontSize: "15px", lineHeight: "1.55" },

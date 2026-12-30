@@ -1,12 +1,7 @@
 import { EditorView } from "@codemirror/view";
 import { saveFile } from "@/lib/saveFile";
 import type { AttachmentImageAlign, AttachmentMarker } from "./markdown";
-import {
-  parseAttachmentLine,
-  serializeAttachmentMarker,
-} from "./markdown";
 import { getMemoEditorContext } from "./editorContext";
-import { removeWholeAttachmentLine } from "./editorAttachmentLine";
 
 const __blobCache = new Map<string, string>();
 
@@ -230,56 +225,5 @@ export function renderAttachment(view: EditorView, marker: AttachmentMarker, act
         });
     });
     return a;
-  }
-}
-
-/** 위젯 HTML 안의 .memo-attachment placeholder 들을 실제 미디어로 교체. */
-export function hydrateAttachmentsIn(root: HTMLElement, view: EditorView, rawLine: string, lineFrom: number): void {
-  const marker = parseAttachmentLine(rawLine);
-  const node = root.querySelector<HTMLElement>(".memo-attachment");
-  if (!marker || !node) return;
-  node.replaceChildren(
-    renderAttachment(view, marker, {
-      change: (patch) => {
-        const next = serializeAttachmentMarker({ ...marker, ...patch });
-        const line = view.state.doc.lineAt(lineFrom);
-        view.dispatch({
-          changes: { from: line.from, to: line.to, insert: next },
-          selection: { anchor: line.from + next.length },
-          scrollIntoView: true,
-        });
-      },
-      remove: () => removeWholeAttachmentLine(view, view.state.doc.lineAt(lineFrom)),
-    }),
-  );
-}
-
-/** 그냥 누르면 지금 탭, Ctrl·Cmd 를 누르고 누르거나 가운데 버튼으로 누르면 새 탭. */
-export function onLinkClick(link: HTMLElement, open: (newTab: boolean) => void): void {
-  link.addEventListener("click", (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
-    open(ev.ctrlKey || ev.metaKey);
-  });
-  link.addEventListener("auxclick", (ev) => {
-    if (ev.button !== 1) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    open(true);
-  });
-}
-
-export function hydrateWikilinksIn(root: HTMLElement, view: EditorView): void {
-  const links = Array.from(root.querySelectorAll<HTMLElement>("a[data-link]"));
-  for (const link of links) {
-    const title = (link.getAttribute("data-link") || "").trim();
-    if (!title) continue;
-    link.style.cursor = "pointer";
-    link.classList.add("memo-wikilink");
-    link.addEventListener("mousedown", (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-    });
-    onLinkClick(link, (newTab) => getMemoEditorContext(view)?.navigateLink(title, newTab));
   }
 }

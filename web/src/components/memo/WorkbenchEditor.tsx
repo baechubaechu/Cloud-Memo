@@ -94,7 +94,7 @@ export type WorkbenchEditorCardProps = {
   imageInputRef: RefObject<HTMLInputElement | null>;
   onPickImageFile: (file: File) => void | Promise<void>;
   /** 편집 영역에 파일을 끌어다 놓았을 때 (화면 좌표와 함께). */
-  onDropFiles: (files: File[], clientX: number, clientY: number, widgetLine?: number) => void;
+  onDropFiles: (files: File[], clientX: number, clientY: number) => void;
 
   isRecording: boolean;
   onToggleAudioRecording: () => void;
@@ -136,7 +136,6 @@ export type WorkbenchEditorCardProps = {
   content: string;
   onBodyChange: (next: string) => void;
   codeMirrorExtensions: Extension[];
-  /** 새 에디터(시험)를 쓰는지. */
   onEditorMount: (view: EditorView) => void;
 
   slashMenu: SlashMenuState;
@@ -395,8 +394,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
 
       <main
         className="scrollbar-subtle relative flex-1 overflow-y-auto overflow-x-hidden px-6 py-6 md:px-10 compact:px-4 compact:py-3 md:compact:px-8"
-        // 렌더된 줄(위젯) 위나 여백에 떨어뜨린 파일은 CodeMirror 가 처리하지 않는다.
-        // 여기서 받아 주지 않으면 브라우저가 파일을 새 탭으로 연다.
+        // 글 위든 여백이든 떨어뜨린 파일은 여기서 받는다. 받아 주지 않으면 브라우저가 파일을 새 탭으로 연다.
         onDragOver={(ev) => {
           if (Array.from(ev.dataTransfer.types).includes("Files")) {
             ev.preventDefault();
@@ -407,11 +405,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           const files = Array.from(ev.dataTransfer.files);
           if (files.length === 0) return;
           ev.preventDefault();
-          // 렌더된 줄 위에 놓았으면 그 줄 번호를 같이 넘긴다 (좌표→위치 변환보다 정확).
-          const lineEl = (ev.target as HTMLElement).closest<HTMLElement>("[data-cm-widget-line]");
-          const n = lineEl ? Number(lineEl.dataset.cmWidgetLine) : NaN;
-          if (reading) return;
-          onDropFiles(files, ev.clientX, ev.clientY, Number.isFinite(n) ? n : undefined);
+          if (!reading) onDropFiles(files, ev.clientX, ev.clientY);
         }}
       >
         {/* 그림 레이어의 기준 칸 밖에 둔다. 안에 두면 띠가 생길 때 글만 밀려 그림과 어긋난다. */}

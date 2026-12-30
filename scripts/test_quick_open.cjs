@@ -124,11 +124,4 @@ for (const [before, after] of [
   ["- [|]", null], ["글 []|", null], ["```\n[]|", null], ["```js\n[]|\n```", null], ["```\na\n```\n[]|", "```\na\n```\n- [ ] |"], ["[ ]|", null],
 ]) assert.equal(space(before), after, before);
 
-// ---- 기울임 그리기: 화면의 글자 자리와 원문의 자리가 맞는다 ----
-const { renderInlineMarkdown, getRawOffset, getRenderedOffset } = load("markdown");
-assert.equal(renderInlineMarkdown("a *기울임* **굵게** ***둘 다***"), "a <em>기울임</em> <strong>굵게</strong> <em><strong>둘 다</strong></em>");
-for (const same of ["3*4*5", "*.ts 와 *.js", "* 별 *", "a * b * c"]) assert.equal(renderInlineMarkdown(same), same);
-assert.equal(getRawOffset("a *bc* d", 2), 3);
-assert.equal(getRawOffset("a *bc* d", 5), 7);
-assert.equal(getRenderedOffset("a *bc* d", 7), 5);
-console.log("PASS: quick open, search snippets, outline, formatting, checkbox input, italics");
+console.log("PASS: quick open, search snippets, outline, formatting, checkbox input");

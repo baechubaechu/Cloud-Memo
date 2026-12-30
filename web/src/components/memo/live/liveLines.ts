@@ -1,11 +1,11 @@
 // 화면에 보이는 줄의 꾸밈. 글자는 진짜 글자로 두고 마크다운 기호만 숨긴다. 커서가 닿은 기호는 원문으로 보인다.
 //
-// 줄 높이와 여백은 옛 에디터가 그리던 것과 같아야 한다. 손그림이 픽셀 좌표로 저장되어 있어, 줄이 밀리면 글과
-// 어긋난다 (scripts/test_editor_browser.cjs 가 두 에디터의 줄 위치를 비교한다).
+// 줄 높이와 여백을 바꾸면 안 된다. 손그림이 픽셀 좌표로 저장되어 있어, 줄이 밀리면 글과 어긋난다
+// (scripts/test_editor_browser.cjs 가 기록해 둔 줄 위치와 비교한다).
 import { type EditorState, type Range, type Text } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
-import { blocksOf, editingField, whenMarks } from "../editorDecorations";
 import {
+  checklistDepth,
   headingLevelClass,
   listIndent,
   parseAttachmentLine,
@@ -13,6 +13,9 @@ import {
   parseListLine,
   parseQuoteLine,
 } from "../markdown";
+import { blocksOf } from "../markdownBlocks";
+import { findWhen } from "../todoWhen";
+import { editingField } from "./editing";
 import { parseInline, STYLE_CLASS } from "./inlineSyntax";
 import { LiveAttachmentWidget } from "./liveAttachments";
 import { liveBlocksField } from "./liveBlocks";
@@ -106,6 +109,11 @@ function lineClass(name: string): Decoration {
   return deco;
 }
 
+/** 할 일의 날짜 표시(`@1/10`)에 색을 입힌다. 글자와 폭은 그대로다. */
+function whenMarks(text: string, from: number): Range<Decoration>[] {
+  return findWhen(text).map((tag) => Decoration.mark({ class: "memo-when" }).range(from + tag.from, from + tag.to));
+}
+
 type Built = { all: DecorationSet; atoms: DecorationSet };
 
 /** 고른 범위가 이 안에 있으면 원문을 보인다. 여러 줄을 끌어 고를 때는 기호가 튀어나와 글이 밀리지 않게 그대로 둔다. */
@@ -170,7 +178,7 @@ function decorateLine(
     const list = check ? null : parseListLine(text);
     const quote = check || list ? null : parseQuoteLine(text);
     if (check) {
-      const depth = parseListLine(text.replace(/\[[ xX]\]/, "___"))?.depth ?? 0;
+      const depth = checklistDepth(text);
       out.push(Decoration.line({ class: "memo-live-check-line", attributes: { style: `--memo-depth: ${depth}` } }).range(from));
       const start = from + check.textOffset;
       // 맨 앞(기호 안)에 커서가 있을 때만 원문. 글을 쓰는 자리에서는 늘 네모로 보인다.

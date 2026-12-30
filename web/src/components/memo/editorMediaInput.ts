@@ -1,6 +1,5 @@
 import { EditorView } from "@codemirror/view";
 import { getMemoEditorContext } from "./editorContext";
-import { isLastDocCursorExplicit, syncCursorFromView } from "./editorGlobals";
 
 function collectFilesFromTransfer(dt: DataTransfer | null): File[] {
   if (!dt) return [];
@@ -20,45 +19,17 @@ function collectFilesFromTransfer(dt: DataTransfer | null): File[] {
   return out;
 }
 
+/** 붙여넣은 파일은 캐럿 자리에 넣는다. 본문과 표 칸이 함께 쓴다. */
 export const editorMediaInputHandlers = EditorView.domEventHandlers({
   paste(ev, view) {
     const files = collectFilesFromTransfer(ev.clipboardData);
     if (files.length === 0) return false;
     ev.preventDefault();
     ev.stopPropagation();
-    syncCursorFromView(view, true);
     const ctx = getMemoEditorContext(view);
-    if (!ctx) return true;
-    for (const f of files) ctx.insertFile(f);
+    for (const f of files) ctx?.insertFile(f);
     return true;
   },
-  dragover(ev) {
-    if (ev.dataTransfer && Array.from(ev.dataTransfer.types).includes("Files")) {
-      ev.preventDefault();
-      ev.dataTransfer.dropEffect = "copy";
-      return true;
-    }
-    return false;
-  },
-  drop(ev, view) {
-    const files = collectFilesFromTransfer(ev.dataTransfer);
-    if (files.length === 0) return false;
-    ev.preventDefault();
-    ev.stopPropagation();
-    if (!isLastDocCursorExplicit()) {
-      const pos = view.posAtCoords({ x: ev.clientX, y: ev.clientY });
-      if (typeof pos === "number") {
-        view.dispatch({ selection: { anchor: pos } });
-        syncCursorFromView(view, true);
-      } else {
-        const end = view.state.doc.length;
-        view.dispatch({ selection: { anchor: end } });
-        syncCursorFromView(view, true);
-      }
-    }
-    const ctxDrop = getMemoEditorContext(view);
-    if (!ctxDrop) return true;
-    for (const f of files) ctxDrop.insertFile(f);
-    return true;
-  },
+  // 끌어다 놓은 파일은 본문을 감싼 칸(WorkbenchEditor)이 놓은 자리에 넣는다. CodeMirror 가 파일을 글로 읽어 넣는 것만 막는다.
+  drop: (ev) => collectFilesFromTransfer(ev.dataTransfer).length > 0,
 });

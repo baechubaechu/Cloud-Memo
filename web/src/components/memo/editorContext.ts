@@ -33,11 +33,3 @@ export function memoEditorContextExtension(ctx: MemoEditorContext): Extension {
 export function getMemoEditorContext(view: EditorView): MemoEditorContext | null {
   return view.state.facet(memoEditorContextFacet);
 }
-
-/**
- * Workbench 가 `extensions` 배열에 넣기 쉬운 형태. 지금은 Facet 한 겹만 반환하고,
- * 이후 다른 주입형 확장을 같이 묶을 수 있다.
- */
-export function createMemoEditorExtensions(ctx: MemoEditorContext): Extension[] {
-  return [memoEditorContextExtension(ctx)];
-}

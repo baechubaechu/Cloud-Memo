@@ -1,9 +1,11 @@
-// 새 에디터(web/src/components/memo/live)를 진짜 브라우저에서 써 본다. API 와 웹이 떠 있어야 하고, 시험용 DB 에서만 돌린다.
+// 본문 에디터(web/src/components/memo/live)를 진짜 브라우저에서 써 본다. API 와 웹이 떠 있어야 하고, 시험용 DB 에서만 돌린다.
 //   bash scripts/dev-linux.sh up && node scripts/test_editor_browser.cjs [이름 일부]
-// 줄 위치 비교: 손그림은 픽셀 좌표로 저장되므로 옛 에디터와 줄 위치가 같아야 한다.
+// 줄 위치 비교: 손그림은 픽셀 좌표로 저장되므로 줄 위치가 fixtures/editor_layout.json 에 적힌 것과 같아야 한다.
+// 줄을 통째로 그리던 예전 에디터에서 잰 값이다. 그 자리에 맞춰 그린 그림이 있으므로 새로 재서 덮어쓰지 말 것.
 // 한글: 개발자 도구 통로의 imeSetComposition 으로 실제 조합 이벤트를 낸다. 실제 입력기는 사람이 확인한다.
 const assert = require("node:assert/strict");
 const { chromium } = require("../web/node_modules/playwright");
+const LAYOUT_AT = require("./fixtures/editor_layout.json");
 
 const WEB = process.env.WEB_URL || "http://localhost:3000";
 const API = process.env.API_URL || "http://localhost:8000";
@@ -28,12 +30,6 @@ async function fromMenu(page, name) {
   await page.locator("#note-menu button").filter({ hasText: name }).first().click();
 }
 
-async function toggleEditor(page) {
-  await page.keyboard.press("Control+k");
-  await page.keyboard.type("새 에디터");
-  await page.keyboard.press("Enter");
-}
-
 async function newNote(name, content) {
   const note = await api("/notes", { method: "POST", body: JSON.stringify({ title: `ZZED ${run} ${name}`, content }) });
   made.push(note.id);
@@ -50,12 +46,9 @@ async function attach(noteId, name, type, bytes) {
 
 let browser;
 /** 노트를 연 화면과, 자주 쓰는 동작. */
-async function open(note, { live = true, viewport = { width: 1300, height: 900 }, touch = false } = {}) {
+async function open(note, { viewport = { width: 1300, height: 900 }, touch = false } = {}) {
   const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, locale: "ko-KR" });
-  await context.addInitScript(([t, on]) => {
-    localStorage.setItem("cloud_memo_token", t);
-    if (on) localStorage.setItem("cloud_memo_live_editor", "1");
-  }, [token, live]);
+  await context.addInitScript((t) => localStorage.setItem("cloud_memo_token", t), token);
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -108,7 +101,7 @@ const LAYOUT = [
   "p00 첫 줄", "", `p01 ${long}`, "# p02 큰 제목", "p03 본문", "## p04 **굵은** 중간 제목", "### p05 작은 제목", "#### p06 더 작은 제목", "p07 본문",
   "- p08 목록", "- p09 **굵게** 와 `코드` 와 [링크](https://example.com/a)", "    - p10 하위 목록", `- p11 ${long}`, "1. p12 번호", "2. p13 번호", `    1. p14 ${long}`,
   "- [ ] p15 할 일", "- [x] p16 한 일", `- [ ] p17 ${long}`, "p18 본문", "> p19 인용", "p20 본문", "---", "p21 본문",
-  "```js", "const p22 = 1;", "", "```", "p23 본문", "p24 [[폴더/노트|별명]] 과 [[다른 노트]] 링크", `p25 **${long.trim()}**`, `p26 앞 \`${"코드 ".repeat(30)}\` 뒤`,
+  "```js", "p22 = 1;", "", "```", "p23 본문", "p24 [[폴더/노트|별명]] 과 [[다른 노트]] 링크", `p25 **${long.trim()}**`, `p26 앞 \`${"코드 ".repeat(30)}\` 뒤`,
   "", "", "p27 끝에서 둘째", "p28 마지막 줄",
 ];
 
@@ -142,24 +135,19 @@ for (const [name, view] of Object.entries({
   "좁은 창": { viewport: { width: 900, height: 3200 } },
   "폰": { viewport: { width: 390, height: 4200 }, touch: true },
 })) {
-  tests[`줄 위치가 옛 에디터와 같다 (${name})`] = async () => {
+  tests[`줄 위치가 그대로다 (${name})`] = async () => {
     const note = await newNote(`위치 ${name}`, "");
     const id = await attach(note.id, "그림.png", "image/png", PNG);
     const file = await attach(note.id, "글.txt", "text/plain", "글");
     const image = (alt) => `![${alt}](attachment://${id})`;
     const lines = [...LAYOUT.slice(0, -1), image("그림|w=200"), "p30 이미지 아래", image("그림|w=200|align=center"), image("그림|w=300"), "p31 이미지 둘 아래", `[글.txt](attachment://${file})`, "p32 파일 아래", LAYOUT.at(-1)];
     await api(`/notes/${note.id}`, { method: "PATCH", body: JSON.stringify({ content: lines.join("\n") }) });
-    const [old, live] = await Promise.all([open(note, { ...view, live: false }), open(note, view)]);
-    const [a, b] = [await probes(old), await probes(live)];
-    const moved = Object.keys(a).filter((key) => !b[key] || Math.abs(a[key].y - b[key].y) > 0.6 || Math.abs(a[key].x - b[key].x) > 1.1);
-    if (process.env.SHOTS) {
-      await old.page.screenshot({ path: `${process.env.SHOTS}/old-${name}.png` });
-      await live.page.screenshot({ path: `${process.env.SHOTS}/live-${name}.png` });
-    }
-    assert.deepEqual(moved.map((key) => `${key} ${JSON.stringify(a[key])} → ${JSON.stringify(b[key])}`), []);
-    assert.ok(Object.keys(a).length >= 33, `잰 줄 ${Object.keys(a).length}`);
-    await old.close();
-    await live.close();
+    const ed = await open(note, view);
+    const now = await probes(ed);
+    if (process.env.SHOTS) await ed.page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+    const moved = Object.entries(LAYOUT_AT[name]).filter(([key, [x, y]]) => !now[key] || Math.abs(y - now[key].y) > 0.6 || Math.abs(x - now[key].x) > 1.1);
+    assert.deepEqual(moved.map(([key, was]) => `${key} ${was} → ${now[key]?.x},${now[key]?.y}`), []);
+    await ed.close();
   };
 }
 
@@ -486,64 +474,116 @@ tests["그림을 표 안의 커서 자리에 넣어도 표가 깨지지 않는�
   await ed.close();
 };
 
-tests["스위치로 켜고 끄며, 원문은 그대로다"] = async () => {
-  const text = "**굵게**\n- [ ] 할 일\n| a | b |\n|---|---|\n| 1 | 2 |";
-  const ed = await open(await newNote("스위치", text), { live: false });
-  assert.equal(await ed.page.locator("[data-cm-widget-line]").count(), 1);
-  await toggleEditor(ed.page);
-  await ed.page.waitForSelector(".memo-live-table");
-  assert.equal(await ed.page.locator("[data-cm-widget-line]").count(), 0);
-  await toggleEditor(ed.page);
-  await ed.page.waitForSelector("[data-cm-widget-line]");
-  assert.equal(await ed.doc(), text);
+tests["목록 표시 뒤의 Backspace 는 스페이스를 치기 전으로 되돌린다"] = async () => {
+  const ed = await open(await newNote("목록 되돌리기", "- [ ] 할 일\n끝\n- 점\n끝2\n    - [x] 하위"));
+  const { page } = ed;
+  const checks = () => page.locator(".memo-live-check").count();
+  await ed.put("할 일");
+  await ed.keys("Enter", "Backspace");
+  assert.equal(await ed.doc(), "- [ ] 할 일\n[]\n끝\n- 점\n끝2\n    - [x] 하위");
+  assert.equal(await page.locator(".cm-line").nth(1).innerText(), "[]", "글자로 보인다");
+  assert.equal(await checks(), 2);
+  await ed.keys("Space");
+  assert.equal(await checks(), 3, "스페이스를 치면 다시 체크박스다");
+  await ed.type("둘째");
+  await ed.put("- 점");
+  await ed.keys("Enter", "Backspace");
+  assert.equal(await ed.doc(), "- [ ] 할 일\n- [ ] 둘째\n끝\n- 점\n-\n끝2\n    - [x] 하위");
+  const dash = page.locator(".cm-line").nth(4);
+  assert.equal(await dash.innerText(), "-");
+  assert.notEqual(await dash.evaluate((el) => getComputedStyle(el).color), "rgba(0, 0, 0, 0)");
+  assert.equal(await page.locator(".memo-live-bullet").count(), 1);
+  await ed.keys("Space");
+  assert.equal(await page.locator(".memo-live-bullet").count(), 2, "스페이스를 치면 다시 글머리표다");
+  await ed.type("둘");
+  // 들여쓴 항목은 들여쓰기를 지키고, 뒤에 글이 있어도 된다.
+  await ed.put("    - [x] ");
+  await ed.keys("Backspace");
+  assert.ok((await ed.doc()).endsWith("\n- 둘\n끝2\n    []하위"), await ed.doc());
+  await ed.keys("Space");
+  assert.ok((await ed.doc()).endsWith("\n    - [ ] 하위"), await ed.doc());
+  await ed.close();
+};
+
+tests["제목의 접기 화살표는 제목 높이 어디를 눌러도 된다"] = async () => {
+  const ed = await open(await newNote("화살표", "처음\n# 큰 제목\n본문\n## 중간\n글\n### 작은\n글\n#### 더 작은\n글"));
+  for (const level of [4, 3, 2, 1]) {
+    const line = ed.page.locator(`.cm-line.cm-heading-l${level}`);
+    const at = await line.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(el).paddingTop);
+      return { left: box.left, top: box.top + pad, bottom: box.bottom, arrow: parseFloat(getComputedStyle(el, "::before").height), text: box.height - pad };
+    });
+    assert.ok(Math.abs(at.arrow - at.text) < 1, `h${level}: ${JSON.stringify(at)}`);
+    for (const y of [at.top + 3, at.bottom - 3]) {
+      await ed.page.mouse.click(at.left - 10, y);
+      const folded = await line.evaluate((el) => el.classList.contains("is-folded"));
+      assert.equal(folded, y < at.bottom - 3, `h${level}`);
+    }
+  }
+  await ed.close();
+};
+
+tests["끌어다 놓은 파일은 놓은 줄 아래에 들어간다"] = async () => {
+  const ed = await open(await newNote("끌어 놓기", "첫 줄\n둘째 줄\n셋째 줄\n끝"));
+  await ed.put("끝");
+  await ed.page.locator(".cm-line").nth(1).evaluate((line) => {
+    const at = line.getBoundingClientRect();
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["글"], "글.txt", { type: "text/plain" }));
+    for (const type of ["dragover", "drop"]) {
+      line.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, clientX: at.left + 10, clientY: at.top + 10 }));
+    }
+  });
+  await ed.page.waitForSelector(".memo-live-attachment");
+  assert.match(await ed.doc(), /^첫 줄\n둘째 줄\n\[글\.txt\]\(attachment:[^\n]+\)\n+셋째 줄\n끝$/);
   await ed.close();
 };
 
 tests["읽기 화면에서는 글을 고칠 수 없고, 할 일 체크는 된다"] = async () => {
   const text = "# 제목\n첫 줄 **굵게**\n- [ ] 할 일\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n끝";
-  for (const live of [false, true]) {
-    const ed = await open(await newNote(`읽기 ${live}`, text), { live });
-    const { page } = ed;
-    await page.click('button[aria-label="읽기 화면"]');
-    await page.locator('.cm-content[aria-readonly="true"]').waitFor();
-    const press = async () => {
-      await ed.type("가나다 abc");
-      await ed.keys("Enter", "Backspace", "Delete", "Control+b", "Control+d", "Control+z", "Control+x", "Tab");
-    };
-    await page.getByText("굵게", { exact: true }).click();
-    await press();
-    assert.ok(!(await page.locator(".cm-content").innerText()).includes("**"), "커서가 있는 줄도 기호가 숨어 있다");
-    await page.locator("td", { hasText: "1" }).click();
-    await press();
-    assert.equal(await page.locator("table").count(), 1);
-    assert.equal(await page.locator("td .cm-editor").count(), 0, "표 칸이 열리지 않는다");
-    const box = await page.locator(".cm-content").boundingBox();
-    await page.mouse.click(box.x + 60, box.y + box.height - 4);
-    await press();
-    assert.equal(await ed.doc(), text);
-    assert.ok(await page.locator(".memo-title-input").evaluate((el) => el.readOnly));
-    assert.ok(await page.getByLabel("이미지 본문에 삽입").isDisabled());
-    await page.locator(live ? ".memo-live-check button" : "[data-checklist-toggle]").click();
-    assert.equal(await ed.doc(), text.replace("[ ]", "[x]"));
-    await page.click('button[aria-label="읽기 화면"]');
-    await page.locator('.cm-content[aria-readonly="true"]').waitFor({ state: "detached" });
-    await page.click(live ? ".cm-line:last-child" : '[data-cm-widget-line="9"]');
-    await ed.keys("Control+End");
-    await ed.type("!");
-    assert.ok((await ed.doc()).endsWith("끝!"), await ed.doc());
-    await ed.close();
-  }
+  const ed = await open(await newNote("읽기", text));
+  const { page } = ed;
+  await page.click('button[aria-label="읽기 화면"]');
+  await page.locator('.cm-content[aria-readonly="true"]').waitFor();
+  const press = async () => {
+    await ed.type("가나다 abc");
+    await ed.keys("Enter", "Backspace", "Delete", "Control+b", "Control+d", "Control+z", "Control+x", "Tab");
+  };
+  await page.getByText("굵게", { exact: true }).click();
+  await press();
+  assert.ok(!(await page.locator(".cm-content").innerText()).includes("**"), "커서가 있는 줄도 기호가 숨어 있다");
+  await page.locator("td", { hasText: "1" }).click();
+  await press();
+  assert.equal(await page.locator("table").count(), 1);
+  assert.equal(await page.locator("td .cm-editor").count(), 0, "표 칸이 열리지 않는다");
+  const box = await page.locator(".cm-content").boundingBox();
+  await page.mouse.click(box.x + 60, box.y + box.height - 4);
+  await press();
+  assert.equal(await ed.doc(), text);
+  assert.ok(await page.locator(".memo-title-input").evaluate((el) => el.readOnly));
+  assert.ok(await page.getByLabel("이미지 본문에 삽입").isDisabled());
+  await page.locator(".memo-live-check button").click();
+  assert.equal(await ed.doc(), text.replace("[ ]", "[x]"));
+  await page.click('button[aria-label="읽기 화면"]');
+  await page.locator('.cm-content[aria-readonly="true"]').waitFor({ state: "detached" });
+  await page.click(".cm-line:last-child");
+  await ed.keys("Control+End");
+  await ed.type("!");
+  assert.ok((await ed.doc()).endsWith("끝!"), await ed.doc());
+  await ed.close();
 };
 
 tests["PDF로 내보내기는 긴 노트도 빠짐없이 그리고, 끝나면 치운다"] = async () => {
-  const text = Array.from({ length: 400 }, (_, i) => `${i + 1}번째 줄`).join("\n");
-  const ed = await open(await newNote("인쇄", text), { live: false });
+  const text = `- [ ] 할 일 @1/10\n- 안쪽 점이다\n${Array.from({ length: 398 }, (_, i) => `${i + 1}번째 줄`).join("\n")}`;
+  const ed = await open(await newNote("인쇄", text));
   await ed.page.evaluate(() => { window.print = () => { window.printed = [document.title, document.querySelectorAll("#memo-print .cm-content > *").length]; }; });
   await fromMenu(ed.page, "PDF로 내보내기");
   await ed.page.waitForFunction(() => window.printed);
   const [name, lines] = await ed.page.evaluate(() => window.printed);
   assert.ok(name.includes("인쇄"), name);
   assert.equal(lines, 400);
+  assert.deepEqual(await ed.page.locator("#memo-print .memo-when").allTextContents(), ["@1/10"], "날짜 색이 다른 줄에 묻지 않는다");
   await ed.page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   assert.equal(await ed.page.locator("#memo-print").count(), 0);
   await ed.close();
@@ -570,164 +610,158 @@ const selected = (ed) => ed.page.evaluate(() => {
   return [main.anchor, main.head];
 });
 
-for (const live of [false, true]) {
-  const which = live ? "새 에디터" : "옛 에디터";
+tests["Shift+위아래는 한 줄씩 고른다"] = async () => {
+  const ed = await open(await newNote("한 줄씩", SELECT_DOC));
+  const lines = SELECT_DOC.split("\n");
+  const lineOf = (pos) => SELECT_DOC.slice(0, pos).split("\n").length;
+  await ed.put(2);
+  for (let n = 2; n <= lines.length; n += 1) {
+    await ed.keys("Shift+ArrowDown");
+    const [anchor, head] = await selected(ed);
+    assert.deepEqual([anchor, lineOf(head)], [2, n]);
+  }
+  for (let n = lines.length - 1; n >= 1; n -= 1) {
+    await ed.keys("Shift+ArrowUp");
+    const [anchor, head] = await selected(ed);
+    assert.deepEqual([anchor, lineOf(head)], [2, n]);
+  }
+  await ed.close();
+};
 
-  tests[`Shift+위아래는 한 줄씩 고른다 (${which})`] = async () => {
-    const ed = await open(await newNote(`한 줄씩 ${live}`, SELECT_DOC), { live });
-    const lines = SELECT_DOC.split("\n");
-    const lineOf = (pos) => SELECT_DOC.slice(0, pos).split("\n").length;
-    await ed.put(2);
-    for (let n = 2; n <= lines.length; n += 1) {
-      await ed.keys("Shift+ArrowDown");
-      const [anchor, head] = await selected(ed);
-      assert.deepEqual([anchor, lineOf(head)], [2, n]);
+tests["Shift+위아래는 빈 줄을 지나도 가로 자리를 지킨다"] = async () => {
+  const ed = await open(await newNote("가로 자리", "가나다라\n\n마바사아"));
+  await ed.put(2);
+  await ed.keys("Shift+ArrowDown", "Shift+ArrowDown");
+  assert.deepEqual(await selected(ed), [2, 8]);
+  await ed.close();
+};
+
+tests["끌어서 고르다 본문 왼쪽 밖으로 나가도 풀리지 않는다"] = async () => {
+  const ed = await open(await newNote("왼쪽 밖", SELECT_DOC));
+  const { page } = ed;
+  const end = SELECT_DOC.length;
+  const target = SELECT_DOC.indexOf("ㅇㅇ");
+  // 커서가 있던 줄에서 시작할 때와, 다른 줄에 커서가 있을 때
+  for (const cursor of [end, 2]) {
+    await ed.put(cursor);
+    const at = await page.evaluate(() => {
+      const box = (text) => {
+        const walker = document.createTreeWalker(document.querySelector(".cm-content"), NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          if (walker.currentNode.data !== text) continue;
+          const range = document.createRange();
+          range.selectNodeContents(walker.currentNode);
+          const r = range.getBoundingClientRect();
+          return { left: r.left, right: r.right, y: r.top + r.height / 2 };
+        }
+      };
+      return { from: box("ㅇㅇㅇㅇㅇㅇㅇㅇ"), to: box("ㅇㅇ") };
+    });
+    await page.mouse.move(at.from.right + 6, at.from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 12; i += 1) {
+      await page.mouse.move(at.from.right + 6 + ((at.to.left - 20 - at.from.right - 6) * i) / 12, at.from.y + ((at.to.y - at.from.y) * i) / 12);
+      await page.waitForTimeout(15);
     }
-    for (let n = lines.length - 1; n >= 1; n -= 1) {
-      await ed.keys("Shift+ArrowUp");
-      const [anchor, head] = await selected(ed);
-      assert.deepEqual([anchor, lineOf(head)], [2, n]);
-    }
-    await ed.close();
-  };
+    assert.deepEqual(await selected(ed), [end, target], `끄는 중, 커서 ${cursor}`);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    assert.deepEqual(await selected(ed), [end, target], `놓은 뒤, 커서 ${cursor}`);
+    // 고른 뒤 그냥 누르면 풀려야 한다.
+    await page.mouse.click(at.to.right + 1, at.to.y);
+    assert.deepEqual(await selected(ed), [target + 2, target + 2]);
+    // 방향키도 선택을 푼다.
+    await ed.put(end);
+    await ed.keys("Shift+ArrowUp", "Shift+ArrowUp", "Shift+ArrowUp", "ArrowLeft");
+    const [anchor, head] = await selected(ed);
+    assert.equal(anchor, head);
+    await page.waitForTimeout(500);
+  }
+  await ed.close();
+};
 
-  tests[`Shift+위아래는 빈 줄을 지나도 가로 자리를 지킨다 (${which})`] = async () => {
-    const ed = await open(await newNote(`가로 자리 ${live}`, "가나다라\n\n마바사아"), { live });
-    await ed.put(2);
-    await ed.keys("Shift+ArrowDown", "Shift+ArrowDown");
-    assert.deepEqual(await selected(ed), [2, 8]);
-    await ed.close();
-  };
-
-  tests[`끌어서 고르다 본문 왼쪽 밖으로 나가도 풀리지 않는다 (${which})`] = async () => {
-    const ed = await open(await newNote(`왼쪽 밖 ${live}`, SELECT_DOC), { live });
-    const { page } = ed;
-    const end = SELECT_DOC.length;
-    const target = SELECT_DOC.indexOf("ㅇㅇ");
-    // 커서가 있던 줄에서 시작할 때와, 다른 줄에 커서가 있을 때
-    for (const cursor of [end, 2]) {
-      await ed.put(cursor);
-      const at = await page.evaluate(() => {
-        const box = (text) => {
-          const walker = document.createTreeWalker(document.querySelector(".cm-content"), NodeFilter.SHOW_TEXT);
-          while (walker.nextNode()) {
-            if (walker.currentNode.data !== text) continue;
-            const range = document.createRange();
-            range.selectNodeContents(walker.currentNode);
-            const r = range.getBoundingClientRect();
-            return { left: r.left, right: r.right, y: r.top + r.height / 2 };
-          }
-        };
-        return { from: box("ㅇㅇㅇㅇㅇㅇㅇㅇ"), to: box("ㅇㅇ") };
-      });
-      await page.mouse.move(at.from.right + 6, at.from.y);
-      await page.mouse.down();
-      for (let i = 1; i <= 12; i += 1) {
-        await page.mouse.move(at.from.right + 6 + ((at.to.left - 20 - at.from.right - 6) * i) / 12, at.from.y + ((at.to.y - at.from.y) * i) / 12);
-        await page.waitForTimeout(15);
-      }
-      assert.deepEqual(await selected(ed), [end, target], `끄는 중, 커서 ${cursor}`);
-      await page.mouse.up();
-      await page.waitForTimeout(300);
-      assert.deepEqual(await selected(ed), [end, target], `놓은 뒤, 커서 ${cursor}`);
-      // 고른 뒤 그냥 누르면 풀려야 한다.
-      await page.mouse.click(at.to.right + 1, at.to.y);
-      assert.deepEqual(await selected(ed), [target + 2, target + 2]);
-      // 방향키도 선택을 푼다.
-      await ed.put(end);
-      await ed.keys("Shift+ArrowUp", "Shift+ArrowUp", "Shift+ArrowUp", "ArrowLeft");
-      const [anchor, head] = await selected(ed);
-      assert.equal(anchor, head);
-      await page.waitForTimeout(500);
-    }
-    await ed.close();
-  };
-}
-
-tests["골라 둔 글을 오른쪽 단추로 눌러도 풀리지 않는다 (옛 에디터)"] = async () => {
-  const ed = await open(await newNote("오른쪽 단추", SELECT_DOC), { live: false });
+tests["골라 둔 글을 오른쪽 단추로 눌러도 풀리지 않는다"] = async () => {
+  const ed = await open(await newNote("오른쪽 단추", SELECT_DOC));
   await ed.put(0);
   await ed.keys("Control+a");
-  await ed.page.locator('[data-cm-widget-line="7"] span').first().click({ button: "right" });
+  await ed.page.locator(".cm-line").nth(6).click({ button: "right" });
   await ed.page.waitForTimeout(200);
   assert.deepEqual((await selected(ed)).sort((a, b) => a - b), [0, SELECT_DOC.length]);
   await ed.close();
 };
 
-for (const live of [false, true]) {
-  tests[`링크에 마우스를 올리면 미리 보기가 뜬다 (${live ? "새" : "옛"} 에디터)`] = async () => {
-    const tag = live ? "새" : "옛";
-    const inner = await newNote(`${tag} 안쪽`, "안쪽 노트의 글");
-    const filler = Array.from({ length: 60 }, (_, i) => `줄 ${i}`).join("\n");
-    const body = `# 첫 제목\n**굵은** 글과 [[${inner.title}]]\n- [ ] 할 일\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n${filler}\n## 아래 제목\n아래 글\n${filler}`;
-    const target = await newNote(`${tag} 대상`, body);
-    const image = await attach(target.id, "점.png", "image/png", PNG);
-    await api(`/notes/${target.id}`, { method: "PATCH", body: JSON.stringify({ content: `![점](attachment://${image})\n${body}` }) });
-    const source = await newNote(`${tag} 출발`, `첫 줄\n\n앞 [[${target.title}|여기]] 뒤\n\n[[${target.title}#아래 제목]]\n\n[[${run} 없는 노트]]\n\n| 표 |\n|---|\n| [[${inner.title}]] |\n\n끝`);
-    const ed = await open(source, { live });
-    const { page } = ed;
-    const box = page.locator(".memo-link-preview");
-    const link = (text) => page.locator(".cm-content [data-link]").filter({ hasText: text }).first();
-    const away = async () => { await page.mouse.move(700, 880, { steps: 3 }); await box.waitFor({ state: "detached" }); };
+tests["링크에 마우스를 올리면 미리 보기가 뜬다"] = async () => {
+  const inner = await newNote("안쪽", "안쪽 노트의 글");
+  const filler = Array.from({ length: 60 }, (_, i) => `줄 ${i}`).join("\n");
+  const body = `# 첫 제목\n**굵은** 글과 [[${inner.title}]]\n- [ ] 할 일\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n${filler}\n## 아래 제목\n아래 글\n${filler}`;
+  const target = await newNote("대상", body);
+  const image = await attach(target.id, "점.png", "image/png", PNG);
+  await api(`/notes/${target.id}`, { method: "PATCH", body: JSON.stringify({ content: `![점](attachment://${image})\n${body}` }) });
+  const source = await newNote("출발", `첫 줄\n\n앞 [[${target.title}|여기]] 뒤\n\n[[${target.title}#아래 제목]]\n\n[[${run} 없는 노트]]\n\n| 표 |\n|---|\n| [[${inner.title}]] |\n\n끝`);
+  const ed = await open(source);
+  const { page } = ed;
+  const box = page.locator(".memo-link-preview");
+  const link = (text) => page.locator(".cm-content [data-link]").filter({ hasText: text }).first();
+  const away = async () => { await page.mouse.move(700, 880, { steps: 3 }); await box.waitFor({ state: "detached" }); };
 
-    // 스쳐 지나가면 뜨지 않는다.
-    await link("여기").hover();
-    await page.mouse.move(700, 880, { steps: 3 });
-    await page.waitForTimeout(600);
-    assert.equal(await box.count(), 0);
+  // 스쳐 지나가면 뜨지 않는다.
+  await link("여기").hover();
+  await page.mouse.move(700, 880, { steps: 3 });
+  await page.waitForTimeout(600);
+  assert.equal(await box.count(), 0);
 
-    await link("여기").hover();
-    await box.waitFor();
-    const text = await box.innerText();
-    assert.ok(text.includes(target.title) && text.includes("첫 제목") && !text.includes("**"), text);
-    assert.equal(await box.locator("table").count(), 1);
-    await page.waitForFunction(() => document.querySelector(".memo-link-preview img")?.naturalWidth > 0);
-    assert.equal(await link("여기").getAttribute("title"), null);
+  await link("여기").hover();
+  await box.waitFor();
+  const text = await box.innerText();
+  assert.ok(text.includes(target.title) && text.includes("첫 제목") && !text.includes("**"), text);
+  assert.equal(await box.locator("table").count(), 1);
+  await page.waitForFunction(() => document.querySelector(".memo-link-preview .memo-attachment-img")?.naturalWidth > 0);
+  assert.equal(await link("여기").getAttribute("title"), null);
 
-    // 창으로 옮겨 가도 남아 있고, 안을 눌러도 노트는 바뀌지 않는다.
-    const at = await box.boundingBox();
-    await page.mouse.move(at.x + 60, at.y + 90, { steps: 8 });
-    await page.waitForTimeout(500);
-    await box.locator("[data-checklist-toggle]").click();
-    await box.locator("td").first().click();
-    assert.equal(await box.locator("[data-checklist-toggle]").getAttribute("aria-checked"), "false");
-    await page.mouse.wheel(0, 300);
-    await page.waitForTimeout(200);
-    assert.equal(await box.count(), 1);
-    await away();
+  // 창으로 옮겨 가도 남아 있고, 안을 눌러도 노트는 바뀌지 않는다.
+  const at = await box.boundingBox();
+  await page.mouse.move(at.x + 60, at.y + 90, { steps: 8 });
+  await page.waitForTimeout(500);
+  await box.locator("[role=checkbox]").click();
+  await box.locator("td").first().click();
+  assert.equal(await box.locator(".is-editing").count(), 0);
+  assert.equal(await box.locator("[role=checkbox]").getAttribute("aria-checked"), "false");
+  await page.mouse.wheel(0, 300);
+  await page.waitForTimeout(200);
+  assert.equal(await box.count(), 1);
+  await away();
 
-    // 소제목 링크는 그 자리부터 보인다.
-    await link("아래 제목").hover();
-    await box.waitFor();
-    await page.waitForTimeout(200);
-    const seen = await box.evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const heading = [...el.querySelectorAll("[data-cm-widget-line]")].find((line) => line.textContent === "아래 제목")?.getBoundingClientRect();
-      return !!heading && heading.top >= r.top && heading.top < r.top + 120;
-    });
-    assert.ok(seen, "소제목 자리");
-    await page.keyboard.press("Escape");
-    await box.waitFor({ state: "detached" });
-    await page.mouse.move(700, 880);
+  // 소제목 링크는 그 자리부터 보인다.
+  await link("아래 제목").hover();
+  await box.waitFor();
+  await page.waitForTimeout(200);
+  const seen = await box.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const heading = [...el.querySelectorAll(".cm-line")].find((line) => line.textContent === "아래 제목")?.getBoundingClientRect();
+    return !!heading && heading.top >= r.top && heading.top < r.top + 120;
+  });
+  assert.ok(seen, "소제목 자리");
+  await page.keyboard.press("Escape");
+  await box.waitFor({ state: "detached" });
+  await page.mouse.move(700, 880);
 
-    await link("없는 노트").hover();
-    await box.waitFor();
-    assert.match(await box.innerText(), /없/);
-    await away();
+  await link("없는 노트").hover();
+  await box.waitFor();
+  assert.match(await box.innerText(), /없/);
+  await away();
 
-    await link("안쪽").hover();
-    await box.getByText("안쪽 노트의 글").waitFor();
-    await away();
+  await link("안쪽").hover();
+  await box.getByText("안쪽 노트의 글").waitFor();
+  await away();
 
-    // 창 안의 링크를 누르면 그 노트가 열린다.
-    await link("여기").hover();
-    await box.locator("[data-link]").first().click();
-    await page.waitForFunction((title) => document.querySelector(".memo-title-input")?.value === title, inner.title);
-    assert.equal(await box.count(), 0);
-    assert.equal((await api(`/notes/${target.id}`)).revision, 2);
-    await ed.close();
-  };
-}
+  // 창 안의 링크를 누르면 그 노트가 열린다.
+  await link("여기").hover();
+  await box.locator("[data-link]").first().click();
+  await page.waitForFunction((title) => document.querySelector(".memo-title-input")?.value === title, inner.title);
+  assert.equal(await box.count(), 0);
+  assert.equal((await api(`/notes/${target.id}`)).revision, 2);
+  await ed.close();
+};
 
 async function main() {
   const login = await fetch(`${API}/api/auth/login`, { method: "POST", body: new URLSearchParams({ username: "local", password: PASSWORD, grant_type: "password" }) });

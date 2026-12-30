@@ -1,6 +1,6 @@
 // 노트에 적힌 HTML 을 안전하게 그린다. AI 나 웹에서 온 글도 들어오므로, 원문의 요소를 그대로 쓰지 않고
 // 허용한 태그만 새로 만든다. 허용한 속성(링크 주소, 펼침, 칸 합치기, 번호) 말고는 모두 버린다.
-import { escapeHtml, renderInlineMarkdown } from "./markdown";
+import { renderInline } from "./live/inlineSyntax";
 
 const ALLOWED = new Set(
   (
@@ -36,10 +36,7 @@ function appendText(parent: ParentNode, text: string, inLinkOrCode: boolean): vo
     return;
   }
   for (const part of text.split(/(!?\[\[[^\[\]\n]+\]\])/)) {
-    if (!part) continue;
-    const holder = document.createElement("span");
-    holder.innerHTML = /^!?\[\[/.test(part) ? renderInlineMarkdown(part) : escapeHtml(part);
-    parent.append(...holder.childNodes);
+    if (part) parent.append(/^!?\[\[/.test(part) ? renderInline(part) : part);
   }
 }
 

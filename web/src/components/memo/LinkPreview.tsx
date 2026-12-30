@@ -1,4 +1,4 @@
-// 본문의 노트 링크(`[[노트]]`)에 마우스를 올리면 뜨는 미리 보기 창. 두 에디터 모두 링크에 `data-link` 를
+// 본문의 노트 링크(`[[노트]]`)에 마우스를 올리면 뜨는 미리 보기 창. 본문을 그리는 코드가 링크에 `data-link` 를
 // 달아 두므로 여기서 한꺼번에 듣는다. 읽기만 한다: 창 안의 본문은 고칠 수 없는 에디터로 그린다.
 // 받아 온 본문은 창이 떠 있는 동안만 들고 있는다 (docs/LOCKED_FOLDERS.md).
 
@@ -8,7 +8,8 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { ApiError, type Folder, type NoteDetail } from "@/lib/api";
 import { getNoteOrCopy, loadFile } from "@/lib/offlineApi";
-import { cmEditorVisualTheme, editorBlockTheme, hybridMarkdownField, memoEditorContextExtension } from "./editor";
+import { cmEditorVisualTheme, editorBlockTheme, memoEditorContextExtension, readingExtension } from "./editor";
+import { liveEditor } from "./live";
 import { headingLine } from "./outline";
 import type { EditorSession } from "./useEditorSession";
 import { folderNames, isSameNoteLink, linkHeading, resolveLink, type LinkCandidate } from "./wikilinkPaths";
@@ -234,18 +235,15 @@ function PreviewBody({ token, note, heading, onOpenLink }: BodyProps) {
       const line = wanted ? headingLine(content, wanted) : null;
       if (line !== null) view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(line).from, { y: "start" }) });
     };
-    // 이 에디터는 커서가 있는 줄을 원문으로 보인다. 끝에 빈 줄을 두고 커서를 거기 묶어 둔다.
-    const doc = `${content}\n`;
     const view: EditorView = new EditorView({
       parent: hostRef.current!,
       state: EditorState.create({
-        doc,
-        selection: { anchor: doc.length },
+        doc: content,
         extensions: [
-          EditorView.editable.of(false),
+          readingExtension,
           EditorState.transactionFilter.of((tr) => (tr.docChanged || tr.selection ? [] : tr)),
           EditorView.lineWrapping,
-          hybridMarkdownField,
+          liveEditor([]),
           cmEditorVisualTheme,
           editorBlockTheme,
           memoEditorContextExtension({
@@ -265,7 +263,7 @@ function PreviewBody({ token, note, heading, onOpenLink }: BodyProps) {
   return (
     <div
       ref={hostRef}
-      className="scrollbar-subtle min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-2 [&_.cm-scroller]:text-[16px] [&_.cm-scroller]:leading-[26px]"
+      className="scrollbar-subtle min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-4 pt-2 [&_.cm-scroller]:text-[16px] [&_.cm-scroller]:leading-[26px] [&_.memo-foldable]:before:hidden"
     />
   );
 }

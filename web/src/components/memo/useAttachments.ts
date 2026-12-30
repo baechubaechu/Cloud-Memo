@@ -92,17 +92,12 @@ export function useAttachments(options: Options) {
   }
 
   /** 편집 영역 아무 곳에나 파일을 떨어뜨렸을 때 — 그 줄 끝에 첨부를 넣는다. */
-  function handleDropFiles(files: File[], x: number, y: number, widgetLine?: number): void {
+  function handleDropFiles(files: File[], x: number, y: number): void {
     const view = editorViewRef.current;
     let anchor: number | undefined;
     if (view) {
-      const doc = view.state.doc;
-      if (widgetLine !== undefined && widgetLine >= 1 && widgetLine <= doc.lines) {
-        anchor = doc.line(widgetLine).to;
-      } else {
-        const pos = view.posAtCoords({ x, y });
-        anchor = typeof pos === "number" ? doc.lineAt(pos).to : doc.length;
-      }
+      const { doc } = view.state;
+      anchor = doc.lineAt(view.posAtCoords({ x, y }, false)).to;
       view.dispatch({ selection: { anchor } });
       view.focus();
     }

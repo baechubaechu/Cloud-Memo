@@ -1,18 +1,8 @@
-import { HighlightStyle, defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 
 /** 본문의 글자 크기와 줄 간격. 인쇄(notePrint.ts)도 같은 것을 쓴다. */
 export const EDITOR_CLASS =
   "[&_.cm-editor]:border-0 [&_.cm-editor]:bg-transparent [&_.cm-editor]:font-inherit [&_.cm-scroller]:text-[16px] [&_.cm-scroller]:leading-[26px] touch:[&_.cm-scroller]:leading-7 [&_.cm-content]:min-h-[58dvh] [&_.cm-content]:px-0 [&_.cm-content]:py-1";
-
-/**
- * 고치는 줄의 마크다운 기호와 코드의 색. CodeMirror 기본값 그대로이고, 어두운 화면에서만
- * globals.css 의 `--code-<기본 색>` 이 덮어쓴다.
- */
-export const editorHighlight = syntaxHighlighting(HighlightStyle.define(
-  defaultHighlightStyle.specs.map((spec) =>
-    typeof spec.color === "string" ? { ...spec, color: `var(--code-${spec.color.slice(1)}, ${spec.color})` } : spec),
-));
 
 export const cmEditorVisualTheme = EditorView.theme({
   "&.cm-editor": {
@@ -78,17 +68,6 @@ export const cmEditorVisualTheme = EditorView.theme({
     whiteSpace: "pre",
     color: "rgb(var(--ink-900, 15 23 42) / 0.6)",
   },
-  ".cm-line.memo-quote-line": {
-    borderLeft: "3px solid rgb(var(--ink-900, 15 17 28) / 0.2)",
-    paddingLeft: "0.6rem !important",
-    color: "rgb(var(--ink-900, 15 17 28) / 0.78)",
-    fontStyle: "italic",
-  },
-  ".memo-quote-prefix": {
-    display: "inline-block",
-    width: "0",
-    overflow: "hidden",
-  },
   ".cm-header, .cm-formatting-header": {
     textDecoration: "none !important",
     borderBottom: "none !important",
@@ -122,22 +101,9 @@ export const cmEditorVisualTheme = EditorView.theme({
   ".cm-activeLineGutter": {
     backgroundColor: "transparent",
   },
-  ".cm-selectionBackground": {
-    backgroundColor: "transparent !important",
-  },
-  ".cm-focused .cm-selectionBackground": {
-    backgroundColor: "transparent !important",
-  },
-  ".memo-selection": {
-    backgroundColor: "var(--memo-selection)",
-    borderRadius: "2px",
-  },
   ".memo-checklist-text-checked": {
     textDecoration: "line-through",
     color: "rgb(var(--ink-900, 15 23 42) / 0.45)",
-  },
-  ".memo-checklist-prefix": {
-    userSelect: "none",
   },
   ".memo-image-toolbar": {
     display: "none",

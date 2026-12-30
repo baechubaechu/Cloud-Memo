@@ -1,4 +1,4 @@
-// 새 에디터의 계산 (화면 없이): 한 줄 안의 서식 찾기와 표 원문 고치기 (web/src/components/memo/live).
+// 본문 에디터의 계산 (화면 없이): 한 줄 안의 서식 찾기와 표 원문 고치기 (web/src/components/memo/live).
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -46,12 +46,19 @@ assert.equal(parseInline("[이름](https://a.com/x_(y))").tokens[0].href, "https
 assert.equal(parseInline("보기 https://a.com/b, 끝").tokens[0].href, "https://a.com/b");
 assert.equal(parseInline("(https://a.com/b)").tokens[0].href, "https://a.com/b");
 assert.deepEqual(read("[[폴더/노트|별명]] [[폴더/노트]]"), ["별명 노트", "wikilink:노트", "wikilink:별명"]);
+// 위키링크 이름 안의 기호는 서식이 아니고, 링크를 감싼 서식은 산다.
+assert.deepEqual(read("**굵게** [[a **b** c]]"), ["굵게 a **b** c", "strong:굵게", "wikilink:a **b** c"]);
+assert.deepEqual(read("**[[노트]] 굵게**"), ["노트 굵게", "strong:노트 굵게", "wikilink:노트"]);
+assert.deepEqual(read("앞 ![[/업무/회의록|표]]"), ["앞 표", "wikilink:표"]);
 assert.equal(parseInline("[[노트\\|별명]]").tokens[0].target, "노트|별명");
 assert.deepEqual(parseInline("![사진](attachment://0123abcd-0000)").tokens, []);
 assert.equal(parseInline("앞 ![사진](attachment://0123abcd-0000)").attachments[0].from, 2);
 // HTML 서식은 표 칸에서만 읽는다.
 assert.deepEqual(read("<b>굵게</b>", true), ["굵게", "strong:굵게"]);
 assert.deepEqual(read("<b>굵게</b>"), ["<b>굵게</b>"]);
+for (const hostile of ["<img src=x onerror=alert(1)>", "<script>x</script>", '<b onclick="x">y</b>', "`<br>`"]) {
+  assert.ok(!read(hostile, true).some((part) => part.startsWith("strong")), hostile);
+}
 
 // 표: 고친 칸 말고는 원문 그대로다.
 assert.equal(T.withCell("|  a |b  |", 1, 2, "새"), "|  a | 새 |");

@@ -5,9 +5,10 @@
 //
 // 결과는 원문을 바꾸지 않는 세 가지 범위다. 본문(liveLines)과 표 칸(renderInline)이 같은 결과로 그린다.
 import { parseAttachmentLine, type AttachmentMarker } from "../markdown";
+import { findWhen } from "../todoWhen";
 import { wikilinkDisplayLabel } from "../wikilinkPaths";
 
-export type InlineStyle = "strong" | "em" | "strike" | "mark" | "code" | "link" | "wikilink" | "underline" | "sub" | "sup" | "small";
+export type InlineStyle = "strong" | "em" | "strike" | "mark" | "code" | "link" | "wikilink" | "underline" | "sub" | "sup" | "small" | "when";
 
 /** 커서가 from~to 에 닿으면 hidden 의 기호가 원문으로 보인다. */
 export type InlineToken = {
@@ -172,19 +173,41 @@ export const STYLE_CLASS: Record<InlineStyle, string> = {
   sub: "memo-sub",
   sup: "memo-sup",
   small: "memo-small",
+  when: "memo-when",
 };
 
-/** 표 칸처럼 편집 중이 아닌 글을 그린다. 글자는 모두 글자 노드로 넣으므로 원문의 HTML 이 실행되지 않는다. */
-export function renderInline(text: string): DocumentFragment {
-  const { tokens } = parseInline(text, true);
+/** 첨부 표시를 그리는 함수. 주지 않으면 첨부의 이름만 보인다. */
+export type DrawAttachment = (source: string, alone: boolean) => Node;
+type InlineOptions = { cell?: boolean; when?: boolean; attachment?: DrawAttachment };
+
+/** 표 칸처럼 편집 중이 아닌 글을 그린다. 글자는 모두 글자 노드로 넣으므로 원문의 HTML 이 실행되지 않는다.
+ * cell 이면 표 칸의 규칙(`\|`, `<br>`, `<b>` 같은 태그)도 읽고, when 이면 할 일의 날짜 표시(`@1/10`)에 색을 입힌다. */
+export function renderInline(text: string, { cell = false, when = false, attachment }: InlineOptions = {}): DocumentFragment {
+  const { tokens: found, attachments } = parseInline(text, cell);
+  // 서식이 없는 줄은 같은 목록을 나눠 쓰므로 그대로 두고 베껴서 더한다.
+  const tokens = [...found];
+  if (when) {
+    for (const { from, to } of findWhen(text)) {
+      if (!tokens.some((t) => t.from < to && t.to > from && (t.href || t.target || t.styles.includes("code")))) {
+        tokens.push({ from, to, hidden: [], styles: ["when"] });
+      }
+    }
+  }
   const out = document.createDocumentFragment();
   const hidden = new Array<boolean>(text.length).fill(false);
   for (const token of tokens) for (const h of token.hidden) hidden.fill(true, h.from, h.to);
-  for (const m of text.matchAll(/\\\|/g)) hidden[m.index] = true;
-  const breaks = new Map([...text.matchAll(/<br\s*\/?>/gi)].map((m) => [m.index, m[0].length]));
+  if (cell) for (const m of text.matchAll(/\\\|/g)) hidden[m.index] = true;
+  const breaks = new Map((cell ? [...text.matchAll(/<br\s*\/?>/gi)] : []).map((m) => [m.index, m[0].length]));
   const active = (i: number) => tokens.filter((t) => i >= t.from && i < t.to);
   let i = 0;
   while (i < text.length) {
+    const file = attachments.find((a) => a.from === i);
+    if (file) {
+      const source = text.slice(file.from, file.to);
+      out.append(attachment ? attachment(source, text.trim() === source) : file.marker.label);
+      i = file.to;
+      continue;
+    }
     const br = breaks.get(i);
     if (br && !active(i).some((t) => t.styles.includes("code"))) {
       out.append(document.createElement("br"));
@@ -199,18 +222,21 @@ export function renderInline(text: string): DocumentFragment {
     const named = now.find((t) => t.label);
     let end = i + 1;
     while (
-      end < text.length && !hidden[end] && !breaks.has(end) &&
+      end < text.length && !hidden[end] && !breaks.has(end) && !attachments.some((a) => a.from === end) &&
       active(end).length === now.length && active(end).every((t, n) => t === now[n])
     ) end += 1;
     const piece = named?.label ?? text.slice(i, end);
     if (now.length === 0) out.append(piece);
     else {
-      const span = document.createElement("span");
+      const href = now.find((t) => t.href)?.href;
+      const span = document.createElement(href ? "a" : "span");
       span.className = now.flatMap((t) => t.styles.map((s) => STYLE_CLASS[s])).join(" ");
-      for (const t of now) {
-        if (t.href) span.dataset.href = t.href;
-        if (t.target) span.dataset.link = t.target;
+      if (href) {
+        span.dataset.href = href;
+        for (const [name, value] of [["href", href], ["target", "_blank"], ["rel", "noreferrer"]]) span.setAttribute(name, value);
       }
+      const target = now.find((t) => t.target)?.target;
+      if (target) span.dataset.link = target;
       span.textContent = piece;
       out.append(span);
     }

@@ -67,7 +67,6 @@ import { TemplatePrompt, type TemplatePromptState } from "./TemplatePrompt";
 import { AgentManager } from "./AgentManager";
 import { useAttachments } from "./useAttachments";
 import { insertTextAtCursor, templateInsertRange } from "./editorInsert";
-import { useLiveEditor } from "./useLiveEditor";
 import { useSlashMenu } from "./useSlashMenu";
 import { useBacklinks } from "./useBacklinks";
 import { FolderLockDialog, type FolderLockDialogState } from "./FolderLockDialog";
@@ -1122,7 +1121,6 @@ export function MemoWorkbench({
     },
   });
 
-  const { liveEditor, toggleLiveEditor } = useLiveEditor();
   const printActiveNote = () => {
     if (!activeNote) return;
     void printNote({
@@ -1170,8 +1168,6 @@ export function MemoWorkbench({
     openNewTab: tabActions.open,
     closeCurrentTab: tabActions.closeCurrent,
     handleExport,
-    liveEditor,
-    toggleLiveEditor,
     reading,
     toggleReading,
     printNote: onPrint,
@@ -1228,7 +1224,6 @@ export function MemoWorkbench({
     createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
-    live: liveEditor,
     reading,
     setError,
     handleApiError,
