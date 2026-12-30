@@ -40,6 +40,10 @@ export type AppCommandDeps = {
   handleExport: () => void | Promise<void>;
   liveEditor: boolean;
   toggleLiveEditor: () => void;
+  reading: boolean;
+  toggleReading: () => void;
+  /** 인쇄 창이 없는 기기에서는 undefined. */
+  printNote: (() => void) | undefined;
 };
 
 const FORMATS: Array<Omit<AppCommand, "run"> & { command: FormatCommand }> = [
@@ -73,6 +77,9 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     handleExport,
     liveEditor,
     toggleLiveEditor,
+    reading,
+    toggleReading,
+    printNote,
   } = deps;
   return [
     {
@@ -146,7 +153,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       description: "현재 본문 캐럿 위치에 이미지 업로드",
       shortcut: "/이미지",
       keywords: "image photo picture 이미지 사진",
-      disabled: !activeNoteId,
+      disabled: !activeNoteId || reading,
       run: () => imageInputRef.current?.click(),
     },
     {
@@ -155,7 +162,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       description: "본문 위 자유 필기 레이어 토글",
       shortcut: "/그림",
       keywords: "draw canvas pen 그림 필기",
-      disabled: !activeNoteId,
+      disabled: !activeNoteId || reading,
       run: () => setDrawingMode((v) => !v),
     },
     {
@@ -226,6 +233,24 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       keywords: "editor live preview 에디터 편집기 설정",
       run: toggleLiveEditor,
     },
+    {
+      id: "toggle-reading",
+      title: reading ? "편집 화면으로 바꾸기" : "읽기 화면으로 바꾸기",
+      description: "읽기 화면에서는 글을 고칠 수 없습니다",
+      keywords: "reading view edit preview 읽기 편집 전환 모드",
+      disabled: !activeNoteId,
+      run: toggleReading,
+    },
+    ...(printNote
+      ? [{
+          id: "export-pdf",
+          title: "PDF로 내보내기",
+          description: "인쇄 창에서 'PDF로 저장'을 고릅니다",
+          keywords: "pdf print export 인쇄 내보내기 프린트",
+          disabled: !activeNoteId,
+          run: printNote,
+        }]
+      : []),
     {
       id: "export-markdown",
       title: "Markdown 내보내기",

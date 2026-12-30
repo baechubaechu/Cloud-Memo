@@ -302,7 +302,7 @@ export class RenderedMarkdownLineWidget extends WidgetType {
             selection: { anchor: lineTo + 1 },
             scrollIntoView: true,
           });
-        } else {
+        } else if (!view.state.readOnly) {
           view.dispatch({
             changes: { from: docLen, to: docLen, insert: "\n" },
             selection: { anchor: docLen + 1 },

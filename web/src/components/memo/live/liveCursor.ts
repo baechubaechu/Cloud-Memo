@@ -66,7 +66,7 @@ function vertical(view: EditorView, forward: boolean): boolean {
 
 const below = EditorView.domEventHandlers({
   mousedown(ev, view) {
-    if (ev.button !== 0 || ev.target !== view.contentDOM) return false;
+    if (ev.button !== 0 || ev.target !== view.contentDOM || view.state.readOnly) return false;
     const { state } = view;
     if (!drawnBlockAt(state, state.doc.length)) return false;
     const last = view.contentDOM.lastElementChild;

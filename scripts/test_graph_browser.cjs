@@ -103,7 +103,8 @@ async function main() {
     // 노트 주변 그래프: 바로 이어진 것과 한 번 더 건넌 것. 링크를 지우면 따라 바뀐다.
     await page.goto(`${WEB}/memo?note=${hub}`);
     await titleIs("그중심");
-    await page.getByRole("button", { name: "이 노트 주변 그래프 토글" }).click();
+    await page.getByRole("button", { name: "노트 메뉴 열기" }).click();
+    await page.getByRole("button", { name: "노트 주변 그래프" }).click();
     const local = page.locator("aside canvas");
     await local.waitFor();
     assert.equal(await local.getAttribute("aria-label"), "이어진 노트 1개의 그래프");

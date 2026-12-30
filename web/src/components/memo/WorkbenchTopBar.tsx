@@ -3,7 +3,8 @@
 
 import type { ReactElement } from "react";
 import { IconCalendar, IconFilePlus, IconMenu, IconMoreHorizontal, IconStop } from "./Icons";
-import { SaveBadge, type SaveState } from "./WorkbenchEditor";
+import { NOTE_MENU_TOGGLE } from "./NoteMenu";
+import { SaveBadge, type SaveState } from "./SaveBadge";
 
 type Props = {
   drawerOpen: boolean;
@@ -42,7 +43,7 @@ export function WorkbenchTopBar(props: Props): ReactElement {
           <IconFilePlus size={20} />
         </button>
         {props.hasNote ? (
-          <button type="button" aria-label="노트 메뉴" aria-expanded={props.noteMenuOpen} onClick={props.onToggleNoteMenu} className={BUTTON}>
+          <button type="button" aria-label="노트 메뉴" aria-expanded={props.noteMenuOpen} onClick={props.onToggleNoteMenu} {...{ [NOTE_MENU_TOGGLE]: "" }} className={BUTTON}>
             <IconMoreHorizontal size={20} />
           </button>
         ) : null}

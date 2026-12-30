@@ -296,7 +296,7 @@ export function useTemplates(options: Options) {
   function handleTemplateInsert(template: NoteTemplate): Promise<string | null> {
     const note = activeNoteRef.current;
     const view = editorViewRef.current;
-    if (!note || note.deleted_at || !view || composingRef.current || view.composing) {
+    if (!note || note.deleted_at || !view || view.state.readOnly || composingRef.current || view.composing) {
       return Promise.resolve("본문을 편집할 수 있는 노트를 선택해 주세요.");
     }
     const at = templateInsertRange(view);

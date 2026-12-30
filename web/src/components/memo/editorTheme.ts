@@ -1,6 +1,10 @@
 import { HighlightStyle, defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 
+/** 본문의 글자 크기와 줄 간격. 인쇄(notePrint.ts)도 같은 것을 쓴다. */
+export const EDITOR_CLASS =
+  "[&_.cm-editor]:border-0 [&_.cm-editor]:bg-transparent [&_.cm-editor]:font-inherit [&_.cm-scroller]:text-[16px] [&_.cm-scroller]:leading-[26px] touch:[&_.cm-scroller]:leading-7 [&_.cm-content]:min-h-[58dvh] [&_.cm-content]:px-0 [&_.cm-content]:py-1";
+
 /**
  * 고치는 줄의 마크다운 기호와 코드의 색. CodeMirror 기본값 그대로이고, 어두운 화면에서만
  * globals.css 의 `--code-<기본 색>` 이 덮어쓴다.

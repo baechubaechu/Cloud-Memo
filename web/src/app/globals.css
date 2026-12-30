@@ -15,56 +15,59 @@
 }
 
 /* 어두운 화면. 밝은 화면의 값은 tailwind.config.ts 와 각 스타일에 기본값으로 있고, 여기서는 덮어쓸 값만 정한다.
-   (초록·빨강 같은 색조의 어두운 값은 tailwind.config.ts 가 만든다.) data-theme 은 src/lib/theme.ts 가 붙인다. */
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --ink-900: 232 234 239;
-  --paper: 27 28 31;
-  /* 노트 바탕. 막대·사이드바의 거의 검은색과 뚜렷이 구분되게 둔다. 바꾸면 tailwind.config.ts 의 DARK_SURFACE 도 같이. */
-  --surface: 51 53 59;
-  --panel: 44 46 51;
-  --inset: 61 63 70;
-  --card: 67 70 79;
-  --card-hover: 80 84 95;
-  --sidebar: 24 25 28;
-  --ribbon: 20 21 24;
-  --border: 76 79 87;
-  --tint: 255 255 255;
-  --solid: 92 103 132;
-  --solid-hover: 106 118 148;
-  --scrim: 0.35;
-  --memo-selection: #4c5688;
-  --memo-found: #6b5310;
-  --caret: #ffffff;
-  /* 새 에디터의 링크, 형광펜, 고치는 표 칸 (live/liveTheme.ts) */
-  --memo-link: #7cc4f0;
-  --memo-wikilink: #a5b4fc;
-  --memo-highlight: rgb(250 204 21 / 0.28);
-  --memo-focus: #8b93f8;
-  /* 그래프의 폴더 색 (noteGraph.ts 의 GROUP_COLORS) */
-  --graph-1: #338ced;
-  --graph-2: #e76624;
-  --graph-3: #00a888;
-  --menu-hover: rgb(255 255 255 / 0.05);
-  --menu-active: rgb(255 255 255 / 0.12);
-  /* 고치는 줄의 기호와 코드 색 (editorTheme.ts 의 editorHighlight) */
-  --code-404740: #8b909b;
-  --code-708: #c792ea;
-  --code-219: #8ab4f8;
-  --code-164: #8fd19e;
-  --code-a11: #f2a49b;
-  --code-e40: #f7a072;
-  --code-00f: #82b1ff;
-  --code-30a: #b7a6f5;
-  --code-085: #6fd3b0;
-  --code-167: #7fd0dc;
-  --code-256: #8cc7cf;
-  --code-00c: #9cc0ff;
-  --code-940: #c9a26d;
-  --code-f00: #ff7b72;
-  /* 펜 그림: 기본 검은 펜은 밝게, 형광펜은 어두운 바탕에서 보이게 섞는다. 저장된 색은 바꾸지 않는다. */
-  --pen-black: #e2e4e9;
-  --pen-highlight-blend: screen;
+   (초록·빨강 같은 색조의 어두운 값은 tailwind.config.ts 가 만든다.) data-theme 은 src/lib/theme.ts 가 붙인다.
+   종이에는 늘 밝은 색으로 찍히도록 screen 에만 둔다. */
+@media screen {
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --ink-900: 232 234 239;
+    --paper: 27 28 31;
+    /* 노트 바탕. 막대·사이드바의 거의 검은색과 뚜렷이 구분되게 둔다. 바꾸면 tailwind.config.ts 의 DARK_SURFACE 도 같이. */
+    --surface: 51 53 59;
+    --panel: 44 46 51;
+    --inset: 61 63 70;
+    --card: 67 70 79;
+    --card-hover: 80 84 95;
+    --sidebar: 24 25 28;
+    --ribbon: 20 21 24;
+    --border: 76 79 87;
+    --tint: 255 255 255;
+    --solid: 92 103 132;
+    --solid-hover: 106 118 148;
+    --scrim: 0.35;
+    --memo-selection: #4c5688;
+    --memo-found: #6b5310;
+    --caret: #ffffff;
+    /* 새 에디터의 링크, 형광펜, 고치는 표 칸 (live/liveTheme.ts) */
+    --memo-link: #7cc4f0;
+    --memo-wikilink: #a5b4fc;
+    --memo-highlight: rgb(250 204 21 / 0.28);
+    --memo-focus: #8b93f8;
+    /* 그래프의 폴더 색 (noteGraph.ts 의 GROUP_COLORS) */
+    --graph-1: #338ced;
+    --graph-2: #e76624;
+    --graph-3: #00a888;
+    --menu-hover: rgb(255 255 255 / 0.05);
+    --menu-active: rgb(255 255 255 / 0.12);
+    /* 고치는 줄의 기호와 코드 색 (editorTheme.ts 의 editorHighlight) */
+    --code-404740: #8b909b;
+    --code-708: #c792ea;
+    --code-219: #8ab4f8;
+    --code-164: #8fd19e;
+    --code-a11: #f2a49b;
+    --code-e40: #f7a072;
+    --code-00f: #82b1ff;
+    --code-30a: #b7a6f5;
+    --code-085: #6fd3b0;
+    --code-167: #7fd0dc;
+    --code-256: #8cc7cf;
+    --code-00c: #9cc0ff;
+    --code-940: #c9a26d;
+    --code-f00: #ff7b72;
+    /* 펜 그림: 기본 검은 펜은 밝게, 형광펜은 어두운 바탕에서 보이게 섞는다. 저장된 색은 바꾸지 않는다. */
+    --pen-black: #e2e4e9;
+    --pen-highlight-blend: screen;
+  }
 }
 
 html,
@@ -183,4 +186,48 @@ body {
 /* 할 일에서 날짜로 알아본 글 (@1/10, @매주 월) */
 .memo-when {
   color: rgb(var(--text-emerald-700, 4 120 87));
+}
+
+/* PDF로 내보내기 (notePrint.ts): 종이에는 #memo-print 만 찍는다. */
+@media screen {
+  #memo-print {
+    display: none;
+  }
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 16mm 14mm;
+  }
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+  body:has(> #memo-print) > :not(#memo-print) {
+    display: none !important;
+  }
+  #memo-print {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #memo-print .memo-image-block,
+  #memo-print tr {
+    break-inside: avoid;
+  }
+  #memo-print [class*="cm-heading-l"] {
+    break-after: avoid;
+  }
+  #memo-print audio,
+  #memo-print .memo-image-toolbar,
+  #memo-print .memo-image-remove,
+  #memo-print .memo-image-resize-handle,
+  #memo-print .memo-block-edit {
+    display: none !important;
+  }
+  #memo-print .memo-table-scroll {
+    overflow: visible;
+  }
 }

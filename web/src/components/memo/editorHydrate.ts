@@ -33,7 +33,7 @@ function getBlobUrlFor(
 
 function missingNotice(what: string): HTMLElement {
   const notice = document.createElement("span");
-  notice.className = "block px-2 py-1 text-[12px] text-ink-900/55";
+  notice.className = "memo-missing block px-2 py-1 text-[12px] text-ink-900/55";
   notice.textContent = `${what} 불러오지 못했습니다. 연결을 확인한 뒤 노트를 다시 열어 주세요.`;
   return notice;
 }

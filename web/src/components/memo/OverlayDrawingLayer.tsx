@@ -267,7 +267,7 @@ export const OverlayDrawingLayer = forwardRef<OverlayDrawingLayerHandle, Props>(
 );
 
 // 어두운 화면에서는 multiply 로 섞은 형광펜이 보이지 않는다 (globals.css).
-const HIGHLIGHT_BLEND = "var(--pen-highlight-blend, multiply)" as CSSProperties["mixBlendMode"];
+export const HIGHLIGHT_BLEND = "var(--pen-highlight-blend, multiply)" as CSSProperties["mixBlendMode"];
 
 /** 화면에 그릴 펜 색. 기본 검은 펜만 어두운 화면에서 밝게 보인다. 저장된 색은 그대로다. */
 export function penColor(color: string): string {
@@ -291,7 +291,7 @@ function strokesSignature(strokes: OverlayStroke[]): string {
   return `${strokes.length}:${strokes[strokes.length - 1].id}`;
 }
 
-function pathFromStroke(s: OverlayStroke, currentWidth: number): string {
+export function pathFromStroke(s: OverlayStroke, currentWidth: number): string {
   if (s.points.length === 0) return "";
   const sx = s.captureWidth > 0 ? currentWidth / s.captureWidth : 1;
   const px = (x: number) => x * sx;
