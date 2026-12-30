@@ -9,6 +9,9 @@ export type NoteTab = {
   index: number;
 };
 
+/** 노트가 아니라 그래프를 보여 주는 자리. 기록에는 노트 id 와 똑같이 들어가 앞뒤로 오간다. */
+export const GRAPH_VIEW = "view:graph";
+
 export type NoteTabsState = { tabs: NoteTab[]; activeId: string };
 
 export type TabsUpdate = (state: NoteTabsState) => NoteTabsState;
@@ -28,15 +31,26 @@ export function emptyTabs(): NoteTabsState {
   return { tabs: [tab], activeId: tab.id };
 }
 
-export function tabNote(tab: NoteTab): string | null {
+/** 이 탭이 보여 주는 것: 노트 id 나 GRAPH_VIEW, 새 탭이면 null. */
+function tabEntry(tab: NoteTab): string | null {
   return tab.history[tab.index] ?? null;
+}
+
+/** 이 탭이 보여 주는 노트. 새 탭과 그래프는 null. */
+export function tabNote(tab: NoteTab): string | null {
+  const entry = tabEntry(tab);
+  return entry === GRAPH_VIEW ? null : entry;
+}
+
+export function isGraphTab(tab: NoteTab): boolean {
+  return tabEntry(tab) === GRAPH_VIEW;
 }
 
 export function activeTab(state: NoteTabsState): NoteTab {
   return state.tabs.find((tab) => tab.id === state.activeId) ?? state.tabs[0];
 }
 
-/** 지금 탭이 보여 줘야 하는 노트. 새 탭이면 null. */
+/** 지금 탭이 보여 줘야 하는 노트. 새 탭이나 그래프면 null. */
 export function currentNote(state: NoteTabsState): string | null {
   return tabNote(activeTab(state));
 }
@@ -47,15 +61,24 @@ function replaceActive(state: NoteTabsState, next: NoteTab): NoteTabsState {
 
 /** 앱 바깥에서 고른 노트를 보인다: 이미 보고 있는 탭이 있으면 그 탭, 없으면 새 탭 (noteId 가 null 이면 빈 탭). */
 export function revealNote(state: NoteTabsState, noteId: string | null): NoteTabsState {
-  const shown = state.tabs.find((tab) => tabNote(tab) === noteId);
+  return reveal(state, noteId);
+}
+
+/** 그래프를 보인다: 이미 연 탭이 있으면 그 탭, 새 탭에 있으면 그 자리, 아니면 새 탭. */
+export function revealGraph(state: NoteTabsState): NoteTabsState {
+  return reveal(state, GRAPH_VIEW);
+}
+
+function reveal(state: NoteTabsState, entry: string | null): NoteTabsState {
+  const shown = state.tabs.find((tab) => tabEntry(tab) === entry);
   if (shown) return { ...state, activeId: shown.id };
-  return noteId && currentNote(state) === null ? visitNote(state, noteId) : openTab(state, noteId);
+  return entry && tabEntry(activeTab(state)) === null ? visitNote(state, entry) : openTab(state, entry);
 }
 
 /** 지금 탭에서 노트를 연다. 앞으로 갈 기록은 브라우저처럼 버린다. */
 export function visitNote(state: NoteTabsState, noteId: string): NoteTabsState {
   const tab = activeTab(state);
-  if (tabNote(tab) === noteId) return state;
+  if (tabEntry(tab) === noteId) return state;
   const history = [...tab.history.slice(0, tab.index + 1), noteId].slice(-MAX_HISTORY);
   return replaceActive(state, { ...tab, history, index: history.length - 1 });
 }

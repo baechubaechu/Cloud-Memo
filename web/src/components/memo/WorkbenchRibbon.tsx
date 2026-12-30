@@ -2,7 +2,7 @@
 // 템플릿 관리, AI 연결, 단축키, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
 
 import type { ReactElement } from "react";
-import { IconArchive, IconCalendar, IconCalendarMonth, IconFile, IconKeyboard, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
+import { IconArchive, IconCalendar, IconCalendarMonth, IconFile, IconGraph, IconKeyboard, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
 import { ThemeButton } from "./ThemeButton";
 import type { ListMode } from "./workbenchTypes";
 
@@ -27,6 +27,8 @@ type Props = {
   onOpenToday: () => void;
   calendarOpen: boolean;
   onToggleCalendar: () => void;
+  graphOpen: boolean;
+  onOpenGraph: () => void;
   todayShortcut: string;
   mode: ListMode;
   onModeChange: (mode: ListMode) => void;
@@ -40,7 +42,7 @@ type Props = {
 };
 
 export function WorkbenchRibbon(props: Props): ReactElement {
-  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, calendarOpen, onToggleCalendar, onOpenQuick, onOpenPalette, onLogout } = props;
+  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, calendarOpen, onToggleCalendar, graphOpen, onOpenGraph, onOpenQuick, onOpenPalette, onLogout } = props;
   return (
     <div className="flex h-full w-11 flex-col items-center gap-1 overflow-y-auto border-r compact:w-[68px] compact:shrink-0 compact:gap-0 border-ink-900/10 bg-ribbon pb-2 text-ink-900/55 compact:pt-2">
       <div className="flex h-10 w-full shrink-0 items-center justify-center border-b border-ink-900/10 touch:h-[52px] compact:h-auto compact:border-b-0">
@@ -92,6 +94,16 @@ export function WorkbenchRibbon(props: Props): ReactElement {
         className={`${BUTTON} ${calendarOpen ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
       >
         <IconCalendarMonth size={16} /><span className={LABEL}>캘린더</span>
+      </button>
+      <button
+        type="button"
+        title="그래프 보기"
+        aria-label="그래프 보기"
+        aria-current={graphOpen ? "page" : undefined}
+        onClick={onOpenGraph}
+        className={`${BUTTON} ${graphOpen ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
+      >
+        <IconGraph size={16} /><span className={LABEL}>그래프</span>
       </button>
       {RIBBON_MODES.map((m) => {
         const isOn = mode === m.key;

@@ -64,6 +64,23 @@ assert.equal(historyOf(s), "a,b");
 assert.equal(T.activeTab(s).index, 1);
 assert.equal(T.forgetNotes(s, new Set(["other"])), s);
 
+// 그래프도 탭의 기록에 들어가지만 노트는 아니다. 이미 연 그래프가 있으면 그 탭으로 간다.
+{
+  const g = T.revealGraph(T.visitNote(T.emptyTabs(), "a"));
+  assert.equal(g.tabs.length, 2);
+  assert.equal(T.currentNote(g), null);
+  assert.equal(T.isGraphTab(T.activeTab(g)), true);
+  assert.equal(T.revealGraph(T.emptyTabs()).tabs.length, 1);
+  const opened = T.visitNote(g, "b");
+  assert.equal(notes(opened), "a,b");
+  assert.equal(T.isGraphTab(T.activeTab(T.stepHistory(opened, -1))), true);
+  const away = T.activateTab(g, g.tabs[0].id);
+  assert.equal(T.revealGraph(away).tabs, away.tabs);
+  assert.equal(T.revealNote(g, null).tabs.length, 3);
+  assert.equal(T.revealNote(g, "b").tabs.length, 3);
+  assert.equal(T.isGraphTab(T.activeTab(T.forgetNotes(g, new Set(["a"])))), true);
+}
+
 // 기록 길이 제한.
 s = Array.from({ length: 80 }, (_, i) => `n${i}`).reduce(T.visitNote, T.emptyTabs());
 assert.equal(T.activeTab(s).history.length, 50);

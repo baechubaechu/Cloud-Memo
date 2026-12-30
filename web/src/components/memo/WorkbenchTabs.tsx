@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import { IconArrowLeft, IconArrowRight, IconPlus, IconX } from "./Icons";
-import { tabNote, type NoteTabsState } from "./noteTabs";
+import { isGraphTab, tabNote, type NoteTabsState } from "./noteTabs";
 
 const STEP_BUTTON =
   "grid h-7 w-7 shrink-0 place-items-center rounded hover:bg-black/5 hover:text-ink-900 disabled:pointer-events-none disabled:opacity-30 touch:h-11 touch:w-11";
@@ -62,7 +62,7 @@ export function WorkbenchTabs({ state, titleOf, historyButtons, onSelect, onClos
       <div className="flex h-full min-w-0 items-end gap-0.5 overflow-x-auto pt-1 [scrollbar-width:none]">
         {state.tabs.map((tab) => {
           const noteId = tabNote(tab);
-          const label = noteId ? titleOf(noteId) || "무제 노트" : "새 탭";
+          const label = noteId ? titleOf(noteId) || "무제 노트" : isGraphTab(tab) ? "그래프" : "새 탭";
           const active = tab.id === state.activeId;
           return (
             <div

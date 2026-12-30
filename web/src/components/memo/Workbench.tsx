@@ -42,7 +42,11 @@ import { dayToDate } from "./calendarDates";
 import { useCalendar } from "./useCalendar";
 import { useCompactLayout, usePanelOverlay } from "./compactLayout";
 import { HistoryButtons, WorkbenchTabs } from "./WorkbenchTabs";
-import { canStep, revealNote } from "./noteTabs";
+import { activeTab, canStep, isGraphTab, revealGraph, revealNote } from "./noteTabs";
+import { GraphView } from "./GraphView";
+import { LocalGraph } from "./LocalGraph";
+import type { GraphNote } from "./noteGraph";
+import { useNoteLinks } from "./useNoteLinks";
 import { clearStoredTabs, useNoteTabs } from "./useNoteTabs";
 import { useTabActions } from "./useTabActions";
 import { WorkbenchRibbon } from "./WorkbenchRibbon";
@@ -130,7 +134,7 @@ export function MemoWorkbench({
   const [folders, setFolders] = useState<Folder[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [notes, setNotes] = useState<NoteListItem[]>([]);
-  const [linkNotes, setLinkNotes] = useState<Array<LinkNote & { updated_at: string }>>([]);
+  const [linkNotes, setLinkNotes] = useState<Array<GraphNote & { updated_at: string }>>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
   const [templateDialog, setTemplateDialog] = useState<true | TemplateSetup | null>(null);
   // 오늘 노트를 자동으로 설정했을 때 알릴 폴더 이름.
@@ -748,6 +752,22 @@ export function MemoWorkbench({
     return loadNote(id);
   };
 
+  // ---------- 그래프 ----------
+  // 그래프는 노트처럼 탭 하나를 차지한다 (./noteTabs 의 GRAPH_VIEW).
+  const graphOpen = isGraphTab(activeTab(noteTabs.tabs));
+  const noteLinks = useNoteLinks({
+    token,
+    enabled: graphOpen || (rightPanel === "graph" && !!activeNoteId),
+    notes: linkNotes,
+    folders,
+    handleApiError,
+  });
+  const openGraph = () => {
+    setDrawerOpen(false);
+    setCalendarOpen(false);
+    void goToTabs(revealGraph);
+  };
+
   // ---------- 할 일 패널 ----------
   const { forgetTodoItems, todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel } = useTodoPanel({
     token,
@@ -1109,6 +1129,7 @@ export function MemoWorkbench({
     handleNewNote,
     handleOpenTodayNote,
     openCalendar,
+    openGraph,
     openShortcuts: () => setShortcutDialog({ noteId: null }),
     openQuickOpen: () => setQuickOpen(true),
     canWrite: !!activeNote && !activeNote.deleted_at && !calendarOpen,
@@ -1218,6 +1239,8 @@ export function MemoWorkbench({
       }}
       calendarOpen={calendarOpen}
       onToggleCalendar={() => (calendarOpen && !drawerOpen ? setCalendarOpen(false) : openCalendar())}
+      graphOpen={graphOpen && !calendarOpen}
+      onOpenGraph={openGraph}
       onOpenQuick={() => {
         setDrawerOpen(false);
         setQuickOpen(true);
@@ -1460,6 +1483,14 @@ export function MemoWorkbench({
         backlinksLoading={backlinksLoading}
         refreshBacklinks={refreshBacklinks}
         openLinkTitle={(title) => navigateToWikilink(title)}
+        localGraph={
+          <LocalGraph
+            noteId={activeNote.id}
+            notes={linkNotes}
+            links={noteLinks}
+            onOpen={(id, newTab) => (newTab ? tabActions.openNote(id) : void showNote(id))}
+          />
+        }
       />
     ) : null;
 
@@ -1576,7 +1607,7 @@ export function MemoWorkbench({
         ) : null}
         <div
           className={`grid min-h-0 flex-1 compact:!grid-cols-[minmax(0,1fr)] ${
-            rightPanel && !calendarOpen
+            rightPanel && !calendarOpen && !graphOpen
               ? sidebarCollapsed
                 ? "grid-cols-[44px_0px_minmax(0,1fr)_320px] panelover:grid-cols-[44px_0px_minmax(0,1fr)]"
                 : "grid-cols-[44px_260px_minmax(0,1fr)_320px] panelover:grid-cols-[44px_260px_minmax(0,1fr)]"
@@ -1605,7 +1636,18 @@ export function MemoWorkbench({
           <div className="flex min-h-0 min-w-0 flex-col bg-white" inert={drawerOpen}>
             {tabBar}
             <div className="relative min-h-0 flex-1">
-              <div className="h-full" inert={calendarOpen}>{editorCard}</div>
+              <div className="h-full" inert={calendarOpen}>
+                {graphOpen ? (
+                  <GraphView
+                    notes={linkNotes}
+                    folders={folders}
+                    links={noteLinks}
+                    historyButtons={historyButtons}
+                    compact={compact}
+                    onOpen={(id, newTab) => (newTab ? tabActions.openNote(id) : void showNote(id))}
+                  />
+                ) : editorCard}
+              </div>
               {calendarOpen ? (
                 <div className="absolute inset-0 z-[30]">
                   <CalendarView

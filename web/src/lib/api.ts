@@ -561,6 +561,11 @@ async function listBacklinks(token: string, id: string) {
   >;
 }
 
+/** 노트 사이의 링크 전부: [가리키는 노트, 가리켜지는 노트]. */
+async function noteGraph(token: string) {
+  return fetchJson("/api/graph", {}, token) as Promise<{ links: [string, string][] }>;
+}
+
 async function listVersions(token: string, id: string) {
   return fetchJson(`/api/notes/${id}/versions`, {}, token) as Promise<NoteVersion[]>;
 }
@@ -779,6 +784,7 @@ export const api = {
   restoreNote,
   emptyTrash,
   listBacklinks,
+  noteGraph,
   listVersions,
   restoreVersion,
   setNoteTags,

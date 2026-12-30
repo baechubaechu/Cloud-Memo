@@ -1,8 +1,8 @@
-// 데스크톱 옵시디언 풍 레이아웃 우측 토글 패널 (첨부 / 할 일 / 버전).
+// 데스크톱 옵시디언 풍 레이아웃 우측 토글 패널 (목차 / 첨부 / 버전 / 할 일 / 백링크 / 그래프).
 // MemoWorkbench 가 활성 노트와 패널 키 (`rightPanel`) 가 있을 때만 이 컴포넌트를
 // 그린다. 컴포넌트 내부에서는 항상 활성 노트 + 패널이 있다고 가정한다.
 
-import { useDeferredValue, useMemo, type ReactElement } from "react";
+import { useDeferredValue, useMemo, type ReactElement, type ReactNode } from "react";
 import { IconX } from "./Icons";
 import { AuthenticatedImagePreview } from "./AuthenticatedImagePreview";
 import { noteOutline } from "./outline";
@@ -10,7 +10,7 @@ import { REASON_LABEL, formatBytes } from "./utils";
 import type { Attachment, NoteDetail, NoteVersion } from "@/lib/api";
 import type { BacklinkItem, TodoPanelItem } from "./workbenchTypes";
 
-export type RightPanelKind = "files" | "todos" | "versions" | "backlinks" | "outline";
+export type RightPanelKind = "files" | "todos" | "versions" | "backlinks" | "outline" | "graph";
 
 export type WorkbenchRightPanelProps = {
   activeNote: NoteDetail;
@@ -37,6 +37,8 @@ export type WorkbenchRightPanelProps = {
   refreshBacklinks: () => Promise<void> | void;
   /** 아직 없는 노트를 가리키는 링크를 눌렀을 때 — 그 제목으로 노트를 만들어 연다. */
   openLinkTitle: (title: string) => Promise<void> | void;
+  /** 이 노트 주변 그래프 (./LocalGraph). */
+  localGraph: ReactNode;
 };
 
 export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactElement {
@@ -61,15 +63,16 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
     backlinksLoading,
     refreshBacklinks,
     openLinkTitle,
+    localGraph,
   } = props;
 
   return (
     <aside className="flex h-full min-w-0 flex-col border-l border-ink-900/10 bg-panel panelover:absolute panelover:inset-y-0 panelover:right-0 panelover:z-[32] panelover:w-[min(380px,100%)] panelover:shadow-xl">
-      <header className="touch-targets flex h-10 shrink-0 touch:h-[52px] touch:text-[14px] items-center gap-1 border-b border-ink-900/10 px-2 text-[12px]">
+      <header className="touch-targets flex h-10 shrink-0 touch:h-[52px] touch:text-[14px] items-center gap-0.5 border-b border-ink-900/10 px-2 text-[12px]">
         <button
           type="button"
           onClick={() => setRightPanel("outline")}
-          className={`rounded px-2 py-0.5 ${
+          className={`whitespace-nowrap rounded px-1.5 py-0.5 ${
             rightPanel === "outline" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
           }`}
         >
@@ -78,7 +81,7 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
         <button
           type="button"
           onClick={() => setRightPanel("files")}
-          className={`rounded px-2 py-0.5 ${
+          className={`whitespace-nowrap rounded px-1.5 py-0.5 ${
             rightPanel === "files" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
           }`}
         >
@@ -87,7 +90,7 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
         <button
           type="button"
           onClick={() => setRightPanel("versions")}
-          className={`rounded px-2 py-0.5 ${
+          className={`whitespace-nowrap rounded px-1.5 py-0.5 ${
             rightPanel === "versions" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
           }`}
         >
@@ -96,7 +99,7 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
         <button
           type="button"
           onClick={() => setRightPanel("todos")}
-          className={`rounded px-2 py-0.5 ${
+          className={`whitespace-nowrap rounded px-1.5 py-0.5 ${
             rightPanel === "todos" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
           }`}
         >
@@ -105,11 +108,20 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
         <button
           type="button"
           onClick={() => setRightPanel("backlinks")}
-          className={`rounded px-2 py-0.5 ${
+          className={`whitespace-nowrap rounded px-1.5 py-0.5 ${
             rightPanel === "backlinks" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
           }`}
         >
           백링크
+        </button>
+        <button
+          type="button"
+          onClick={() => setRightPanel("graph")}
+          className={`whitespace-nowrap rounded px-1.5 py-0.5 ${
+            rightPanel === "graph" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
+          }`}
+        >
+          그래프
         </button>
         <button
           type="button"
@@ -125,6 +137,8 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
       <div className="flex-1 overflow-y-auto p-3 text-[13px]">
         {rightPanel === "outline" ? (
           <OutlinePanel content={content} goToHeading={goToHeading} />
+        ) : rightPanel === "graph" ? (
+          localGraph
         ) : rightPanel === "files" ? (
           <FilesPanel
             activeNote={activeNote}

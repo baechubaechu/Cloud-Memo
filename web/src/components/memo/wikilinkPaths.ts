@@ -96,6 +96,30 @@ export function resolveLink(target: string, notes: LinkCandidate[], sourceFolder
   return [];
 }
 
+/** resolveLink 와 같은 규칙. 링크를 아주 많이 풀 때(그래프) 노트 목록을 매번 훑지 않는다. */
+export function linkResolver(notes: LinkCandidate[]): (target: string, sourceFolder: string | null) => LinkCandidate[] {
+  const byTitle = new Map<string, LinkCandidate[]>();
+  const byPath = new Map<string, LinkCandidate[]>();
+  const add = (map: Map<string, LinkCandidate[]>, key: string, note: LinkCandidate) => {
+    const list = map.get(key);
+    if (list) list.push(note);
+    else map.set(key, [note]);
+  };
+  for (const note of notes) {
+    add(byTitle, note.title.trim().toLowerCase(), note);
+    add(byPath, pathKey(note.path), note);
+  }
+  return (target, sourceFolder) => {
+    for (const candidate of targetCandidates(target.trim())) {
+      const text = candidate.trim();
+      const found = (text.includes("/") ? byPath.get(pathKey(text)) : byTitle.get(text.toLowerCase())) ?? [];
+      const local = text.includes("/") ? [] : found.filter((note) => note.folder_id === sourceFolder);
+      if (found.length) return local.length ? local : found;
+    }
+    return [];
+  };
+}
+
 function resolveExact(target: string, notes: LinkCandidate[], sourceFolder: string | null): LinkCandidate[] {
   const text = target.trim();
   if (text.includes("/")) return notes.filter((note) => pathKey(note.path) === pathKey(text));

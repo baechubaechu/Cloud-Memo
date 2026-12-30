@@ -22,6 +22,7 @@ import {
   IconClock,
   IconEraser,
   IconFile,
+  IconGraph,
   IconHighlighter,
   IconImage,
   IconLink,
@@ -472,6 +473,18 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           >
             <IconLink size={15} />
             <span className={TOOL_LABEL}>백링크</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setRightPanel(rightPanel === "graph" ? null : "graph")}
+            title="이 노트 주변 그래프"
+            aria-label="이 노트 주변 그래프 토글"
+            className={`${TOOL} ${
+              rightPanel === "graph" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
+            }`}
+          >
+            <IconGraph size={15} />
+            <span className={TOOL_LABEL}>주변 그래프</span>
           </button>
           <button
             type="button"

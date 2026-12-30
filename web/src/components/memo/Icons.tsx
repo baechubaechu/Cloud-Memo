@@ -428,3 +428,16 @@ export function IconPencil(p: IconProps) {
     </Base>
   );
 }
+
+export function IconGraph(p: IconProps) {
+  return (
+    <Base {...p}>
+      <circle cx="6" cy="7" r="2.5" />
+      <circle cx="18" cy="5.5" r="2" />
+      <circle cx="13" cy="17.5" r="3" />
+      <path d="M7.5 9.2l3.6 5.6" />
+      <path d="M17.2 7.4l-2.9 7.4" />
+      <path d="M8.5 6.7l7.5-.9" />
+    </Base>
+  );
+}

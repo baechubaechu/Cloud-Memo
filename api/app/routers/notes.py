@@ -53,7 +53,7 @@ from app.services.daily_notes import finish_carried
 from app.services.daily_auto import carry_unfinished, make_daily_note
 from app.services.templates import load_settings
 from app.services.template_variables import render_template
-from app.services.wikilinks import FolderRef, LinkIndex, NoteRef, encode_part, folder_path, rewrite_links
+from app.services.wikilinks import WIKILINK_RE, FolderRef, LinkIndex, NoteRef, encode_part, folder_path, rewrite_links
 
 router = APIRouter(prefix="/notes", tags=["notes"])
 
@@ -571,9 +571,6 @@ def restore_note(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
 
 # ---------------- backlinks ----------------
 
-_WIKILINK_RE = re.compile(r"\[\[([^\[\]\n]+)\]\]")
-
-
 @router.get("/{note_id}/backlinks", response_model=list[BacklinkOut])
 def list_backlinks(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
     """이 노트를 `[[제목]]` 으로 참조하는 다른 노트의 줄들 (제목은 대소문자 무시).
@@ -605,7 +602,7 @@ def list_backlinks(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
         for index, line in enumerate((content or "").split("\n")):
             if any(
                 len(matches := link_index.resolve(target, source_folder)) == 1 and matches[0].id == n.id
-                for target in _WIKILINK_RE.findall(line)
+                for target in WIKILINK_RE.findall(line)
             ):
                 out.append(
                     BacklinkOut(

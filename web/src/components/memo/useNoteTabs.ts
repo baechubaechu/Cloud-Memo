@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseMemoLink } from "@/lib/appLinks";
-import { currentNote, emptyTabs, forgetNotes, parseTabs, revealNote, type NoteTabsState, type TabsUpdate } from "./noteTabs";
+import { GRAPH_VIEW, currentNote, emptyTabs, forgetNotes, parseTabs, revealNote, type NoteTabsState, type TabsUpdate } from "./noteTabs";
 
 // 노트 제목·본문은 기기에 남기지 않는다. 탭 배치와 노트 id 만 적는다.
 const STORAGE_KEY = "cloud_memo_tabs";
@@ -77,7 +77,7 @@ export function useNoteTabs() {
   /** 서버의 노트 목록을 받을 때마다: 그 사이 지워진 노트의 탭을 치운다. 보고 있는 노트는 여는 쪽이 처리한다. */
   const pruneDeleted = useCallback(
     (liveIds: ReadonlySet<string>) => {
-      const known = knownRef.current ?? new Set(tabsRef.current.tabs.flatMap((tab) => tab.history));
+      const known = knownRef.current ?? new Set(tabsRef.current.tabs.flatMap((tab) => tab.history).filter((id) => id !== GRAPH_VIEW));
       knownRef.current = liveIds;
       const shown = new Set([currentNote(tabsRef.current), currentNote(settledRef.current)]);
       const gone = new Set([...known].filter((id) => !liveIds.has(id) && !shown.has(id)));

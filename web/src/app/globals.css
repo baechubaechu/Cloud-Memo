@@ -38,6 +38,10 @@
   --memo-wikilink: #a5b4fc;
   --memo-highlight: rgb(250 204 21 / 0.28);
   --memo-focus: #8b93f8;
+  /* 그래프의 폴더 색 (noteGraph.ts 의 GROUP_COLORS) */
+  --graph-1: #338ced;
+  --graph-2: #e76624;
+  --graph-3: #00a888;
   --menu-hover: rgb(255 255 255 / 0.05);
   --menu-active: rgb(255 255 255 / 0.12);
   /* 고치는 줄의 기호와 코드 색 (editorTheme.ts 의 editorHighlight) */
