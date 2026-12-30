@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -107,6 +107,8 @@ class DailyNoteCreate(BaseModel):
 class DailyCarryRequest(BaseModel):
     date: date
     content: str
+    # false 면 날짜나 반복을 적은 할 일만 넣는다.
+    carry: bool = True
 
 
 class DailyCarryResult(BaseModel):
@@ -162,6 +164,8 @@ class TemplateSettings(BaseModel):
     daily_created_on: Optional[date] = None
     # 이어 넣은 뒤 아직 지난 노트에서 끝내지 않은 할 일. 거기서 체크하면 오늘 노트에서도 체크한다.
     daily_carried: Optional[DailyCarry] = None
+    # 날짜나 반복을 적은 할 일(todo_key)을 넣은 가장 나중 노트의 날. todo_schedule.py 가 지운 할 일을 알아보는 데 쓴다.
+    daily_dated: Dict[str, date] = Field(default_factory=dict)
 
 
 class ShortcutBinding(BaseModel):

@@ -50,7 +50,7 @@ from app.services.note_names import UNTITLED, choose_note_title, free_title, loc
 from app.services.sync import add_tombstone, merge_text_checked, remove_tombstone, touch_note
 from app.services.versions import maybe_snapshot_before_update
 from app.services.daily_notes import finish_carried
-from app.services.daily_auto import carry_unfinished, make_daily_note
+from app.services.daily_auto import fill_todos, local_now, make_daily_note
 from app.services.templates import load_settings
 from app.services.template_variables import render_template
 from app.services.wikilinks import FolderRef, LinkIndex, NoteRef, encode_part, folder_path, rewrite_links
@@ -329,8 +329,8 @@ def create_daily_note(body: DailyNoteCreate, db: Db, me: CurrentUser):
 
 @router.post("/daily/carry", response_model=DailyCarryResult)
 def carry_daily_todos(body: DailyCarryRequest, db: Db, me: CurrentUser):
-    """지난 데일리 노트의 못 끝낸 할 일을 더한 본문. 아무것도 저장하지 않는다."""
-    content, carried = carry_unfinished(db, me, body.date, body.content)
+    """지난 데일리 노트의 못 끝낸 할 일과 그날 돌아온 반복을 더한 본문. 아무것도 저장하지 않는다."""
+    content, carried = fill_todos(db, me, body.date, body.content, carry=body.carry, today=local_now().date())
     return DailyCarryResult(content=content, carried=carried)
 
 

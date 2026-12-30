@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
-from typing import Annotated, List, Optional, Union
+from typing import Annotated, List, Literal, Optional, Union
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -35,8 +35,10 @@ from app.models import User
 from app.routers.oauth import public_base_url
 from app.services import google_account
 from app.services import google_calendar as google
+from app.services.daily_auto import local_now
 from app.services.daily_notes import checklist, daily_notes
 from app.services.note_names import lock_note_names
+from app.services.todo_schedule import describe, due_items
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
 Db = Annotated[Session, Depends(get_db)]
@@ -51,12 +53,43 @@ class DayNote(BaseModel):
     title: str
 
 
+class TodoDates(BaseModel):
+    """on: start 그날, until: end 까지, from: start 부터, range: start~end."""
+    kind: Literal["on", "until", "from", "range"]
+    start: Optional[date] = None
+    end: Optional[date] = None
+
+
+class TodoBadge(BaseModel):
+    """안 끝낸 할 일 옆에 작게 보일 글 (남은 날, 며칠째, 반복, 시각)."""
+    text: str
+    tone: Literal["late", "soon", "plain"]
+
+
 class DayTodo(BaseModel):
     line_index: int
     text: str
     checked: bool
     # false 면 "Todos" 제목 아래의 일반 글머리표.
     checkbox: bool
+    # 날짜와 반복 표시를 뺀 글. 화면에는 이것을 보이고, 줄을 고칠 때 견주는 것은 text.
+    label: str
+    when: Optional[TodoDates] = None
+    # "14:00"
+    time: Optional[str] = None
+    # "매주 월"
+    repeat: Optional[str] = None
+    badge: Optional[TodoBadge] = None
+
+
+class DueTodo(DayTodo):
+    """그날 노트에는 없지만 그날의 할 일이나, 그날 돌아올 반복."""
+    date: date
+    # 할 일이 적힌 노트와 그 노트의 날.
+    note_id: str
+    note_date: date
+    # 아직 노트에 넣지 않은 반복. 체크할 수 없다.
+    upcoming: bool
 
 
 class CalendarDay(BaseModel):
@@ -69,6 +102,7 @@ class CalendarDays(BaseModel):
     # false 면 아직 "오늘 노트" 템플릿을 정하지 않아 데일리 노트를 알 수 없다.
     configured: bool
     days: List[CalendarDay]
+    due: List[DueTodo]
 
 
 class CalendarEvent(BaseModel):
@@ -136,13 +170,17 @@ def _zone(name: str) -> ZoneInfo:
 def days(db: Db, me: CurrentUser, start: date, end: date):
     _check_range(start, end)
     found = daily_notes(db, me, start, end)
-    return {
-        "configured": found is not None,
-        "days": [
-            {"date": day, "note": {"id": str(note.id), "title": note.title}, "todos": checklist(note.content or "")}
-            for day, note in found or []
-        ]
-    }
+    if found is None:
+        return {"configured": False, "days": [], "due": []}
+    today = local_now().date()
+    rows = []
+    for day, note in found:
+        todos = [describe(item, day, today) for item in checklist(note.content or "")]
+        if day < today:
+            # 이어진 할 일은 나중 노트에서 끝났을 수 있다. 지난 노트의 줄에 "3일 지남" 이라고 하지 않는다.
+            todos = [{**todo, "badge": None} for todo in todos]
+        rows.append({"date": day, "note": {"id": str(note.id), "title": note.title}, "todos": todos})
+    return {"configured": True, "days": rows, "due": due_items(db, me, start, end, today)}
 
 
 @router.get("/events", response_model=CalendarEvents)

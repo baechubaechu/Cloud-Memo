@@ -29,12 +29,19 @@ from app.services.daily_notes import add_carried, daily_notes, checklist, existi
 from app.services.note_names import choose_note_title, lock_note_names
 from app.services.note_ops import create_note_record
 from app.services.templates import load_settings, save_settings
+from app.services.todo_dates import read_when, todo_key
+from app.services.todo_schedule import LOOK_BACK as DATED_LOOK_BACK, dated_keys, todos_for
 from app.services.wikilinks import FolderRef, LinkIndex, NoteRef
 
 log = logging.getLogger(__name__)
 
 # 이보다 오래된 노트의 할 일은 이어 가져오지 않는다.
 LOOK_BACK = timedelta(days=31)
+
+
+def local_now() -> datetime:
+    """사용자의 시간대(DAILY_TIMEZONE)로 지금."""
+    return datetime.now(ZoneInfo(app_settings.daily_timezone))
 
 
 class NeedsApp(Exception):
@@ -136,14 +143,33 @@ def render_daily(db: Session, user: User, templates: TemplateSettings, template:
     return title, fill_variables(template.content, title, now)
 
 
-def carry_unfinished(db: Session, user: User, day: date, content: str) -> tuple[str, Optional[CarriedTodos]]:
-    """day 보다 앞선 가장 가까운 데일리 노트의 못 끝낸 할 일을 본문에 더한다."""
+def fill_todos(db: Session, user: User, day: date, content: str, *, carry: bool, today: date) -> tuple[str, Optional[CarriedTodos]]:
+    """day 의 노트 본문에, 날짜나 반복을 적은 할 일 가운데 그날 것과, carry 면 가장 가까운 지난 데일리 노트의 못 끝낸 할 일을 더한다."""
+    note, texts = None, []
     earlier = daily_notes(db, user, day - LOOK_BACK, day - timedelta(days=1))
-    if not earlier:
+    if earlier:
+        written, note = earlier[-1]
+        if carry:
+            # 날짜나 반복이 있는 것은 아래에서 따로 정한다. 아직 그날이 아니면 그날까지 나오지 않는다.
+            texts = [item["text"] for item in checklist(note.content or "") if not item["checked"] and not read_when(item["text"], written)]
+    content, added = add_carried(content, texts + todos_for(db, user, day, ahead=day > today))
+    if note is None:
         return content, None
-    note = earlier[-1][1]
-    content, added = add_carried(content, [item["text"] for item in checklist(note.content or "") if not item["checked"]])
-    return content, CarriedTodos(note_id=note.id, texts=added) if added else None
+    # 지난 노트에서 마저 끝내면 오늘 노트에서도 체크할 것 (finish_carried). 오늘 다시 해야 하는 반복은 뺀다.
+    in_note = {todo_key(item["text"]) for item in checklist(note.content or "") if not item["checked"]}
+    linked = [text for text in added if todo_key(text) in in_note and not _comes_on(text, day)]
+    return content, CarriedTodos(note_id=note.id, texts=linked) if linked else None
+
+
+def _comes_on(text: str, day: date) -> bool:
+    repeat = read_when(text, day).repeat
+    return repeat is not None and repeat.matches(day)
+
+
+def _with_dated(settings: TemplateSettings, day: date, content: str) -> dict[str, date]:
+    """새 노트에 들어간 날짜 있는 할 일을 더한 daily_dated."""
+    kept = {key: placed for key, placed in settings.daily_dated.items() if placed >= day - DATED_LOOK_BACK}
+    return {**kept, **{key: max(day, kept.get(key, day)) for key in dated_keys(content, day)}}
 
 
 # ---------- 만들기 ----------
@@ -161,9 +187,11 @@ def make_daily_note(
         return DailyNoteResult(created=False)
     title = choose_note_title(db, user.id, folder_id, title)
     note = create_note_record(db, user.id, title=title, content=content, folder_id=folder_id)
+    update = {"daily_dated": _with_dated(settings, day, content)}
     if is_today and (last is None or last <= day):
         carry = DailyCarry(**carried.model_dump(), to_note_id=note.id) if carried else None
-        save_settings(user, settings.model_copy(update={"daily_created_on": day, "daily_carried": carry}))
+        update |= {"daily_created_on": day, "daily_carried": carry}
+    save_settings(user, settings.model_copy(update=update))
     db.commit()
     return DailyNoteResult(created=True, note_id=note.id)
 
@@ -196,9 +224,7 @@ def create_due_notes(db: Session, now: datetime) -> list[uuid.UUID]:
                 save_settings(user, settings.model_copy(update={"daily_created_on": now.date()}))
                 db.commit()
                 continue
-            carried = None
-            if template.daily_carry:
-                content, carried = carry_unfinished(db, user, now.date(), content)
+            content, carried = fill_todos(db, user, now.date(), content, carry=template.daily_carry, today=now.date())
             result = make_daily_note(
                 db, user, settings, template, day=now.date(), title=title, content=content,
                 folder_id=template.target_folder_id, carried=carried, auto=True, is_today=True,
@@ -214,7 +240,7 @@ def create_due_notes(db: Session, now: datetime) -> list[uuid.UUID]:
 
 def _check_now() -> None:
     with SessionLocal() as db:
-        for note_id in create_due_notes(db, datetime.now(ZoneInfo(app_settings.daily_timezone))):
+        for note_id in create_due_notes(db, local_now()):
             log.info("created the daily note %s", note_id)
 
 
