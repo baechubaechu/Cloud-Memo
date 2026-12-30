@@ -27,8 +27,11 @@ export const metadata: Metadata = {
     telephone: false,
   },
   icons: {
-    icon: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
-    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    icon: [
+      { url: "/icons/logo-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icons/logo-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/logo-full-192.png", sizes: "192x192", type: "image/png" }],
   },
 };
 
