@@ -31,6 +31,7 @@ export type AppCommandDeps = {
   openNewTab: () => void;
   closeCurrentTab: () => void;
   openCalendar: () => void;
+  openGraph: () => void;
   openShortcuts: () => void;
   openQuickOpen: () => void;
   /** 본문에 쓸 수 있는 상태인지. */
@@ -62,6 +63,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     handleNewNote,
     handleOpenTodayNote,
     openCalendar,
+    openGraph,
     openShortcuts,
     openQuickOpen,
     canWrite,
@@ -102,6 +104,13 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       description: "월간 달력에서 데일리 노트, 할 일, 구글 일정 보기",
       keywords: "calendar schedule 캘린더 달력 일정 구글",
       run: openCalendar,
+    },
+    {
+      id: "graph",
+      title: "그래프 보기",
+      description: "모든 노트와 노트 사이의 링크를 탭에서 보기",
+      keywords: "graph view network 그래프 연결 지도 링크",
+      run: openGraph,
     },
     {
       id: "toggle-theme",
@@ -165,6 +174,14 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       keywords: "backlink link reference 백링크 링크 참조",
       disabled: !activeNoteId,
       run: () => setRightPanel(rightPanel === "backlinks" ? null : "backlinks"),
+    },
+    {
+      id: "graph-panel",
+      title: "이 노트 주변 그래프 보기",
+      description: "우측 패널에서 이 노트와 이어진 노트만 보기",
+      keywords: "local graph 그래프 연결 주변 링크",
+      disabled: !activeNoteId,
+      run: () => setRightPanel(rightPanel === "graph" ? null : "graph"),
     },
     {
       id: "outline-panel",

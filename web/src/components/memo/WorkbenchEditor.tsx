@@ -22,6 +22,7 @@ import {
   IconClock,
   IconEraser,
   IconFile,
+  IconGraph,
   IconHighlighter,
   IconImage,
   IconLink,
@@ -276,7 +277,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
         <div className="absolute inset-0 z-[31] hidden compact:block" aria-hidden="true" onClick={onCloseNoteMenu} />
       ) : null}
       <div
-        className={`flex h-9 shrink-0 items-center gap-1 border-ink-900/10 bg-white px-3 text-[12px] touch:h-12 touch:overflow-x-auto [scrollbar-width:none] text-ink-900/65 ${
+        className={`flex h-9 shrink-0 items-center gap-1 border-ink-900/10 bg-white px-3 text-[12px] touch:h-12 overflow-x-auto [scrollbar-width:none] text-ink-900/65 ${
           noteMenuOpen
             ? "compact:absolute compact:right-2 compact:top-2 compact:z-[32] compact:grid compact:h-auto compact:max-h-[calc(100%-16px)] compact:w-[min(340px,calc(100%-16px))] compact:grid-cols-2 compact:gap-1 compact:overflow-y-auto compact:rounded-xl compact:border compact:bg-white compact:p-2 compact:text-[14px] compact:shadow-xl"
             : "compact:hidden"
@@ -472,6 +473,18 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
           >
             <IconLink size={15} />
             <span className={TOOL_LABEL}>백링크</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setRightPanel(rightPanel === "graph" ? null : "graph")}
+            title="이 노트 주변 그래프"
+            aria-label="이 노트 주변 그래프 토글"
+            className={`${TOOL} ${
+              rightPanel === "graph" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
+            }`}
+          >
+            <IconGraph size={15} />
+            <span className={TOOL_LABEL}>주변 그래프</span>
           </button>
           <button
             type="button"

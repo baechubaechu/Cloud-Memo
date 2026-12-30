@@ -1,6 +1,6 @@
 "use client";
 
-// 캘린더 화면 (한 달 또는 일주일). 본문 자리를 덮고 뜬다. 날짜 칸에는 구글 일정과 그날 데일리 노트의 할 일을,
+// 캘린더 화면 (한 달 또는 일주일). 노트처럼 탭 하나를 차지한다. 날짜 칸에는 구글 일정과 그날 데일리 노트의 할 일을,
 // 옆(작은 화면에서는 아래)에는 고른 날의 전부를 보인다. 데이터는 ./useCalendar, 일주일 보기는 ./WeekGrid.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
@@ -107,16 +107,18 @@ export function CalendarView(props: Props): ReactElement {
           오늘
         </button>
         <ModeToggle mode={mode} onChange={setMode} className="ml-1 h-8 text-[13px] touch:h-11" />
-        <span className="ml-auto" />
-        <button type="button" aria-label="구글 캘린더 연결" className={TEXT_BUTTON} onClick={() => setSourcesOpen(true)}>
-          구글<span className="compact:hidden"> 캘린더</span>
-        </button>
-        <button type="button" title="새로 고침" aria-label="새로 고침" disabled={refreshing} className={ICON_BUTTON} onClick={refresh}>
-          <IconRefresh />
-        </button>
-        <button type="button" title="캘린더 닫기 (Esc)" aria-label="캘린더 닫기" className={ICON_BUTTON} onClick={onClose}>
-          <IconX />
-        </button>
+        {/* 폰에서는 한 줄에 다 들어가지 않아 이 묶음이 통째로 다음 줄로 간다. */}
+        <div className="ml-auto flex items-center gap-1 compact:gap-0">
+          <button type="button" aria-label="구글 캘린더 연결" className={TEXT_BUTTON} onClick={() => setSourcesOpen(true)}>
+            구글<span className="compact:hidden"> 캘린더</span>
+          </button>
+          <button type="button" title="새로 고침" aria-label="새로 고침" disabled={refreshing} className={ICON_BUTTON} onClick={refresh}>
+            <IconRefresh />
+          </button>
+          <button type="button" title="캘린더 닫기 (Esc)" aria-label="캘린더 닫기" className={ICON_BUTTON} onClick={onClose}>
+            <IconX />
+          </button>
+        </div>
       </header>
 
       {events.errors.length > 0 ? (

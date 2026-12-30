@@ -74,16 +74,16 @@ run() {
 }
 
 cd scripts
-for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_daily_server test_shortcuts_api test_agent_api test_agent_full_access test_locked_folders test_folder_archive test_obsidian_import test_calendar test_google_account test_many_requests test_auth; do
+for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_daily_server test_shortcuts_api test_agent_api test_agent_full_access test_locked_folders test_folder_archive test_graph_api test_obsidian_import test_calendar test_google_account test_many_requests test_auth; do
   run "$t" "$PY" "$t.py"
 done
 # These import the app without a database server.
 for t in test_backlinks test_template_variables test_wikilink_paths test_search_snippets; do
   run "$t" env -u DATABASE_URL "$PY" "$t.py"
 done
-# test_editor_browser.cjs and test_sidebar_select.cjs need the web app too: `dev-linux.sh up`, or the "editor" job in CI.
+# test_editor_browser.cjs, test_sidebar_select.cjs and test_graph_browser.cjs need the web app too: `dev-linux.sh up`, or the "editor" job in CI.
 for t in test_*.cjs; do
-  [[ "$t" == test_editor_browser.cjs || "$t" == test_sidebar_select.cjs ]] || run "$t" node "$t"
+  [[ "$t" == test_editor_browser.cjs || "$t" == test_sidebar_select.cjs || "$t" == test_graph_browser.cjs ]] || run "$t" node "$t"
 done
 
 if grep -q "Traceback" "$LOG_DIR/api.log"; then echo "FAIL  server log has a traceback: $LOG_DIR/api.log"; failed=1; fi

@@ -4,6 +4,8 @@ import re
 from urllib.parse import quote, unquote
 from uuid import UUID
 
+WIKILINK_RE = re.compile(r"\[\[([^\[\]\n]+)\]\]")
+
 
 @dataclass(frozen=True)
 class NoteRef:
@@ -109,4 +111,4 @@ def rewrite_link_paths(content: str, source_folder: UUID | None, index: LinkInde
         if len(targets) == 1 and targets[0].id in new_paths:
             return f"[[{new_paths[targets[0].id]}{suffix}]]"
         return match[0]
-    return re.sub(r"\[\[([^\[\]\n]+)\]\]", replace, content)
+    return WIKILINK_RE.sub(replace, content)

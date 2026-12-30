@@ -152,6 +152,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | 삭제 → 휴지통 | ✅ 30일 동안 되살리기 가능, 이후 자동으로 완전 삭제. 휴지통에서 바로 완전 삭제·비우기 |
 | 노트 탭 | ✅ 탭마다 앞뒤 이동 |
 | 위키링크 / 백링크 | ✅ 이름을 바꾸거나 옮기면 링크도 갱신 |
+| 그래프 | ✅ 모든 노트를 탭에서, 지금 노트 주변은 우측 패널에서 |
 | 템플릿 / 오늘 노트 | ✅ Templater 문법, 폴더별 자동 적용 — [`docs/TEMPLATES.md`](./docs/TEMPLATES.md) |
 | 단축키 설정 | ✅ 명령·노트·템플릿 — [`docs/SHORTCUTS.md`](./docs/SHORTCUTS.md) |
 | 캘린더 | ✅ 데일리 노트, 할 일, 구글 일정 — [`docs/CALENDAR.md`](./docs/CALENDAR.md) |

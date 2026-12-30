@@ -67,6 +67,8 @@ def main() -> None:
                 assert response.status_code == 200, (path, response.text)
                 body = response.text.replace(f"[[{secret} one]]", "")
                 assert secret not in body, (path, params, body[:400])
+            graph = client.get("/api/graph").text
+            assert not any(n["id"] in graph for n in (n1, n2, n3)), "locked note in the graph"
             for n in (n1, n2, n3):
                 for path in ("", "/versions", "/backlinks"):
                     assert client.get(f"/api/notes/{n['id']}{path}").status_code == 423, (n["title"], path)

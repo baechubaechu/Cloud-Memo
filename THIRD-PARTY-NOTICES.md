@@ -22,6 +22,7 @@
 | tailwindcss, autoprefixer, postcss | MIT |
 | @codemirror/autocomplete, @codemirror/lang-markdown, @codemirror/language-data | MIT |
 | @uiw/react-codemirror | MIT |
+| d3-force | ISC |
 | moment | MIT |
 | @ducanh2912/next-pwa | MIT |
 | eslint, eslint-config-next | MIT |

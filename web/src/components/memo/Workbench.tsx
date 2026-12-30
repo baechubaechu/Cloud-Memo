@@ -42,7 +42,11 @@ import { dayToDate } from "./calendarDates";
 import { useCalendar } from "./useCalendar";
 import { useCompactLayout, usePanelOverlay } from "./compactLayout";
 import { HistoryButtons, WorkbenchTabs } from "./WorkbenchTabs";
-import { canStep, revealNote } from "./noteTabs";
+import { activeTab, canStep, leaveScreen, revealNote, revealScreen, tabScreen, type Screen } from "./noteTabs";
+import { GraphView } from "./GraphView";
+import { LocalGraph } from "./LocalGraph";
+import type { GraphNote } from "./noteGraph";
+import { useNoteLinks } from "./useNoteLinks";
 import { clearStoredTabs, useNoteTabs } from "./useNoteTabs";
 import { useTabActions } from "./useTabActions";
 import { WorkbenchRibbon } from "./WorkbenchRibbon";
@@ -131,7 +135,7 @@ export function MemoWorkbench({
   const [folders, setFolders] = useState<Folder[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [notes, setNotes] = useState<NoteListItem[]>([]);
-  const [linkNotes, setLinkNotes] = useState<Array<LinkNote & { updated_at: string }>>([]);
+  const [linkNotes, setLinkNotes] = useState<Array<GraphNote & { updated_at: string }>>([]);
   const [templateSettings, setTemplateSettings] = useState<TemplateSettings>({ templates: [] });
   const [templateDialog, setTemplateDialog] = useState<true | TemplateSetup | null>(null);
   // 오늘 노트를 자동으로 설정했을 때 알릴 폴더 이름.
@@ -143,10 +147,8 @@ export function MemoWorkbench({
   const [templatePrompt, setTemplatePrompt] = useState<TemplatePromptState | null>(null);
   const [agentDialog, setAgentDialog] = useState(false);
   const [lockDialog, setLockDialog] = useState<FolderLockDialogState | null>(null);
-  // 캘린더는 본문 자리를 덮는다. 에디터는 그 아래에 그대로 살아 있다.
   // 구글 로그인에서 돌아오면 주소에 `?calendar=결과` 가 붙어 온다 (docs/CALENDAR.md).
   const [googleResult, setGoogleResult] = useState(() => new URLSearchParams(window.location.search).get("calendar"));
-  const [calendarOpen, setCalendarOpen] = useState(googleResult !== null);
   const linkCandidates = useMemo(() => buildLinkCandidates(linkNotes, folders), [linkNotes, folders]);
   // 확장(위키링크 자동완성)·백링크처럼 목록이 바뀔 때마다 다시 만들면 안 되는 곳은 ref 로 읽는다.
   const linkCandidatesRef = useRef(linkCandidates);
@@ -715,34 +717,32 @@ export function MemoWorkbench({
     };
   }, []);
 
+  // 캘린더와 그래프는 노트처럼 탭 하나를 차지한다 (./noteTabs 의 SCREENS).
+  const screen = tabScreen(activeTab(noteTabs.tabs));
+  const openScreen = (next: Screen) => {
+    setDrawerOpen(false);
+    setNoteMenuOpen(false);
+    void goToTabs((state) => revealScreen(state, next));
+  };
+
   const tabActions = useTabActions({ tabs: noteTabs, goToTabs, activeNoteId, activeNote, suspended: modalOpen || palette.open });
 
   // ---------- 캘린더 ----------
   // 노트 목록이나 데일리 노트 폴더(템플릿 설정)가 바뀌면 달력도 다시 읽는다.
   const calendarSignal = useMemo(() => ({ linkNotes, templateSettings }), [linkNotes, templateSettings]);
-  const calendar = useCalendar({ token, open: calendarOpen, notesSignal: calendarSignal, handleApiError });
-  const openCalendar = () => {
-    // 방금 고친 할 일도 달력에 보이게 저장부터 한다. 저장되면 목록이 바뀌어 달력이 다시 읽는다.
-    flushAutosaveRef.current();
-    setDrawerOpen(false);
-    setNoteMenuOpen(false);
-    setCalendarOpen(true);
-  };
-  // 어디서든 노트나 탭을 고르면 본문으로 돌아온다. 구글에서 막 돌아온 동안은 첫 노트가 열려도 그대로 둔다.
-  const googleResultRef = useRef(googleResult);
-  googleResultRef.current = googleResult;
+  const calendar = useCalendar({ token, open: screen === "view:calendar", notesSignal: calendarSignal, handleApiError });
   useEffect(() => {
-    if (googleResultRef.current === null) setCalendarOpen(false);
-  }, [activeNoteId, noteTabs.tabs.activeId]);
-  useEffect(() => {
-    if (googleResultRef.current !== null) window.history.replaceState(null, "", window.location.pathname);
-  }, []);
+    if (googleResult !== null) window.history.replaceState(null, "", window.location.pathname);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** 이미 열려 있는 노트를 다시 고르면 activeNoteId 가 그대로라, 여기서도 캘린더를 닫는다. */
-  const showNote = (id: string) => {
-    setCalendarOpen(false);
-    return loadNote(id);
-  };
+  // ---------- 그래프 ----------
+  const noteLinks = useNoteLinks({
+    token,
+    enabled: screen === "view:graph" || (rightPanel === "graph" && !!activeNoteId),
+    notes: linkNotes,
+    folders,
+    handleApiError,
+  });
 
   // ---------- 할 일 패널 ----------
   const { forgetTodoItems, todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel } = useTodoPanel({
@@ -1001,7 +1001,7 @@ export function MemoWorkbench({
     linkCandidatesRef,
     setTemplateDialog,
     setTemplatePrompt,
-    loadNote: showNote,
+    loadNote,
     activateFreshDraft,
     flushDraftForNote,
     flushOverlayForNote,
@@ -1024,7 +1024,6 @@ export function MemoWorkbench({
   );
   const createByName = async (name: string) => {
     setQuickOpen(false);
-    setCalendarOpen(false);
     // `폴더/이름` 으로 적으면 그 폴더에 만든다. 그런 폴더가 없으면 적은 그대로가 이름이다.
     const place = name.includes("/") ? linkCreationLocation(name, folders) : null;
     try {
@@ -1062,12 +1061,10 @@ export function MemoWorkbench({
   useAppLinks({
     ready: metaStatus === "ready",
     openNote: (id) => {
-      setCalendarOpen(false);
       void goToTabs((state) => revealNote(state, id));
     },
     openToday: () => void handleOpenTodayNote(),
     newNote: () => {
-      setCalendarOpen(false);
       void handleNewNote();
     },
     saveNow: () => flushAutosaveRef.current(),
@@ -1102,10 +1099,11 @@ export function MemoWorkbench({
     searchInputRef,
     handleNewNote,
     handleOpenTodayNote,
-    openCalendar,
+    openCalendar: () => openScreen("view:calendar"),
+    openGraph: () => openScreen("view:graph"),
     openShortcuts: () => setShortcutDialog({ noteId: null }),
     openQuickOpen: () => setQuickOpen(true),
-    canWrite: !!activeNote && !activeNote.deleted_at && !calendarOpen,
+    canWrite: !!activeNote && !activeNote.deleted_at && !screen,
     format: (command) => {
       const view = editorViewRef.current;
       if (!view) return;
@@ -1133,7 +1131,7 @@ export function MemoWorkbench({
   useShortcuts([
     ...baseCommands.map((command) => ({ shortcut: commandShortcut(command.id), disabled: command.disabled, run: command.run })),
     ...templateSettings.templates.map((template) => ({ shortcut: template.shortcut, run: () => void handleTemplateNote(template) })),
-    ...shortcutSettings.shortcuts.flatMap(({ shortcut, note_id: id }) => (id ? [{ shortcut, run: () => void showNote(id) }] : [])),
+    ...shortcutSettings.shortcuts.flatMap(({ shortcut, note_id: id }) => (id ? [{ shortcut, run: () => void loadNote(id) }] : [])),
   ], modalOpen || palette.open);
 
 
@@ -1210,8 +1208,8 @@ export function MemoWorkbench({
         setDrawerOpen(false);
         void handleOpenTodayNote();
       }}
-      calendarOpen={calendarOpen}
-      onToggleCalendar={() => (calendarOpen && !drawerOpen ? setCalendarOpen(false) : openCalendar())}
+      screen={screen}
+      onOpenScreen={openScreen}
       onOpenQuick={() => {
         setDrawerOpen(false);
         setQuickOpen(true);
@@ -1236,12 +1234,11 @@ export function MemoWorkbench({
     loadNote: (id: string) => {
       setDrawerOpen(false);
       if (panelOverlay) setRightPanel(null);
-      void showNote(id);
+      void loadNote(id);
     },
     openMatch: (id: string, lineIndex: number) => {
       setDrawerOpen(false);
       if (panelOverlay) setRightPanel(null);
-      setCalendarOpen(false);
       void openNoteAtLine(id, lineIndex, { needle: searchText(debouncedQuery) });
     },
     openNoteInNewTab: (id: string) => {
@@ -1337,10 +1334,7 @@ export function MemoWorkbench({
       state={noteTabs.tabs}
       titleOf={(id) => (id === activeNoteId && activeNote?.id === id ? title : noteTitle(id))}
       historyButtons={historyButtons}
-      onSelect={(tabId) => {
-        setCalendarOpen(false);
-        tabActions.select(tabId);
-      }}
+      onSelect={tabActions.select}
       onClose={tabActions.close}
       onNewTab={tabActions.open}
     />
@@ -1425,7 +1419,7 @@ export function MemoWorkbench({
 
   // ---------- 우측 토글 패널: 첨부 / 할 일 / 버전 ----------
   const rightPanelCard =
-    activeNote && !activeNote.deleted_at && rightPanel && !calendarOpen ? (
+    activeNote && !activeNote.deleted_at && rightPanel && !screen ? (
       <WorkbenchRightPanel
         activeNote={activeNote}
         content={content}
@@ -1453,6 +1447,14 @@ export function MemoWorkbench({
         backlinksLoading={backlinksLoading}
         refreshBacklinks={refreshBacklinks}
         openLinkTitle={(title) => navigateToWikilink(title)}
+        localGraph={
+          <LocalGraph
+            noteId={activeNote.id}
+            notes={linkNotes}
+            links={noteLinks}
+            onOpen={(id, newTab) => (newTab ? tabActions.openNote(id) : void loadNote(id))}
+          />
+        }
       />
     ) : null;
 
@@ -1503,9 +1505,8 @@ export function MemoWorkbench({
           onOpen={(id, newTab) => {
             setQuickOpen(false);
             setDrawerOpen(false);
-            setCalendarOpen(false);
             if (newTab) tabActions.openNote(id);
-            else void showNote(id);
+            else void loadNote(id);
           }}
           onCreate={(name) => void createByName(name)}
           onClose={() => setQuickOpen(false)}
@@ -1569,7 +1570,7 @@ export function MemoWorkbench({
         ) : null}
         <div
           className={`grid min-h-0 flex-1 compact:!grid-cols-[minmax(0,1fr)] ${
-            rightPanel && !calendarOpen
+            rightPanel && !screen
               ? sidebarCollapsed
                 ? "grid-cols-[44px_0px_minmax(0,1fr)_320px] panelover:grid-cols-[44px_0px_minmax(0,1fr)]"
                 : "grid-cols-[44px_260px_minmax(0,1fr)_320px] panelover:grid-cols-[44px_260px_minmax(0,1fr)]"
@@ -1598,28 +1599,34 @@ export function MemoWorkbench({
           <div className="flex min-h-0 min-w-0 flex-col bg-white" inert={drawerOpen}>
             {tabBar}
             <div className="relative min-h-0 flex-1">
-              <div className="h-full" inert={calendarOpen}>{editorCard}</div>
-              {calendarOpen ? (
-                <div className="absolute inset-0 z-[30]">
-                  <CalendarView
-                    token={token}
-                    calendar={calendar}
-                    onClose={() => setCalendarOpen(false)}
-                    onOpenNote={(id) => void showNote(id)}
-                    onCreateNote={(day) => void handleOpenDailyNote(dayToDate(day))}
-                    onToggleTodo={(note, todo) => {
-                      calendar.markTodo(note.id, todo.line_index, !todo.checked);
-                      void toggleTodoFromPanel({
-                        id: `${note.id}:${todo.line_index}`, noteId: note.id, lineIndex: todo.line_index, text: todo.text,
-                      }).then(calendar.reloadDays);
-                    }}
-                    confirm={askConfirm}
-                    googleResult={googleResult}
-                    onGoogleResultSeen={() => setGoogleResult(null)}
-                    suspended={modalOpen || palette.open || drawerOpen}
-                  />
-                </div>
-              ) : null}
+              {screen === "view:calendar" ? (
+                <CalendarView
+                  token={token}
+                  calendar={calendar}
+                  onClose={() => void goToTabs(leaveScreen)}
+                  onOpenNote={(id) => void loadNote(id)}
+                  onCreateNote={(day) => void handleOpenDailyNote(dayToDate(day))}
+                  onToggleTodo={(note, todo) => {
+                    calendar.markTodo(note.id, todo.line_index, !todo.checked);
+                    void toggleTodoFromPanel({
+                      id: `${note.id}:${todo.line_index}`, noteId: note.id, lineIndex: todo.line_index, text: todo.text,
+                    }).then(calendar.reloadDays);
+                  }}
+                  confirm={askConfirm}
+                  googleResult={googleResult}
+                  onGoogleResultSeen={() => setGoogleResult(null)}
+                  suspended={modalOpen || palette.open || drawerOpen}
+                />
+              ) : screen === "view:graph" ? (
+                <GraphView
+                  notes={linkNotes}
+                  folders={folders}
+                  links={noteLinks}
+                  historyButtons={historyButtons}
+                  compact={compact}
+                  onOpen={(id, newTab) => (newTab ? tabActions.openNote(id) : void loadNote(id))}
+                />
+              ) : editorCard}
             </div>
           </div>
           {rightPanelCard}
@@ -1662,8 +1669,8 @@ export function MemoWorkbench({
           session={session}
           folders={folders}
           linkCandidates={linkCandidates}
-          suspended={modalOpen || palette.open || drawerOpen || calendarOpen || contextMenu !== null}
-          onOpenNote={(id) => void showNote(id)}
+          suspended={modalOpen || palette.open || drawerOpen || screen !== null || contextMenu !== null}
+          onOpenNote={(id) => void loadNote(id)}
           onOpenLink={(target, newTab, sourceFolder) => void navigateToWikilink(target, newTab, sourceFolder)}
         />
 

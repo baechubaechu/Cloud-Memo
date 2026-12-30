@@ -292,6 +292,12 @@ class BacklinkOut(BaseModel):
     text: str
 
 
+class GraphOut(BaseModel):
+    """노트 사이의 링크 (가리키는 노트, 가리켜지는 노트)."""
+
+    links: list[tuple[uuid.UUID, uuid.UUID]]
+
+
 class RestoreVersionBody(BaseModel):
     """Body remains optional — version_id may also come as path param."""
 
