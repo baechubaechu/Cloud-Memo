@@ -7,12 +7,12 @@ import { ThemeButton } from "./ThemeButton";
 import type { Screen } from "./noteTabs";
 import type { ListMode } from "./workbenchTypes";
 
-const RIBBON_MODES: Array<{ key: ListMode; label: string; Icon: typeof IconList }> = [
-  { key: "active", label: "전체", Icon: IconList },
-  { key: "favorite", label: "즐겨찾기", Icon: IconStar },
-  { key: "archive", label: "아카이브", Icon: IconArchive },
-  { key: "trash", label: "휴지통", Icon: IconTrash },
-];
+const RIBBON_MODES: Record<ListMode, { label: string; Icon: typeof IconList }> = {
+  active: { label: "전체", Icon: IconList },
+  favorite: { label: "즐겨찾기", Icon: IconStar },
+  archive: { label: "아카이브", Icon: IconArchive },
+  trash: { label: "휴지통", Icon: IconTrash },
+};
 
 // 작은 화면에서는 툴팁을 볼 수 없으므로 아이콘 아래에 이름을 적는다.
 const BUTTON =
@@ -43,6 +43,21 @@ type Props = {
 
 export function WorkbenchRibbon(props: Props): ReactElement {
   const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, screen, onOpenScreen, onOpenQuick, onOpenPalette, onLogout } = props;
+  const modeButton = (key: ListMode) => {
+    const { label, Icon } = RIBBON_MODES[key];
+    return (
+      <button
+        type="button"
+        title={label}
+        aria-label={label}
+        onClick={() => onModeChange(key)}
+        className={`${BUTTON} ${mode === key ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
+      >
+        <Icon size={16} /><span className={LABEL}>{label}</span>
+      </button>
+    );
+  };
+  // 버튼 순서는 사용자가 정한 것.
   return (
     <div className="flex h-full w-11 flex-col items-center gap-1 overflow-y-auto border-r compact:w-[68px] compact:shrink-0 compact:gap-0 border-ink-900/10 bg-ribbon pb-2 text-ink-900/55 compact:pt-2">
       <div className="flex h-10 w-full shrink-0 items-center justify-center border-b border-ink-900/10 touch:h-[52px] compact:h-auto compact:border-b-0">
@@ -79,6 +94,9 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       >
         <IconSearch size={16} /><span className={LABEL}>빠른 전환기</span>
       </button>
+      {modeButton("active")}
+      {modeButton("favorite")}
+      {modeButton("archive")}
       <button
         type="button"
         title={todayShortcut ? `오늘 노트 열기 (${todayShortcut})` : "오늘 노트 열기"}
@@ -108,30 +126,13 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       >
         <IconGraph size={16} /><span className={LABEL}>그래프</span>
       </button>
-      {RIBBON_MODES.map((m) => {
-        const isOn = mode === m.key;
-        const Icon = m.Icon;
-        return (
-          <button
-            key={m.key}
-            type="button"
-            title={m.label}
-            aria-label={m.label}
-            onClick={() => onModeChange(m.key)}
-            className={`${BUTTON} ${
-              isOn ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"
-            }`}
-          >
-            <Icon size={16} /><span className={LABEL}>{m.label}</span>
-          </button>
-        );
-      })}
       <button type="button" title="노트 템플릿" aria-label="노트 템플릿" onClick={onOpenTemplates} className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}><IconFile size={16} /><span className={LABEL}>템플릿</span></button>
-      <button type="button" title="AI 연결" aria-label="AI 연결" onClick={onOpenAgents} className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}><IconLink size={16} /><span className={LABEL}>AI 연결</span></button>
       <button type="button" title="단축키" aria-label="단축키" onClick={onOpenShortcuts} className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}><IconKeyboard size={16} /><span className={LABEL}>단축키</span></button>
+      <button type="button" title="AI 연결" aria-label="AI 연결" onClick={onOpenAgents} className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}><IconLink size={16} /><span className={LABEL}>AI 연결</span></button>
       <button type="button" aria-label="명령 찾기" onClick={onOpenPalette} className={`${BUTTON} hidden touch:grid`}>
         <IconSearch size={16} /><span className={LABEL}>명령</span>
       </button>
+      {modeButton("trash")}
       <ThemeButton className={`${BUTTON} mt-auto hover:bg-black/5 hover:text-ink-900`} labelClassName={LABEL} />
       <button
         type="button"
