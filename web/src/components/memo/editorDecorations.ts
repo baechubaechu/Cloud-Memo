@@ -30,6 +30,7 @@ const setEditing = StateEffect.define<boolean>();
 export const editingField = StateField.define<boolean>({
   create: () => false,
   update(value, tr) {
+    if (tr.state.facet(readingFacet)) return false;
     for (const effect of tr.effects) if (effect.is(setEditing)) return effect.value;
     return value;
   },

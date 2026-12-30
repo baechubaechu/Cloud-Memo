@@ -1475,8 +1475,6 @@ export function MemoWorkbench({
         if (view) updateSlashMenuFromView(view);
       }}
       codeMirrorExtensions={codeMirrorExtensions}
-      liveEditor={liveEditor}
-      onToggleLiveEditor={toggleLiveEditor}
       onEditorMount={(view) => {
         editorViewRef.current = view;
       }}

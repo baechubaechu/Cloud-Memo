@@ -174,7 +174,7 @@ class LiveTable {
 
   edit(row: number, col: number, place: CellPlace | { at: number } = "end"): void {
     const cell = this.cells[row]?.[col];
-    if (!cell) return;
+    if (!cell || this.view.state.readOnly) return;
     if (!this.isActive(row, col)) {
       this.close();
       cell.el.replaceChildren();
@@ -328,7 +328,7 @@ class LiveTable {
       if (!target.classList.contains("memo-table-scroll")) ev.preventDefault();
       return;
     }
-    if (ev.button !== 0) return;
+    if (ev.button !== 0 || this.view.state.readOnly) return;
     ev.preventDefault();
     this.edit(Number(el.dataset.row), Number(el.dataset.col), { x: ev.clientX, y: ev.clientY });
   }

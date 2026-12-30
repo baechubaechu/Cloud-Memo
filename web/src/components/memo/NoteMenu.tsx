@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactEle
 import type { Folder } from "@/lib/api";
 import {
   IconArchive, IconArrowLeft, IconBook, IconClock, IconFilePdf, IconFileSearch, IconFolder, IconFolderOpen, IconGraph, IconLink,
-  IconList, IconOutline, IconPaperclip, IconPencil, IconSparkle, IconTrash,
+  IconList, IconOutline, IconPaperclip, IconPencil, IconTrash,
 } from "./Icons";
 import type { RightPanelKind } from "./WorkbenchRightPanel";
 
@@ -30,8 +30,6 @@ type Props = {
   folders: Folder[];
   folderId: string | null;
   onMoveFolder: (folderId: string | null) => void;
-  liveEditor: boolean;
-  onToggleLiveEditor: () => void;
   archived: boolean;
   onToggleArchive: () => void;
   onDelete: () => void;
@@ -167,7 +165,6 @@ export function NoteMenu(props: Props): ReactElement {
             <IconFolderOpen size={15} />
             <span>폴더 옮기기</span>
           </button>
-          {item(props.liveEditor ? "새 에디터 끄기" : "새 에디터 켜기 (시험)", IconSparkle, props.onToggleLiveEditor)}
           {line}
           {item(archived ? "아카이브에서 꺼내기" : "아카이브", IconArchive, props.onToggleArchive)}
           {item("노트 삭제", IconTrash, props.onDelete, { danger: true })}

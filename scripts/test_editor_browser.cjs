@@ -28,6 +28,12 @@ async function fromMenu(page, name) {
   await page.locator("#note-menu button").filter({ hasText: name }).first().click();
 }
 
+async function toggleEditor(page) {
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("새 에디터");
+  await page.keyboard.press("Enter");
+}
+
 async function newNote(name, content) {
   const note = await api("/notes", { method: "POST", body: JSON.stringify({ title: `ZZED ${run} ${name}`, content }) });
   made.push(note.id);
@@ -484,32 +490,44 @@ tests["스위치로 켜고 끄며, 원문은 그대로다"] = async () => {
   const text = "**굵게**\n- [ ] 할 일\n| a | b |\n|---|---|\n| 1 | 2 |";
   const ed = await open(await newNote("스위치", text), { live: false });
   assert.equal(await ed.page.locator("[data-cm-widget-line]").count(), 1);
-  await fromMenu(ed.page, "새 에디터");
+  await toggleEditor(ed.page);
   await ed.page.waitForSelector(".memo-live-table");
   assert.equal(await ed.page.locator("[data-cm-widget-line]").count(), 0);
-  await fromMenu(ed.page, "새 에디터");
+  await toggleEditor(ed.page);
   await ed.page.waitForSelector("[data-cm-widget-line]");
   assert.equal(await ed.doc(), text);
   await ed.close();
 };
 
-tests["읽기 화면에서는 글을 고칠 수 없고, 할 일 체크와 복사는 된다"] = async () => {
-  const text = "# 제목\n첫 줄 **굵게**\n- [ ] 할 일\n끝";
+tests["읽기 화면에서는 글을 고칠 수 없고, 할 일 체크는 된다"] = async () => {
+  const text = "# 제목\n첫 줄 **굵게**\n- [ ] 할 일\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n끝";
   for (const live of [false, true]) {
     const ed = await open(await newNote(`읽기 ${live}`, text), { live });
-    await ed.page.click('button[aria-label="읽기 화면"]');
-    const line = ed.page.locator('[data-cm-widget-line="2"]');
-    await line.click();
-    await ed.type("가나다 abc");
-    await ed.keys("Enter", "Backspace", "Delete", "Control+b", "Control+d", "Control+z", "Control+x", "Tab");
+    const { page } = ed;
+    await page.click('button[aria-label="읽기 화면"]');
+    await page.locator('.cm-content[aria-readonly="true"]').waitFor();
+    const press = async () => {
+      await ed.type("가나다 abc");
+      await ed.keys("Enter", "Backspace", "Delete", "Control+b", "Control+d", "Control+z", "Control+x", "Tab");
+    };
+    await page.getByText("굵게", { exact: true }).click();
+    await press();
+    assert.ok(!(await page.locator(".cm-content").innerText()).includes("**"), "커서가 있는 줄도 기호가 숨어 있다");
+    await page.locator("td", { hasText: "1" }).click();
+    await press();
+    assert.equal(await page.locator("table").count(), 1);
+    assert.equal(await page.locator("td .cm-editor").count(), 0, "표 칸이 열리지 않는다");
+    const box = await page.locator(".cm-content").boundingBox();
+    await page.mouse.click(box.x + 60, box.y + box.height - 4);
+    await press();
     assert.equal(await ed.doc(), text);
-    assert.equal(await ed.page.locator(".cm-line").count(), 0, "커서가 있는 줄도 그려져 있다");
-    assert.ok(await ed.page.locator(".memo-title-input").evaluate((el) => el.readOnly));
-    assert.ok(await ed.page.getByLabel("이미지 본문에 삽입").isDisabled());
-    await ed.page.locator("[data-checklist-toggle]").click();
+    assert.ok(await page.locator(".memo-title-input").evaluate((el) => el.readOnly));
+    assert.ok(await page.getByLabel("이미지 본문에 삽입").isDisabled());
+    await page.locator(live ? ".memo-live-check button" : "[data-checklist-toggle]").click();
     assert.equal(await ed.doc(), text.replace("[ ]", "[x]"));
-    await ed.page.click('button[aria-label="읽기 화면"]');
-    await ed.page.click(live ? ".cm-line:last-child" : '[data-cm-widget-line="4"]');
+    await page.click('button[aria-label="읽기 화면"]');
+    await page.locator('.cm-content[aria-readonly="true"]').waitFor({ state: "detached" });
+    await page.click(live ? ".cm-line:last-child" : '[data-cm-widget-line="9"]');
     await ed.keys("Control+End");
     await ed.type("!");
     assert.ok((await ed.doc()).endsWith("끝!"), await ed.doc());

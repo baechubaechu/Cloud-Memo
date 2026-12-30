@@ -205,16 +205,15 @@ export function useEditorExtensions(options: Options) {
     () => [
       memoEditorContextExt,
       readingExtension,
-      hybridMarkdownField,
+      live ? [markdown({ addKeymap: false, base: markdownLanguage, codeLanguages: languages }), liveEditor([])] : hybridMarkdownField,
       EditorView.lineWrapping,
       cmEditorVisualTheme,
       editorBlockTheme,
-      editorMouseHandlers,
-      editorSelectionGuard(),
+      live ? [] : [editorMouseHandlers, editorSelectionGuard()],
       editorRevealExtension,
       editorSearchPanel,
     ],
-    [memoEditorContextExt],
+    [live, memoEditorContextExt],
   );
   const codeMirrorExtensions = reading ? readingOnly : editing;
 

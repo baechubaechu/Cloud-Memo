@@ -137,8 +137,6 @@ export type WorkbenchEditorCardProps = {
   onBodyChange: (next: string) => void;
   codeMirrorExtensions: Extension[];
   /** 새 에디터(시험)를 쓰는지. */
-  liveEditor: boolean;
-  onToggleLiveEditor: () => void;
   onEditorMount: (view: EditorView) => void;
 
   slashMenu: SlashMenuState;
@@ -199,8 +197,6 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
     content,
     onBodyChange,
     codeMirrorExtensions,
-    liveEditor,
-    onToggleLiveEditor,
     onEditorMount,
     slashMenu,
     filteredSlashCommands,
@@ -259,8 +255,6 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
             folders={folderOptions}
             folderId={activeNote.folder_id}
             onMoveFolder={onMoveNoteFolder}
-            liveEditor={liveEditor}
-            onToggleLiveEditor={onToggleLiveEditor}
             archived={activeNote.is_archived}
             onToggleArchive={() => void onToggleArchive()}
             onDelete={() => void onDeleteNote()}
@@ -511,7 +505,7 @@ export function WorkbenchEditorCard(props: WorkbenchEditorCardProps) {
                 </button>
               ))
             )}
-            <details className={reading ? "hidden" : "relative"}>
+            <details className={`relative ${reading ? "invisible" : ""}`}>
               <summary className="cursor-pointer rounded px-1.5 py-0.5 text-[11px] touch:px-3 touch:py-2.5 touch:text-[13px] text-ink-900/45 hover:bg-black/5">
                 + 태그
               </summary>

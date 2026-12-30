@@ -495,12 +495,3 @@ export function IconFilePdf(p: IconProps) {
   );
 }
 
-export function IconSparkle(p: IconProps) {
-  return (
-    <Base {...p}>
-      <path d="M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8z" />
-      <path d="M19 17v4" />
-      <path d="M17 19h4" />
-    </Base>
-  );
-}
