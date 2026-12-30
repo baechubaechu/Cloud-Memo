@@ -9,8 +9,16 @@ export type NoteTab = {
   index: number;
 };
 
-/** 노트가 아니라 그래프를 보여 주는 자리. 기록에는 노트 id 와 똑같이 들어가 앞뒤로 오간다. */
-export const GRAPH_VIEW = "view:graph";
+/**
+ * 노트가 아닌 화면과 그 탭 이름. 기록에는 노트 id 와 똑같이 들어가 앞뒤로 오간다.
+ * 본문 자리에 뜨는 화면을 새로 만들면 여기에 더한다. 그래야 탭이 "새 탭" 이 아니라 그 이름으로 보인다.
+ */
+export const SCREENS = { "view:calendar": "캘린더", "view:graph": "그래프 뷰" } as const;
+export type Screen = keyof typeof SCREENS;
+
+export function isScreen(entry: string | null): entry is Screen {
+  return entry !== null && Object.hasOwn(SCREENS, entry);
+}
 
 export type NoteTabsState = { tabs: NoteTab[]; activeId: string };
 
@@ -31,26 +39,28 @@ export function emptyTabs(): NoteTabsState {
   return { tabs: [tab], activeId: tab.id };
 }
 
-/** 이 탭이 보여 주는 것: 노트 id 나 GRAPH_VIEW, 새 탭이면 null. */
+/** 이 탭이 보여 주는 것: 노트 id 나 화면, 새 탭이면 null. */
 function tabEntry(tab: NoteTab): string | null {
   return tab.history[tab.index] ?? null;
 }
 
-/** 이 탭이 보여 주는 노트. 새 탭과 그래프는 null. */
+/** 이 탭이 보여 주는 노트. 새 탭과 화면은 null. */
 export function tabNote(tab: NoteTab): string | null {
   const entry = tabEntry(tab);
-  return entry === GRAPH_VIEW ? null : entry;
+  return isScreen(entry) ? null : entry;
 }
 
-export function isGraphTab(tab: NoteTab): boolean {
-  return tabEntry(tab) === GRAPH_VIEW;
+/** 이 탭이 보여 주는 화면. 노트나 새 탭이면 null. */
+export function tabScreen(tab: NoteTab): Screen | null {
+  const entry = tabEntry(tab);
+  return isScreen(entry) ? entry : null;
 }
 
 export function activeTab(state: NoteTabsState): NoteTab {
   return state.tabs.find((tab) => tab.id === state.activeId) ?? state.tabs[0];
 }
 
-/** 지금 탭이 보여 줘야 하는 노트. 새 탭이나 그래프면 null. */
+/** 지금 탭이 보여 줘야 하는 노트. 새 탭이나 화면이면 null. */
 export function currentNote(state: NoteTabsState): string | null {
   return tabNote(activeTab(state));
 }
@@ -64,9 +74,17 @@ export function revealNote(state: NoteTabsState, noteId: string | null): NoteTab
   return reveal(state, noteId);
 }
 
-/** 그래프를 보인다: 이미 연 탭이 있으면 그 탭, 새 탭에 있으면 그 자리, 아니면 새 탭. */
-export function revealGraph(state: NoteTabsState): NoteTabsState {
-  return reveal(state, GRAPH_VIEW);
+/** 화면을 보인다: 이미 연 탭이 있으면 그 탭, 새 탭에 있으면 그 자리, 아니면 새 탭. */
+export function revealScreen(state: NoteTabsState, screen: Screen): NoteTabsState {
+  return reveal(state, screen);
+}
+
+/** 보던 화면을 닫고 열기 전 자리로: 이 탭에서 앞서 보던 노트, 없으면 왼쪽 탭 (화면은 보던 탭 오른쪽에 열린다). */
+export function leaveScreen(state: NoteTabsState): NoteTabsState {
+  if (canStep(state, -1)) return stepHistory(state, -1);
+  const left = state.tabs[state.tabs.indexOf(activeTab(state)) - 1];
+  const next = closeTab(state, state.activeId);
+  return left ? { ...next, activeId: left.id } : next;
 }
 
 function reveal(state: NoteTabsState, entry: string | null): NoteTabsState {

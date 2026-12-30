@@ -1,6 +1,6 @@
 "use client";
 
-// 캘린더 화면 (한 달 또는 일주일). 본문 자리를 덮고 뜬다. 날짜 칸에는 구글 일정과 그날 데일리 노트의 할 일을,
+// 캘린더 화면 (한 달 또는 일주일). 노트처럼 탭 하나를 차지한다. 날짜 칸에는 구글 일정과 그날 데일리 노트의 할 일을,
 // 옆(작은 화면에서는 아래)에는 고른 날의 전부를 보인다. 데이터는 ./useCalendar, 일주일 보기는 ./WeekGrid.
 
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from "react";

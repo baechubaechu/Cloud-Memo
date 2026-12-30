@@ -4,6 +4,7 @@
 import type { ReactElement } from "react";
 import { IconArchive, IconCalendar, IconCalendarMonth, IconFile, IconGraph, IconKeyboard, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
 import { ThemeButton } from "./ThemeButton";
+import type { Screen } from "./noteTabs";
 import type { ListMode } from "./workbenchTypes";
 
 const RIBBON_MODES: Array<{ key: ListMode; label: string; Icon: typeof IconList }> = [
@@ -25,10 +26,9 @@ type Props = {
   newNoteDisabled: boolean;
   onNewNote: () => void;
   onOpenToday: () => void;
-  calendarOpen: boolean;
-  onToggleCalendar: () => void;
-  graphOpen: boolean;
-  onOpenGraph: () => void;
+  /** 지금 탭이 보여 주는, 노트가 아닌 화면. */
+  screen: Screen | null;
+  onOpenScreen: (screen: Screen) => void;
   todayShortcut: string;
   mode: ListMode;
   onModeChange: (mode: ListMode) => void;
@@ -42,7 +42,7 @@ type Props = {
 };
 
 export function WorkbenchRibbon(props: Props): ReactElement {
-  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, calendarOpen, onToggleCalendar, graphOpen, onOpenGraph, onOpenQuick, onOpenPalette, onLogout } = props;
+  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, screen, onOpenScreen, onOpenQuick, onOpenPalette, onLogout } = props;
   return (
     <div className="flex h-full w-11 flex-col items-center gap-1 overflow-y-auto border-r compact:w-[68px] compact:shrink-0 compact:gap-0 border-ink-900/10 bg-ribbon pb-2 text-ink-900/55 compact:pt-2">
       <div className="flex h-10 w-full shrink-0 items-center justify-center border-b border-ink-900/10 touch:h-[52px] compact:h-auto compact:border-b-0">
@@ -89,9 +89,9 @@ export function WorkbenchRibbon(props: Props): ReactElement {
         type="button"
         title="캘린더"
         aria-label="캘린더"
-        aria-pressed={calendarOpen}
-        onClick={onToggleCalendar}
-        className={`${BUTTON} ${calendarOpen ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
+        aria-current={screen === "view:calendar" ? "page" : undefined}
+        onClick={() => onOpenScreen("view:calendar")}
+        className={`${BUTTON} ${screen === "view:calendar" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
       >
         <IconCalendarMonth size={16} /><span className={LABEL}>캘린더</span>
       </button>
@@ -99,9 +99,9 @@ export function WorkbenchRibbon(props: Props): ReactElement {
         type="button"
         title="그래프 보기"
         aria-label="그래프 보기"
-        aria-current={graphOpen ? "page" : undefined}
-        onClick={onOpenGraph}
-        className={`${BUTTON} ${graphOpen ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
+        aria-current={screen === "view:graph" ? "page" : undefined}
+        onClick={() => onOpenScreen("view:graph")}
+        className={`${BUTTON} ${screen === "view:graph" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
       >
         <IconGraph size={16} /><span className={LABEL}>그래프</span>
       </button>

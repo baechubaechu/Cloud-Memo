@@ -66,19 +66,36 @@ assert.equal(T.forgetNotes(s, new Set(["other"])), s);
 
 // 그래프도 탭의 기록에 들어가지만 노트는 아니다. 이미 연 그래프가 있으면 그 탭으로 간다.
 {
-  const g = T.revealGraph(T.visitNote(T.emptyTabs(), "a"));
+  const G = (state) => T.revealScreen(state, "view:graph");
+  const g = G(T.visitNote(T.emptyTabs(), "a"));
   assert.equal(g.tabs.length, 2);
   assert.equal(T.currentNote(g), null);
-  assert.equal(T.isGraphTab(T.activeTab(g)), true);
-  assert.equal(T.revealGraph(T.emptyTabs()).tabs.length, 1);
+  assert.equal(T.tabScreen(T.activeTab(g)), "view:graph");
+  assert.equal(G(T.emptyTabs()).tabs.length, 1);
   const opened = T.visitNote(g, "b");
   assert.equal(notes(opened), "a,b");
-  assert.equal(T.isGraphTab(T.activeTab(T.stepHistory(opened, -1))), true);
+  assert.equal(T.tabScreen(T.activeTab(T.stepHistory(opened, -1))), "view:graph");
   const away = T.activateTab(g, g.tabs[0].id);
-  assert.equal(T.revealGraph(away).tabs, away.tabs);
+  assert.equal(G(away).tabs, away.tabs);
   assert.equal(T.revealNote(g, null).tabs.length, 3);
   assert.equal(T.revealNote(g, "b").tabs.length, 3);
-  assert.equal(T.isGraphTab(T.activeTab(T.forgetNotes(g, new Set(["a"])))), true);
+  assert.equal(T.tabScreen(T.activeTab(T.forgetNotes(g, new Set(["a"])))), "view:graph");
+}
+
+// 화면을 닫으면 열기 전 자리로 돌아간다.
+{
+  let two = T.openTab(T.visitNote(T.emptyTabs(), "a"), "b");
+  const [left] = two.tabs;
+  two = T.activateTab(two, left.id);
+  const open = T.revealScreen(two, "view:calendar");
+  assert.equal(notes(open), "a,,b");
+  assert.equal(T.currentNote(T.leaveScreen(open)), "a");
+  assert.equal(notes(T.leaveScreen(open)), "a,b");
+  const alone = T.revealScreen(T.emptyTabs(), "view:calendar");
+  assert.equal(T.tabScreen(T.activeTab(T.leaveScreen(alone))), null);
+  assert.equal(T.leaveScreen(alone).tabs.length, 1);
+  assert.equal(T.revealScreen(open, "view:graph").tabs.length, 4);
+  assert.equal(T.tabScreen(T.activeTab(T.parseTabs(JSON.stringify(open)))), "view:calendar");
 }
 
 // 기록 길이 제한.
