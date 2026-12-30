@@ -53,10 +53,17 @@ def main() -> None:
         after = ok(client.get(f"/api/notes/{one}"))
         assert after["is_archived"] and after["folder_id"] == before["folder_id"]
         assert (after["updated_at"], after["revision"], after["content"]) == (before["updated_at"], before["revision"], before["content"])
+        assert after["archived_at"] and not before["archived_at"]
         changes = ok(client.get("/api/sync/changes", params={"since": seq}))
         assert changes["meta_changed"] and {n["id"] for n in changes["notes"]} == inside, changes
-        # Doing it again changes nothing.
+        # Doing it again changes nothing, the date included.
         assert ok(archive(top, True))["note_count"] == 0
+        assert ok(client.get(f"/api/notes/{one}"))["archived_at"] == after["archived_at"]
+        # One note at a time keeps the date too, and an ordinary save does not move it.
+        single = f"/api/notes/{next(iter(outside))}"
+        put_in = ok(client.patch(single, json={"is_archived": True}))["archived_at"]
+        assert put_in and ok(client.patch(single, json={"is_archived": True, "content": f"고침 {tag}"}))["archived_at"] == put_in
+        assert ok(client.patch(single, json={"is_archived": False}))["archived_at"] is None
 
         # A subfolder can come out alone, and a restored note is where its folder is.
         ok(client.post(f"/api/notes/{trashed}/restore"))

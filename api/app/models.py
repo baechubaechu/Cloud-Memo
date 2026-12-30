@@ -11,6 +11,8 @@ from app.database import Base
 
 # 세션에 적어 둔 잠긴 폴더 id (services/locks.py). AI 입구처럼 적지 않은 세션에서는 비어 있다.
 LOCKED_FOLDERS_INFO = "locked_folders"
+# Note.meta 안에 아카이브에 넣은 때를 둔다.
+ARCHIVED_AT_KEY = "archived_at"
 
 
 def _in_locked_folder(row, folder_id) -> bool:
@@ -142,6 +144,11 @@ class Note(Base):
         back_populates="note",
         order_by="NoteVersion.version_index",
     )
+
+    @property
+    def archived_at(self) -> Optional[str]:
+        """아카이브에 넣은 때 (ISO). 적기 시작하기 전에 넣은 노트는 None."""
+        return (self.meta or {}).get(ARCHIVED_AT_KEY) if self.is_archived else None
 
     @property
     def in_locked(self) -> bool:

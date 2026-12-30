@@ -120,6 +120,8 @@ export type NoteDetail = {
   note_type: string;
   is_favorite: boolean;
   is_archived: boolean;
+  /** 아카이브에 넣은 때. 모르면 null, 이 항목이 생기기 전에 기기에 받아 둔 사본에는 없다. */
+  archived_at?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
