@@ -77,10 +77,10 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
   return [
     {
       id: "quick-open",
-      title: "이름으로 노트 열기",
+      title: "빠른 전환기",
       description: "최근 노트를 보고, 몇 글자로 찾아 열거나 새로 만들기",
       shortcut: "Ctrl+O",
-      keywords: "open quick switcher 노트 찾기 열기 최근 이동",
+      keywords: "open quick switcher 이름으로 노트 찾기 열기 최근 파일 이동",
       run: openQuickOpen,
     },
     {

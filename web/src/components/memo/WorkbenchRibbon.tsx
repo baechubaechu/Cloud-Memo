@@ -57,7 +57,7 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       </button>
       </div>
       <div className="my-1 hidden h-[1px] w-6 bg-ink-900/10 compact:block" />
-      {/* PC 에서는 사이드바 위, 빈 탭, Ctrl+O 로 충분해서 숨긴다. 키보드가 없는 기기와 서랍에서만 보인다. */}
+      {/* PC 에서는 새 노트가 사이드바 위와 빈 탭에 있어서 숨긴다. 키보드가 없는 기기와 서랍에서만 보인다. */}
       <div className="hidden touch:contents compact:contents">
         <button
           type="button"
@@ -69,16 +69,16 @@ export function WorkbenchRibbon(props: Props): ReactElement {
         >
           <IconPlus size={16} /><span className={LABEL}>새 노트</span>
         </button>
-        <button
-          type="button"
-          title="이름으로 노트 열기 (Ctrl+O)"
-          aria-label="이름으로 노트 열기"
-          onClick={onOpenQuick}
-          className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}
-        >
-          <IconSearch size={16} /><span className={LABEL}>노트 열기</span>
-        </button>
       </div>
+      <button
+        type="button"
+        title="빠른 전환기 (Ctrl+O)"
+        aria-label="빠른 전환기"
+        onClick={onOpenQuick}
+        className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}
+      >
+        <IconSearch size={16} /><span className={LABEL}>빠른 전환기</span>
+      </button>
       <button
         type="button"
         title={todayShortcut ? `오늘 노트 열기 (${todayShortcut})` : "오늘 노트 열기"}
