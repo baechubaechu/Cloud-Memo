@@ -14,6 +14,7 @@ on:
   push:
     branches:
       - release
+      - claude/project-thread-nkf6t3
 
 concurrency:
   group: release-${{ github.ref }}
