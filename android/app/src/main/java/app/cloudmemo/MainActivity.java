@@ -186,6 +186,8 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
             downloads.setTrusted(ours(Uri.parse(url)));
+            // 연결이 없으면 첫 시도가 실패한 뒤 웹뷰가 받아 둔 화면을 스스로 다시 연다 (크롬 145). 새로 여는 것은 새로 판단한다.
+            loadFailed = false;
         }
 
         @Override

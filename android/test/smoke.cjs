@@ -43,8 +43,11 @@ let server = null;
 async function serverUp() {
   server = spawn(process.execPath, [path.join(__dirname, "serve.cjs"), "3000"], { stdio: "inherit" });
   await until("시험 서버", async () => (await fetch("http://127.0.0.1:3000/api/health")).ok);
+  adb("reverse", "tcp:3000", "tcp:3000");
 }
 function serverDown() {
+  // 폰에서 PC 로 오는 통로도 끊는다. 윈도우에서는 닫힌 포트로 잇느라 adb 가 몇 초씩 멈춘다.
+  adb("reverse", "--remove", "tcp:3000");
   server.kill();
   server = null;
 }
@@ -153,6 +156,14 @@ async function restart() {
   await attach();
 }
 const focused = () => adb("shell", "dumpsys", "window").split("\n").filter((line) => /mCurrentFocus|mFocusedApp/.test(line)).join(" ").trim();
+/** 앱의 「열지 못했습니다」 안내가 화면을 가리지 않는지. 안내에 가려도 뒤의 화면은 답하므로 폰에 보이는 것을 따로 본다. */
+async function noProblemShown(name) {
+  const shown = () => {
+    adb("shell", "uiautomator", "dump", "/sdcard/ui.xml");
+    return adb("shell", "cat", "/sdcard/ui.xml").includes("메모 앱을 열지 못했습니다");
+  };
+  await until("안내가 없는 화면", () => !shown(), 15).then(() => check(name, true), (error) => check(name, false, String(error)));
+}
 let shots = 0;
 function shot(name) {
   shots += 1;
@@ -215,7 +226,6 @@ async function main() {
   })).json();
 
   await serverUp();
-  adb("reverse", "tcp:3000", "tcp:3000");
   // 갓 켠 가상 폰은 1~2분 뒤 구글 플레이 서비스가 스스로 갱신하며 다시 켜지고, 안드로이드는 그 글꼴 제공자에
   // 연결돼 있던 앱을 같이 끈다 ("depends on provider ...FontsProvider in dying proc"). 시험이 그때그때 달라지지
   // 않게 플레이 서비스를 꺼 둔다. 앱은 플레이 서비스를 쓰지 않는다.
@@ -289,6 +299,7 @@ async function main() {
     .then(() => check("연결 없이 앱이 열리고 노트 목록이 보임", true), (error) => {
       check("연결 없이 앱이 열리고 노트 목록이 보임", false, String(error));
     });
+  await noProblemShown("연결 없이 열어도 안내 화면이 가리지 않음");
   shot("offline-list");
   await page(`withText("${tag}사진").click()`);
   const widths = await until("사진", () => page(`
@@ -319,6 +330,7 @@ async function main() {
   await restart();
   await until("다시 연 노트 목록", () => page(`return document.body.textContent.includes("${tag}폰")`), 40)
     .then(() => check("껐다 켜도 쓴 노트가 남음", true), (error) => check("껐다 켜도 쓴 노트가 남음", false, String(error)));
+  await noProblemShown("다시 켜도 안내 화면이 가리지 않음");
 
   // 6. 다시 연결되면 서버로 간다.
   await serverUp();
