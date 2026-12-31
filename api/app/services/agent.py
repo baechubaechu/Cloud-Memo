@@ -22,15 +22,17 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import or_, select, update
+from sqlalchemy.orm import Session, defer, selectinload
 
 from app.config import settings
 from app.models import AgentLog, AgentToken, AgentWrite, Folder, Note, OAuthToken, Tag, User
+from app.services import vault
 from app.services.locks import FOLDER_LOCK_KEY
 from app.services.scope import limit_to_user
 from app.services.note_names import UNTITLED, free_title, lock_note_names
 from app.services.note_ops import append_text, create_note_record, move_to_trash
+from app.services.search_query import contains
 from app.services.sync import touch_meta, touch_note
 from app.services.versions import maybe_snapshot_before_update
 
@@ -59,17 +61,36 @@ def authenticate(db: Session, bearer: str) -> Optional[AgentToken]:
     """Bearer 값으로 AI 연결을 찾는다. 끊긴 연결·만료된 OAuth 토큰이면 None."""
     now = datetime.now(timezone.utc)
     token: Optional[AgentToken] = None
+    box: Optional[dict] = None
     if bearer.startswith(TOKEN_PREFIX):
         token = db.execute(select(AgentToken).where(AgentToken.token_hash == hash_secret(bearer))).scalar_one_or_none()
+        box = token.vault if token else None
     elif bearer.startswith(OAUTH_ACCESS_PREFIX):
         grant = db.execute(
             select(OAuthToken).where(OAuthToken.access_hash == hash_secret(bearer))
         ).scalar_one_or_none()
         if grant is not None and grant.access_expires_at > now:
             token = db.get(AgentToken, grant.token_id)
+            box = (grant.vault or {}).get("access")
     if token is None or token.revoked_at is not None:
         return None
+    user = db.get(User, token.user_id)
+    try:
+        key = vault.open_lockbox(box, bearer) if user.encrypted else None
+    except vault.VaultError:
+        key = None
+    if user.encrypted and key is None:
+        return None  # 암호화하기 전에 만들어 열쇠를 받지 못한 연결. AI 앱에서 다시 연결해야 한다.
     limit_to_user(db, token.user_id)
+    vault.use(key)
+    if box is None and bearer.startswith(TOKEN_PREFIX):
+        # 이 기능이 생기기 전에 만든 연결. 나중에 암호화를 켤 때 열쇠를 넣어 줄 자리를 만들어 둔다.
+        db.execute(update(AgentToken).where(AgentToken.id == token.id, AgentToken.vault.is_(None)).values(vault=vault.lockbox(bearer, None)))
+        db.commit()
+    if key is not None:
+        from app.services import daily_auto
+
+        daily_auto.make_if_due(db, user)
     return token
 
 
@@ -111,7 +132,10 @@ def record(
 ) -> None:
     """요청 하나를 기록하고 커밋한다 (거절된 요청도 남긴다). 토큰 값·본문은 넣지 않는다."""
     db.rollback()
-    db.add(AgentLog(token_id=token_id, action=action, status=status, note_id=note_id, size=size, detail=detail[:500]))
+    detail = detail[:500]
+    if token_id is not None:
+        detail = vault.seal_text(vault.current_key(), detail)
+    db.add(AgentLog(token_id=token_id, action=action, status=status, note_id=note_id, size=size, detail=detail))
     if token_id is not None and status < 400:
         token = db.get(AgentToken, token_id)
         if token is not None:
@@ -234,13 +258,15 @@ def find_notes(
         )
     )
     text = query.strip()
+    limit = max(1, min(limit, 50))
+    stmt = stmt.options(defer(Note.overlay_strokes)).order_by(Note.updated_at.desc())
     if text:
-        pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        stmt = stmt.where(or_(Note.title.ilike(pattern, escape="\\"), Note.content.ilike(pattern, escape="\\")))
-    stmt = stmt.order_by(Note.updated_at.desc()).limit(max(1, min(limit, 50)))
+        found = [note for note in db.scalars(stmt) if contains(note.title, text) or contains(note.content, text)][:limit]
+    else:
+        found = list(db.scalars(stmt.limit(limit)))
     everything = _all_folders(db, token.user_id)
     out = []
-    for note in db.scalars(stmt):
+    for note in found:
         folder = everything.get(note.folder_id) if note.folder_id else None
         out.append(
             {
@@ -273,7 +299,7 @@ def list_allowed_folders(db: Session, token: AgentToken) -> list[dict]:
 
 
 def _payload_hash(payload: dict) -> str:
-    return hash_secret(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+    return vault.blind(vault.current_key(), hash_secret(json.dumps(payload, ensure_ascii=False, sort_keys=True)))
 
 
 def _check_key(key: str) -> str:
@@ -282,7 +308,7 @@ def _check_key(key: str) -> str:
         raise HTTPException(status_code=422, detail="요청마다 고유 키가 필요합니다 (Idempotency-Key 또는 request_id).")
     if len(key) > MAX_KEY_CHARS:
         raise HTTPException(status_code=422, detail="고유 키가 너무 깁니다.")
-    return key
+    return vault.blind(vault.current_key(), key)
 
 
 def _check_content(content: str) -> None:

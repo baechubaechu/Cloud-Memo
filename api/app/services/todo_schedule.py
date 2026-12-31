@@ -59,9 +59,9 @@ def dated_todos(db: Session, user: User, before: date, notes: list[tuple[date, N
     by_id = {note.id: (day, note) for day, note in notes if day < before}
     if not by_id:
         return []
-    texts = db.execute(select(Note.id, Note.content).where(Note.id.in_(by_id), Note.content.like("%@%"))).all()
+    texts = db.execute(select(Note.id, Note.content).where(Note.id.in_(by_id))).all()
     found: dict[str, DatedTodo] = {}
-    for day, note, content in sorted(((*by_id[note_id], content) for note_id, content in texts), key=lambda row: row[0]):
+    for day, note, content in sorted(((*by_id[note_id], content) for note_id, content in texts if "@" in (content or "")), key=lambda row: row[0]):
         for item in checklist(content or ""):
             when = read_when(item["text"], day)
             if not when or not when.label:

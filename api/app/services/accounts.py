@@ -17,10 +17,10 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Attachment, User
-from app.security import TOKEN_VERSION_KEY, hash_password, token_version_of
+from app.security import MIN_PASSWORD, bump_token_version, hash_password
+from app.services import vault
 
 INVITE_LIFETIME = timedelta(days=7)
-MIN_PASSWORD = 8
 # bcrypt 해시가 아니므로 어떤 비밀번호로도 열리지 않는다.
 NO_PASSWORD = "!"
 # 옛 화면이 이름 자리에 보내던 값. 이름을 비운 것과 같이 주인으로 본다.
@@ -52,12 +52,19 @@ def find_login(db: Session, raw_name: str) -> User | None:
     return db.scalars(select(User).where(func.lower(User.name) == func.lower(name))).first()
 
 
-def set_password(user: User, password: str) -> None:
-    """비밀번호를 바꾸고, 그 전에 로그인한 기기를 모두 내보낸다. 남아 있던 초대 링크도 못 쓰게 한다."""
+def set_password(user: User, password: str, key: bytes | None = None) -> None:
+    """비밀번호를 바꾸고, 그 전에 로그인한 기기를 모두 내보낸다. 남아 있던 초대 링크도 못 쓰게 한다.
+
+    암호화한 계정이면 노트 열쇠(key)를 새 비밀번호로 다시 감싼다. 노트 자체는 그대로다.
+    """
     if len(password) < MIN_PASSWORD:
         raise HTTPException(status_code=422, detail=f"비밀번호는 {MIN_PASSWORD}자 이상으로 정해 주세요.")
+    if user.vault is not None:
+        if key is None:
+            raise vault.VaultError("the key is needed to change the password")
+        user.vault = vault.wrap_with_password(user.vault, key, password)
     user.hashed_password = hash_password(password)
-    user.meta = {**(user.meta or {}), TOKEN_VERSION_KEY: token_version_of(user.meta) + 1}
+    user.meta = bump_token_version(user.meta)
     user.invite_hash = None
     user.invite_expires_at = None
 

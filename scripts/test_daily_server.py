@@ -1,4 +1,4 @@
-"""The server makes the daily note by itself. Uses the API's database directly, with a made-up clock."""
+"""The server makes the daily note by itself, or on the first access when the account is encrypted. Uses the API's database directly, with a made-up clock."""
 import json
 import os
 import sys
@@ -16,10 +16,12 @@ from sqlalchemy import delete, select  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.models import Folder, Note, User  # noqa: E402
 from app.schemas import TemplateOut, TemplateSettings  # noqa: E402
+from app.services import daily_auto, vault  # noqa: E402
 from app.services.daily_auto import NeedsApp, create_due_notes, fill_todos, fill_variables  # noqa: E402
 from app.services.daily_notes import add_carried, add_todo  # noqa: E402
 from app.services.todo_schedule import due_items, reminders  # noqa: E402
 from app.services.templates import load_settings, save_settings  # noqa: E402
+from owner_key import owner_key  # noqa: E402
 
 SEOUL = ZoneInfo("Asia/Seoul")
 
@@ -51,8 +53,29 @@ for text in ("<% tp.date.now() %>", "{{date:Do}}", "{{date:DDDD}}", "{{date+1M}}
         continue
     raise AssertionError(text)
 
+KEY = owner_key()
+opened = vault.using(KEY)  # kept for the whole run
+opened.__enter__()
+daily_auto._RETRY_SECONDS = 0
+
+
+def make_due(session, when):
+    """One look by the server's own loop, then one request of the person at the same time."""
+    ids = select(Note.id).where(Note.user_id == USER_ID)
+    before = set(session.scalars(ids))
+    made = create_due_notes(session, when)
+    if KEY is not None:
+        assert made == [], "the server alone must not touch an encrypted account"
+        daily_auto.app_settings.daily_check_seconds = 30
+        daily_auto.local_now = lambda: when
+        daily_auto.make_if_due(session, session.get(User, USER_ID))
+        made = [note_id for note_id in session.scalars(ids) if note_id not in before]
+    return made
+
+
 db = SessionLocal()
 user = db.scalars(select(User)).first()
+USER_ID = user.id
 saved_meta = dict(user.meta or {})
 folders, notes = [], []
 
@@ -81,7 +104,7 @@ def use(**fields):
 
 
 def run(when):
-    made = [db.get(Note, note_id) for note_id in create_due_notes(db, when)]
+    made = [db.get(Note, note_id) for note_id in make_due(db, when)]
     notes.extend(row.id for row in made)
     return made
 
@@ -105,12 +128,12 @@ try:
 
     # The next day, several checks at once still make one note.
     def check(_):
-        with SessionLocal() as other:
-            return create_due_notes(other, at(2, 4))
+        with vault.using(KEY), SessionLocal() as other:
+            return make_due(other, at(2, 4))
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = [note_id for made_ids in pool.map(check, range(4)) for note_id in made_ids]
-    notes.extend(results)
-    assert len(results) == 1
+    notes.extend(set(results))
+    assert len(set(results)) == 1
 
     # A note made earlier by the person is kept, and does not come back after being deleted.
     own = note("2031-05-03 토", "내가 먼저", daily)

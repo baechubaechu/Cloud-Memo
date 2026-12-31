@@ -15,6 +15,7 @@
    docker compose -f deploy/behind-caddy/docker-compose.yml --env-file deploy/behind-caddy/.env \
      exec memo-api python -m app.scripts.change_password_cli --password '새 비밀번호'
    ```
+   노트를 암호화한 뒤에는 `--recovery-code` 도 있어야 한다. `set-password.sh` 가 둘 다 물어본다.
 4. 기존 Caddy 의 Caddyfile 에 블록을 추가하고 다시 읽힌다 (먼저 백업, `caddy validate`).
    ```
    memo.example.org {

@@ -25,7 +25,9 @@ from sqlalchemy import delete, func, select, update  # noqa: E402
 
 from app.database import SessionLocal  # noqa: E402
 from app.models import AgentToken, Attachment, Folder, Note, NoteVersion, Tag, User  # noqa: E402
+from app.services import vault  # noqa: E402
 from app.services.scope import limit_to_user  # noqa: E402
+from owner_key import owner_key  # noqa: E402
 
 BASE = "http://localhost:8000"
 MARK = "ownersecret" + uuid.uuid4().hex[:8]
@@ -106,21 +108,23 @@ def main() -> None:
         # ---- invite ----
         made = ok(client.post("/api/accounts", headers=owner, json={"name": f"  {NAME} "}))
         account, invite = made["account"], made["invite"]
-        assert account["name"] == NAME and not account["joined"] and account["note_count"] == 1, account
+        assert account["name"] == NAME and not account["joined"] and account["note_count"] == 0, account
         assert client.post("/api/accounts", headers=owner, json={"name": NAME.upper()}).status_code == 409
         assert client.post("/api/accounts", headers=owner, json={"name": "Local"}).status_code == 422
         assert login(client, NAME, "!").status_code == 401  # no password yet
-        assert ok(client.post("/api/auth/invite", json={"invite": invite}))["name"] == NAME
+        assert ok(client.post("/api/auth/invite", json={"invite": invite})) == {"name": NAME, "needs_recovery_code": False}
         assert client.post("/api/auth/invite", json={"invite": "x" * 43}).status_code == 404
         assert client.post("/api/auth/invite/accept", json={"invite": invite, "password": "short"}).status_code == 422
-        friend = bearer(ok(client.post("/api/auth/invite/accept", json={"invite": invite, "password": "friend-pass-1"}))["access_token"])
+        joined = ok(client.post("/api/auth/invite/accept", json={"invite": invite, "password": "friend-pass-1"}))
+        friend, recovery = bearer(joined["access_token"]), joined["recovery_code"]
         assert client.post("/api/auth/invite/accept", json={"invite": invite, "password": "friend-pass-2"}).status_code == 404
         # Having a second user must not break anyone's login. Names ignore case and outer spaces.
         ok(login(client, "local", "1234"))
         ok(login(client, f" {NAME.upper()} ", "friend-pass-1"))
         assert login(client, NAME, "1234").status_code == 401
         assert login(client, "local", "friend-pass-1").status_code == 401
-        assert not ok(client.get("/api/auth/me", headers=friend))["is_owner"]
+        who = ok(client.get("/api/auth/me", headers=friend))
+        assert who["encrypted"] and not who["is_owner"], who
         assert [n["title"] for n in ok(client.get("/api/notes", headers=friend))] == ["처음 오셨나요?"]
 
         for method, path in (("GET", ""), ("POST", ""), ("PATCH", f"/{me['id']}"), ("POST", f"/{account['id']}/invite"), ("DELETE", f"/{account['id']}")):
@@ -139,7 +143,7 @@ def main() -> None:
         connection = ok(client.post("/api/agent-tokens", headers=owner, json={"name": MARK, "folder_ids": [folder["id"]]}))
         ids = {"note_id": note["id"], "folder_id": folder["id"], "tag_id": tag["id"], "attachment_id": file["id"],
                "token_id": connection["id"], "account_id": me["id"]}
-        with SessionLocal() as db:
+        with vault.using(owner_key()), SessionLocal() as db:
             version = db.scalars(select(NoteVersion).where(NoteVersion.note_id == uuid.UUID(note["id"]))).first()
             if version:
                 ids["version_id"] = str(version.id)
@@ -153,7 +157,7 @@ def main() -> None:
         assert ok(client.get("/api/storage/usage", headers=friend))["total_bytes"] == 0
 
         # ---- the session filter alone ----
-        with SessionLocal() as db:
+        with vault.using(None), SessionLocal() as db:
             limit_to_user(db, uuid.UUID(account["id"]))
             assert db.get(Note, uuid.UUID(note["id"])) is None
             for model in (Note, Folder, Tag, Attachment, AgentToken):
@@ -187,7 +191,7 @@ def main() -> None:
         own_note = ok(client.post("/api/notes", headers=friend, json={"title": "mine", "content": "", "folder_id": own_folder["id"]}))
         mine = ok(client.post(f"/api/notes/{own_note['id']}/attachments", headers=friend, files={"file": ("a.txt", b"hello")}))
         with SessionLocal() as db:
-            db.get(Attachment, uuid.UUID(mine["id"])).size_bytes = 500 * 1024 * 1024 - 3
+            db.execute(update(Attachment).where(Attachment.id == uuid.UUID(mine["id"])).values(size_bytes=500 * 1024 * 1024 - 3))
             db.commit()
         full = client.post(f"/api/notes/{own_note['id']}/attachments", headers=friend, files={"file": ("b.txt", b"hello")})
         assert full.status_code == 413 and "500MB" in full.text, full.text
@@ -205,7 +209,12 @@ def main() -> None:
         # A forgotten password: a new link, and the old password works until it is used.
         again = ok(client.post(f"/api/accounts/{account['id']}/invite", headers=owner))["invite"]
         ok(client.get("/api/auth/me", headers=friend))
-        ok(client.post("/api/auth/invite/accept", json={"invite": again, "password": "friend-pass-3"}))
+        assert ok(client.post("/api/auth/invite", json={"invite": again}))["needs_recovery_code"]
+        for code in ("", "0000-0000-0000-0000-0000-0000"):  # the link alone, which the owner has, opens nothing
+            assert client.post("/api/auth/invite/accept", json={"invite": again, "password": "friend-pass-3", "recovery_code": code}).status_code == 400
+        regained = ok(client.post("/api/auth/invite/accept", json={"invite": again, "password": "friend-pass-3", "recovery_code": recovery.lower().replace("-", " ")}))
+        assert "recovery_code" not in regained
+        assert ok(client.get(f"/api/notes/{own_note['id']}", headers=bearer(regained["access_token"])))["title"] == "mine"
         assert client.get("/api/auth/me", headers=friend).status_code == 401
 
         # ---- delete ----

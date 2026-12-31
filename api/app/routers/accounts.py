@@ -16,27 +16,11 @@ from app.database import get_db
 from app.deps import CurrentUser
 from app.models import AgentLog, AgentToken, Attachment, Note, User
 from app.services import accounts
-from app.services.note_ops import create_note_record
 from app.services.storage import KIND_DIRS, THUMBS_DIR, upload_root
 
 router = APIRouter(prefix="/accounts", tags=["accounts"])
 
 Db = Annotated[Session, Depends(get_db)]
-
-WELCOME_TITLE = "처음 오셨나요?"
-WELCOME = """이 노트는 지워도 됩니다.
-
-- 새 노트를 만들어 바로 적으면 저절로 저장됩니다.
-- 줄 앞에 `- [ ]` 를 적으면 할 일이 됩니다.
-- 사진은 끌어다 놓거나 붙여 넣으면 됩니다.
-
-앱처럼 쓰려면 홈 화면에 추가하세요.
-
-- 아이폰, 아이패드: Safari 의 공유 단추를 누르고 "홈 화면에 추가"
-- 갤럭시: Chrome 의 ⋮ 메뉴에서 "홈 화면에 추가"
-
-추가한 앱을 처음 열 때 로그인을 한 번 더 물을 수 있습니다. 이름은 **{name}** 이고, 비밀번호는 방금 정한 것입니다.
-"""
 
 
 def current_owner(me: CurrentUser) -> User:
@@ -115,7 +99,6 @@ def create_account(body: NameBody, db: Db, _: Owner):
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="이미 있는 이름입니다.") from None
-    create_note_record(db, user.id, title=WELCOME_TITLE, content=WELCOME.format(name=user.name), folder_id=None)
     db.commit()
     return InviteOut(account=_out(db, user), invite=token)
 
@@ -136,7 +119,10 @@ def rename_account(account_id: uuid.UUID, body: NameBody, db: Db, _: Owner):
 
 @router.post("/{account_id}/invite", response_model=InviteOut)
 def renew_invite(account_id: uuid.UUID, db: Db, _: Owner):
-    """새 링크. 지금 비밀번호는 새 비밀번호를 정할 때까지 그대로 쓸 수 있다."""
+    """새 링크. 지금 비밀번호는 새 비밀번호를 정할 때까지 그대로 쓸 수 있다.
+
+    이미 들어온 사람이 이 링크로 비밀번호를 바꾸려면 복구 코드가 있어야 한다. 노트를 열 수 있는 것은 그 사람뿐이다.
+    """
     user = _member(db, account_id)
     token = accounts.new_invite(user)
     db.commit()

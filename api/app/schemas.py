@@ -16,6 +16,7 @@ class UserOut(BaseModel):
     email: str
     name: Optional[str] = None
     is_owner: bool = False
+    encrypted: bool = False
 
     model_config = {"from_attributes": True}
 

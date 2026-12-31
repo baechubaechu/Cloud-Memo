@@ -95,12 +95,10 @@ def daily_notes(db: Session, user: User, start: date, end: date) -> list[tuple[d
             folder_id, steps = parents.get(folder_id), steps + 1
         return steps
 
-    years = [str(year) for year in range(start.year, end.year + 1)]
     rows = db.execute(
         select(Note)
         .options(load_only(Note.id, Note.title, Note.folder_id, Note.updated_at))
         .where(Note.user_id == user.id, Note.deleted_at.is_(None))
-        .where(Note.title.op("~")(r"^\s*(" + "|".join(years) + ")"))
     ).scalars()
     best: dict[date, tuple[tuple, Note]] = {}
     for note in rows:

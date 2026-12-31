@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, object_session, relationship
 
 from app.database import Base
+from app.services.vault import EncryptedJSON, EncryptedText, SealedMeta
 
 
 # 세션에 적어 둔 잠긴 폴더 id (services/locks.py). AI 입구처럼 적지 않은 세션에서는 비어 있다.
@@ -52,9 +53,15 @@ class User(Base):
     # 비밀번호를 정하는 한 번 쓰는 링크 (해시로 저장).
     invite_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
     invite_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 비밀번호와 복구 코드로 감싼 노트 열쇠 (services/vault.py). 비어 있으면 노트를 암호화하지 않은 계정이다.
+    vault: Mapped[Optional[dict]] = mapped_column(JSONB(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     meta: Mapped[dict] = mapped_column("metadata_json", JSONB, nullable=False, default=dict)
+
+    @property
+    def encrypted(self) -> bool:
+        return self.vault is not None
 
 
 class Folder(Base):
@@ -67,7 +74,7 @@ class Folder(Base):
         ForeignKey("folders.id", ondelete="SET NULL"),
         nullable=True,
     )
-    name: Mapped[str] = mapped_column(String(512), nullable=False)
+    name: Mapped[str] = mapped_column(EncryptedText, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -97,7 +104,7 @@ class Tag(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
-    name: Mapped[str] = mapped_column(String(128), nullable=False)
+    name: Mapped[str] = mapped_column(EncryptedText, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     meta: Mapped[dict] = mapped_column("metadata_json", JSONB, nullable=False, default=dict)
@@ -116,8 +123,8 @@ class Note(Base):
         nullable=True,
     )
     note_type: Mapped[str] = mapped_column(String(32), server_default="text", default="text")
-    title: Mapped[str] = mapped_column(Text, server_default="", default="")
-    content: Mapped[str] = mapped_column(Text, server_default="", default="")
+    title: Mapped[str] = mapped_column(EncryptedText, server_default="", default="")
+    content: Mapped[str] = mapped_column(EncryptedText, server_default="", default="")
     is_favorite: Mapped[bool] = mapped_column(
         Boolean, server_default=text_default_false(), default=False, nullable=False
     )
@@ -128,12 +135,12 @@ class Note(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_versioned_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    meta: Mapped[dict] = mapped_column("metadata_json", JSONB, nullable=False, default=dict)
+    meta: Mapped[dict] = mapped_column("metadata_json", SealedMeta, nullable=False, default=dict)
     # 본문 위에 떠 있는 자유 그림 레이어의 stroke 들. 각 stroke 는 dict 로
     # { id, tool, color, width, opacity, captureWidth, points: [[x,y], ...] }.
     # 본문 텍스트와 무관하므로 NoteVersion 스냅샷 대상에는 넣지 않는다.
     overlay_strokes: Mapped[list] = mapped_column(
-        JSONB,
+        EncryptedJSON,
         nullable=False,
         default=list,
         server_default=jsonb_default_empty_array(),
@@ -169,8 +176,8 @@ class NoteVersion(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("notes.id", ondelete="CASCADE"))
     version_index: Mapped[int] = mapped_column(Integer, nullable=False)
-    title: Mapped[str] = mapped_column(Text, nullable=False)
-    content: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(EncryptedText, nullable=False)
+    content: Mapped[str] = mapped_column(EncryptedText, nullable=False)
     reason: Mapped[str] = mapped_column(
         "source_kind",
         String(32),
@@ -191,16 +198,17 @@ class Attachment(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"))
     note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("notes.id", ondelete="CASCADE"))
-    original_filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    original_filename: Mapped[str] = mapped_column(EncryptedText, nullable=False)
     storage_path: Mapped[str] = mapped_column(String(1024), nullable=False)
     thumbnail_path: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
     kind: Mapped[str] = mapped_column(String(32), server_default="image", default="image", nullable=False)
     mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
     size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # 암호화한 계정이면 열쇠를 섞은 값 (vault.blind).
     checksum_sha256: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    meta: Mapped[dict] = mapped_column("metadata_json", JSONB, nullable=False, default=dict)
+    meta: Mapped[dict] = mapped_column("metadata_json", SealedMeta, nullable=False, default=dict)
 
     note: Mapped["Note"] = relationship(back_populates="attachments")
 
@@ -243,6 +251,8 @@ class AgentToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 이 연결의 토큰으로만 풀리게 감싼 노트 열쇠 (vault.lockbox).
+    vault: Mapped[Optional[dict]] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
 
 class AgentWrite(Base):
@@ -257,12 +267,13 @@ class AgentWrite(Base):
     kind: Mapped[str] = mapped_column(String(16), nullable=False)  # create | append
     # 노트가 완전히 지워져도 기록은 남긴다 (그래서 FK 를 걸지 않는다).
     note_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    note_title: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    note_title: Mapped[str] = mapped_column(EncryptedText, nullable=False, default="")
     # create: 만든 본문 전체. append: 본문에 실제로 들어간 문자열 그대로 (앞뒤 줄바꿈 포함) — 취소할 때 이 문자열을 찾아 지운다.
-    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    text: Mapped[str] = mapped_column(EncryptedText, nullable=False, default="")
+    # 이 둘도 암호화한 계정이면 열쇠를 섞은 값 (vault.blind).
     idempotency_key: Mapped[str] = mapped_column(String(200), nullable=False)
     payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    response: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    response: Mapped[dict] = mapped_column(EncryptedJSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     undone_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -279,6 +290,7 @@ class AgentLog(Base):
     status: Mapped[int] = mapped_column(Integer, nullable=False)
     note_id: Mapped[Optional[uuid.UUID]] = mapped_column(UUID(as_uuid=True), nullable=True)
     size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # 거절한 까닭에 노트 제목이 들어갈 수 있어 services/agent.py 가 암호화해 넣는다. 인증에 실패한 요청은 열쇠가 없다.
     detail: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
@@ -304,6 +316,8 @@ class OAuthCode(Base):
     redirect_uri: Mapped[str] = mapped_column(Text, nullable=False)
     code_challenge: Mapped[str] = mapped_column(String(128), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # 이 코드로만 풀리게 감싼 노트 열쇠.
+    vault: Mapped[Optional[dict]] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
 
 class OAuthToken(Base):
@@ -318,3 +332,5 @@ class OAuthToken(Base):
     refresh_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
     access_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # {"access": …, "refresh": …}: 각 토큰으로만 풀리게 감싼 노트 열쇠.
+    vault: Mapped[Optional[dict]] = mapped_column(JSONB(none_as_null=True), nullable=True)

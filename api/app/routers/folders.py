@@ -12,6 +12,7 @@ from app.deps import CurrentUser
 from app.models import ARCHIVED_AT_KEY, Folder, Note
 from app.schemas import FolderArchive, FolderArchiveResult, FolderCreate, FolderOut, FolderUpdate
 from app.services import locks
+from app.services.scope import user_of
 from app.services.sync import next_seq, touch_meta, touch_note
 from app.services.note_names import choose_note_title, lock_note_names, name_key
 from app.services.versions import maybe_snapshot_before_update
@@ -36,21 +37,19 @@ def list_folders(db: Db, me: CurrentUser, trash: bool = False):
         q = q.where(Folder.deleted_at.isnot(None))
     else:
         q = q.where(Folder.deleted_at.is_(None))
-    q = q.order_by(Folder.sort_order, Folder.created_at)
-    return list(db.execute(q).scalars().all())
+    # 가져온 폴더는 만든 때가 모두 같다. 이름까지 봐야 순서가 늘 같다.
+    return sorted(db.scalars(q), key=lambda f: (f.sort_order, f.created_at, f.name.casefold()))
 
 
 @router.post("", response_model=FolderOut)
 def create_folder(body: FolderCreate, db: Db, me: CurrentUser):
     locks.require_open(db, body.parent_id)
     lock_note_names(db, me.id)
-    if body.id is not None and (
-        sent_before := db.get(Folder, body.id, execution_options={"include_locked": True, "any_user": True})
-    ) is not None:
-        if sent_before.user_id != me.id:
+    if body.id is not None and (used_by := user_of(db, Folder, body.id)) is not None:
+        if used_by != me.id:
             raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
-        locks.require_open(db, sent_before.id)
-        return sent_before
+        locks.require_open(db, body.id)
+        return db.get(Folder, body.id)
     f = Folder(
         id=body.id or uuid_pkg.uuid4(),
         user_id=me.id,

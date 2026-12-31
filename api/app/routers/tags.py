@@ -11,6 +11,7 @@ from app.deps import CurrentUser
 from app.models import Tag
 from app.schemas import TagCreate, TagOut
 from app.services.note_names import lock_note_names
+from app.services.scope import user_of
 from app.services.sync import touch_meta
 
 router = APIRouter(prefix="/tags", tags=["tags"])
@@ -29,18 +30,17 @@ def _tid(raw: str) -> uuid_pkg.UUID:
 def list_tags(db: Db, me: CurrentUser, trash: bool = False):
     stmt = select(Tag).where(Tag.user_id == me.id)
     stmt = stmt.where(Tag.deleted_at.isnot(None) if trash else Tag.deleted_at.is_(None))
-    stmt = stmt.order_by(Tag.name)
-    rows = db.execute(stmt).scalars().all()
+    rows = sorted(db.scalars(stmt), key=lambda tag: (tag.name.casefold(), tag.name))
     return [TagOut(id=t.id, name=t.name, created_at=t.created_at, deleted_at=t.deleted_at) for t in rows]
 
 
 @router.post("", response_model=TagOut)
 def create_tag(body: TagCreate, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
-    if body.id is not None and (sent_before := db.get(Tag, body.id, execution_options={"any_user": True})) is not None:
-        if sent_before.user_id != me.id:
+    if body.id is not None and (used_by := user_of(db, Tag, body.id)) is not None:
+        if used_by != me.id:
             raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
-        return TagOut.model_validate(sent_before)
+        return TagOut.model_validate(db.get(Tag, body.id))
     row = Tag(id=body.id or uuid_pkg.uuid4(), user_id=me.id, name=body.name.strip(), meta={})
     db.add(row)
     touch_meta(db)

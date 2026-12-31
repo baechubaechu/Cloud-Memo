@@ -12,6 +12,7 @@ import logging
 import re
 import uuid
 from datetime import date, datetime, time, timedelta
+from time import monotonic
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -25,11 +26,12 @@ from app.config import settings as app_settings
 from app.database import SessionLocal
 from app.models import Folder, Note, User
 from app.schemas import CarriedTodos, DailyCarry, DailyNoteResult, TemplateOut, TemplateSettings
+from app.services import vault
 from app.services.daily_notes import add_carried, daily_notes, checklist, existing_daily_note
 from app.services.locks import locked_folder_ids
 from app.services.note_names import choose_note_title, lock_note_names
 from app.services.note_ops import create_note_record
-from app.services.templates import load_settings, save_settings
+from app.services.templates import load_settings, raw_settings, save_settings
 from app.services.todo_dates import read_when, todo_key
 from app.services.todo_schedule import LOOK_BACK as DATED_LOOK_BACK, dated_keys, todos_for
 from app.services.wikilinks import FolderRef, LinkIndex, NoteRef
@@ -205,38 +207,84 @@ def _due(settings: TemplateSettings, now: datetime) -> TemplateOut | None:
     return None if last is not None and last >= now.date() else template
 
 
-def create_due_notes(db: Session, now: datetime) -> list[uuid.UUID]:
-    """만들 시각이 지났는데 아직 없는 오늘 노트를 만든다. now 는 DAILY_TIMEZONE 의 시각."""
-    made = []
-    for user_id in db.scalars(select(User.id)).all():
-        user = db.get(User, user_id)
-        if _due(load_settings(db, user), now) is None:
-            continue
-        lock_note_names(db, user_id)
-        settings = load_settings(db, user)
-        template = _due(settings, now)
+def _make_due_note(db: Session, user: User, now: datetime) -> uuid.UUID | None:
+    """만들 시각이 지났는데 아직 없으면 오늘 노트를 만든다. 커밋하거나 되돌리므로 다른 바꿀 것이 없는 세션에서 부른다."""
+    lock_note_names(db, user.id)
+    settings = load_settings(db, user)
+    template = _due(settings, now)
+    try:
         if template is None:
-            db.rollback()
-            continue
-        try:
-            title, content = render_daily(db, user, settings, template, now)
-            # 이미 있는 노트는 표시해 두고 오늘은 다시 보지 않는다. 지우더라도 저절로 다시 생기지 않는다.
-            if existing_daily_note(db, user, now.date(), title, template.target_folder_id):
-                save_settings(user, settings.model_copy(update={"daily_created_on": now.date()}))
-                db.commit()
+            return None
+        title, content = render_daily(db, user, settings, template, now)
+        # 이미 있는 노트는 표시해 두고 오늘은 다시 보지 않는다. 지우더라도 저절로 다시 생기지 않는다.
+        if existing_daily_note(db, user, now.date(), title, template.target_folder_id):
+            save_settings(user, settings.model_copy(update={"daily_created_on": now.date()}))
+            db.commit()
+            return None
+        content, carried = fill_todos(db, user, now.date(), content, carry=template.daily_carry, today=now.date())
+        result = make_daily_note(
+            db, user, settings, template, day=now.date(), title=title, content=content,
+            folder_id=template.target_folder_id, carried=carried, auto=True, is_today=True,
+        )
+        return result.note_id if result.created else None
+    except (NeedsApp, HTTPException):
+        # 코드가 든 템플릿이거나 폴더가 지워졌다. 앱이 만들거나 알린다.
+        return None
+    finally:
+        db.rollback()
+
+
+def create_due_notes(db: Session, now: datetime) -> list[uuid.UUID]:
+    """암호화하지 않은 계정의 오늘 노트. 암호화한 계정은 서버 혼자 열 수 없어 make_if_due 가 맡는다. now 는 DAILY_TIMEZONE 의 시각."""
+    made = []
+    with vault.using(None):
+        for user_id in db.scalars(select(User.id).where(User.vault.is_(None))).all():
+            user = db.get(User, user_id)
+            if _due(load_settings(db, user), now) is None:
                 continue
-            content, carried = fill_todos(db, user, now.date(), content, carry=template.daily_carry, today=now.date())
-            result = make_daily_note(
-                db, user, settings, template, day=now.date(), title=title, content=content,
-                folder_id=template.target_folder_id, carried=carried, auto=True, is_today=True,
-            )
-            if result.created:
-                made.append(result.note_id)
-        except (NeedsApp, HTTPException):
-            # 코드가 든 템플릿이거나 폴더가 지워졌다. 앱이 만들거나 알린다.
-            db.rollback()
-    db.rollback()
+            lock_note_names(db, user_id)
+            db.refresh(user)
+            if user.encrypted:  # 그 사이 켰다
+                db.rollback()
+                continue
+            note_id = _make_due_note(db, user, now)
+            if note_id is not None:
+                made.append(note_id)
+        db.rollback()
     return made
+
+
+# 앱만 채울 수 있는 템플릿이면 요청마다 다시 해 보지 않고 이만큼 쉰다.
+_RETRY_SECONDS = 30
+_resting: dict[uuid.UUID, float] = {}
+
+
+def make_if_due(db: Session, user: User) -> None:
+    """암호화한 계정의 오늘 노트: 만들 시각이 지난 뒤 앱, 위젯, AI 가운데 하나가 처음 접속할 때 만든다.
+
+    그 요청을 처리하기 전에 만들므로 접속한 쪽에는 처음부터 있던 것으로 보인다. 열쇠가 정해진 뒤, 잠긴 폴더를
+    가리기 전에 부른다. 실패해도 그 요청은 막지 않는다. 만들지 못한 까닭이 사라지면 다음 접속 때 만들어진다.
+    """
+    if app_settings.daily_check_seconds <= 0:
+        return
+    try:
+        now = local_now()
+        # 요청마다 부르므로, 확인만 할 때는 설정을 모두 해석하지 않는다.
+        raw = raw_settings(user)
+        template = next((t for t in raw.get("templates", []) if t.get("daily") and t.get("daily_auto")), None)
+        if template is None or (raw.get("daily_created_on") or "") >= now.date().isoformat():
+            return
+        if monotonic() < _resting.get(user.id, 0):
+            return
+        if _due(TemplateSettings.model_validate(raw), now) is None:
+            return
+        _resting[user.id] = monotonic() + _RETRY_SECONDS
+        note_id = _make_due_note(db, user, now)
+        if note_id is not None:
+            log.info("created the daily note %s", note_id)
+    except Exception:
+        db.rollback()
+        log.exception("daily note on first access failed")
 
 
 def open_today(db: Session, user: User, now: datetime) -> Note | None:

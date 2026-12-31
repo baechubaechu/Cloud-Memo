@@ -114,12 +114,22 @@ jobs:
         run: bash scripts/test-live.sh
         env:
           TEST_DATABASE_URL: postgresql://memo:memo@localhost:5432/memo
+      - name: The same tests with encrypted notes
+        run: |
+          PGPASSWORD=memo createdb -h localhost -U memo memo_encrypted
+          bash scripts/test-live.sh
+        env:
+          ENCRYPTED: "1"
+          TEST_DATABASE_URL: postgresql://memo:memo@localhost:5432/memo_encrypted
 
   editor:
     needs: changes
     if: needs.changes.outputs.editor == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # Long enough to become the key of encrypted notes (docs/ENCRYPTION.md).
+      INITIAL_USER_PASSWORD: throwaway-1234
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -145,5 +155,5 @@ jobs:
         run: node scripts/test_graph_browser.cjs
       - name: Swiping the sidebar, the right panel and the calendar
         run: node scripts/test_swipe_browser.cjs
-      - name: Inviting someone, switching accounts on one device, deleting an account
+      - name: Inviting someone, encryption, switching accounts on one device, deleting an account
         run: node scripts/test_accounts_browser.cjs

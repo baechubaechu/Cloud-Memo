@@ -11,7 +11,7 @@ set -euo pipefail
 #   bash scripts/dev-linux.sh test    # 오프라인 테스트 + (API 가 떠 있으면) 실제 API 테스트
 #   bash scripts/dev-linux.sh check   # 타입 검사 + 프로덕션 빌드 (web/.next 를 같이 쓰므로 'down' 후 실행)
 #
-# 로컬 전용 테스트 값만 쓴다 (memo/memo DB, 비밀번호 1234). 실제 VPS DB 에는 연결하지 않는다.
+# 로컬 전용 테스트 값만 쓴다 (memo/memo DB, 비밀번호는 따로 정하지 않으면 1234). 실제 VPS DB 에는 연결하지 않는다.
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 API_DIR="$REPO_ROOT/api"
@@ -30,7 +30,7 @@ export EXPORT_DIR="$REPO_ROOT/data/exports"
 export BACKUP_DIR="$REPO_ROOT/data/backups"
 export CORS_ORIGINS="http://localhost:3000,http://127.0.0.1:3000"
 export INITIAL_USER_EMAIL="admin@local"
-export INITIAL_USER_PASSWORD="1234"
+export INITIAL_USER_PASSWORD="${INITIAL_USER_PASSWORD:-1234}"
 export MAX_UPLOAD_MB="25"
 
 start_postgres() {
@@ -102,7 +102,7 @@ cmd_up() {
   if ! curl -fs http://localhost:3000 >/dev/null 2>&1; then
     echo "==> 웹 시작 (http://localhost:3000, 자동 로그인)"
     (cd "$WEB_DIR" && NEXT_PUBLIC_API_URL="http://localhost:8000" NEXT_PUBLIC_DEV_AUTOLOGIN=1 \
-      NEXT_PUBLIC_DEV_PASSWORD=1234 nohup npx next dev -H 127.0.0.1 -p 3000 \
+      NEXT_PUBLIC_DEV_PASSWORD="$INITIAL_USER_PASSWORD" nohup npx next dev -H 127.0.0.1 -p 3000 \
       >"$LOG_DIR/web.log" 2>&1 & echo $! >"$LOG_DIR/web.pid")
   fi
   wait_http http://localhost:3000 웹

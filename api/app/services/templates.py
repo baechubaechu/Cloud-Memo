@@ -7,13 +7,19 @@ from sqlalchemy.orm import Session
 
 from app.models import Folder, User
 from app.schemas import TemplateSettings
+from app.services import vault
 
 KEY = "note_templates"
 
 
+def raw_settings(user: User) -> dict:
+    """템플릿과 거기 적힌 할 일은 노트와 같이 암호화한다. 사용자 행은 열쇠를 정하기 전에 읽으므로 여기서 푼다."""
+    return vault.open_json(vault.current_key(), (user.meta or {}).get(KEY, {}))
+
+
 def load_settings(db: Session, user: User) -> TemplateSettings:
     db.refresh(user, attribute_names=["meta"])
-    return TemplateSettings.model_validate((user.meta or {}).get(KEY, {}))
+    return TemplateSettings.model_validate(raw_settings(user))
 
 
 def require_folder(db: Session, user_id: uuid.UUID, folder_id: uuid.UUID | None):
@@ -35,4 +41,4 @@ def live_folder_ids(db: Session, user_id: uuid.UUID, folder_ids: list[uuid.UUID]
 
 
 def save_settings(user: User, settings: TemplateSettings):
-    user.meta = {**(user.meta or {}), KEY: settings.model_dump(mode="json")}
+    user.meta = {**(user.meta or {}), KEY: vault.seal_json(vault.current_key(), settings.model_dump(mode="json"))}

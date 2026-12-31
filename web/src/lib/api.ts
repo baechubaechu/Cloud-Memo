@@ -9,7 +9,7 @@ const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "")
 ).replace(/\/$/, "");
 
-export type Me = { id: string; email: string; name: string | null; is_owner: boolean };
+export type Me = { id: string; email: string; name: string | null; is_owner: boolean; encrypted: boolean };
 
 export type Account = {
   id: string;
@@ -392,16 +392,31 @@ const jsonBody = (method: string, body: unknown): RequestInit => ({
 
 /** 초대 링크가 누구의 것인지. 끝난 링크면 실패한다. */
 async function readInvite(invite: string) {
-  return fetchJson("/api/auth/invite", jsonBody("POST", { invite })) as Promise<{ name: string }>;
+  return fetchJson("/api/auth/invite", jsonBody("POST", { invite })) as Promise<{ name: string; needs_recovery_code: boolean }>;
 }
 
-async function acceptInvite(invite: string, password: string) {
-  return fetchJson("/api/auth/invite/accept", jsonBody("POST", { invite, password })) as Promise<{ access_token: string }>;
+/** 처음이면 복구 코드가 함께 온다 (다시 볼 수 없다). 쓰던 계정의 비밀번호를 다시 정할 때는 복구 코드를 보내야 한다. */
+async function acceptInvite(invite: string, password: string, recoveryCode = "") {
+  return fetchJson("/api/auth/invite/accept", jsonBody("POST", { invite, password, recovery_code: recoveryCode })) as Promise<{ access_token: string; recovery_code?: string }>;
 }
 
 /** 다른 기기는 모두 로그아웃된다. 이 기기는 돌려받은 토큰을 쓴다. */
 async function changePassword(token: string, current: string, password: string) {
   return fetchJson("/api/auth/password", jsonBody("POST", { current, password }), token) as Promise<{ access_token: string }>;
+}
+
+// 노트 암호화 (docs/ENCRYPTION.md). 켜거나 끄면 다른 기기는 모두 로그아웃되고, 이 기기는 돌려받은 토큰을 쓴다.
+async function encryptionStatus(token: string) {
+  return fetchJson("/api/auth/encryption", {}, token) as Promise<{ on: boolean; must_reconnect: string[] }>;
+}
+async function turnEncryptionOn(token: string, current: string) {
+  return fetchJson("/api/auth/encryption", jsonBody("POST", { current }), token) as Promise<{ access_token: string; recovery_code: string }>;
+}
+async function turnEncryptionOff(token: string, current: string) {
+  return fetchJson("/api/auth/encryption/off", jsonBody("POST", { current }), token) as Promise<{ access_token: string }>;
+}
+async function renewRecoveryCode(token: string, current: string) {
+  return fetchJson("/api/auth/recovery-code", jsonBody("POST", { current }), token) as Promise<{ recovery_code: string }>;
 }
 
 // 계정 관리: 주인만 쓸 수 있다.
@@ -837,6 +852,10 @@ export const api = {
   readInvite,
   acceptInvite,
   changePassword,
+  encryptionStatus,
+  turnEncryptionOn,
+  turnEncryptionOff,
+  renewRecoveryCode,
   listAccounts,
   createAccount,
   renameAccount,

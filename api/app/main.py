@@ -1,14 +1,17 @@
 import asyncio
+import logging
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import assert_production_safe, settings
 from app.database import MAX_REQUESTS_AT_ONCE
 from app.request_limit import RequestLimit
 from app.routers import accounts, agent, attachments, auth, calendar, exports, folders, graph, imports, locks, mcp, notes, oauth, search, shortcuts, storage, sync, tags, templates
 from app.services import daily_auto
+from app.services.vault import VaultClosed, VaultScope
 
 # APP_ENV=production 일 때 약한 기본값(JWT_SECRET 등)을 fail-fast 로 잡아낸다.
 assert_production_safe()
@@ -24,6 +27,18 @@ async def lifespan(_app: FastAPI):
             await task
 
 
+class _HideQuery(logging.Filter):
+    """접속 기록에 찾은 말(?q=…)이 남지 않게 주소의 물음표 뒤를 지운다."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            client, method, path, *rest = record.args
+            record.args = (client, method, str(path).split("?")[0], *rest)
+        return True
+
+
+logging.getLogger("uvicorn.access").addFilter(_HideQuery())
+
 app = FastAPI(title="Cloud Memo API", version="0.2.0", lifespan=lifespan)
 
 app.add_middleware(
@@ -33,6 +48,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(VaultClosed)
+def sign_in_again(_: Request, error: VaultClosed):
+    logging.getLogger(__name__).warning("a request was cut off: %s", error)
+    return JSONResponse({"detail": "Token no longer valid"}, status_code=401)
 
 
 @app.middleware("http")
@@ -45,6 +66,9 @@ async def no_store_api_responses(request, call_next):
     if request.url.path.startswith(("/api/", "/mcp", "/oauth/")):
         response.headers["Cache-Control"] = "no-store"
     return response
+
+
+app.add_middleware(VaultScope)
 
 
 # 마지막에 더해 가장 바깥에서 줄을 세운다.

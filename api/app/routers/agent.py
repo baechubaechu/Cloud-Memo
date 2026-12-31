@@ -32,7 +32,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import CurrentUser
 from app.models import AgentLog, AgentToken, AgentWrite, Folder, OAuthToken
-from app.services import agent as agent_service
+from app.services import agent as agent_service, vault
 
 router = APIRouter(tags=["agent"])
 
@@ -301,6 +301,7 @@ def create_token(body: AgentTokenCreate, db: Db, me: CurrentUser):
         token_hash=agent_service.hash_secret(secret),
         allowed_folder_ids=[str(f) for f in dict.fromkeys(body.folder_ids)],
         read_all=body.read_all,
+        vault=vault.lockbox(secret, vault.current_key()),
     )
     db.add(token)
     db.commit()
@@ -349,6 +350,7 @@ def revoke_token(token_id: str, db: Db, me: CurrentUser):
         raise HTTPException(status_code=404, detail="Not found")
     if token.revoked_at is None:
         token.revoked_at = datetime.now(timezone.utc)
+    token.vault = None
     db.execute(delete(OAuthToken).where(OAuthToken.token_id == token.id))
     db.commit()
     db.refresh(token)
@@ -413,7 +415,7 @@ def list_log(db: Db, me: CurrentUser, limit: int = Query(default=100, ge=1, le=5
             "status": row.status,
             "note_id": str(row.note_id) if row.note_id else None,
             "size": row.size,
-            "detail": row.detail,
+            "detail": vault.open_text(vault.current_key(), row.detail),
         }
         for row in rows
     ]

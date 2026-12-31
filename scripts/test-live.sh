@@ -8,6 +8,8 @@
 # It creates the database `memo_test_<pid>`, starts the API on 127.0.0.1:8000 against it,
 # runs the live API tests and the offline tests, then stops the API and drops the database.
 #
+# ENCRYPTED=1 runs the same tests against an account with encrypted notes (docs/ENCRYPTION.md).
+#
 # CI: set TEST_DATABASE_URL to an empty database you already have; nothing is created or dropped.
 set -euo pipefail
 
@@ -61,6 +63,7 @@ export DAILY_CHECK_SECONDS=0
 export GOOGLE_TEST_BASE="http://127.0.0.1:8765"
 
 (cd api && "$PY" -m alembic upgrade head >"$LOG_DIR/alembic.log" 2>&1 && "$PY" -m app.bootstrap >/dev/null)
+if [[ -n "${ENCRYPTED:-}" ]]; then "$PY" scripts/owner_key.py; echo "The notes of the owner are encrypted."; fi
 (cd api && exec "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$LOG_DIR/api.log" 2>&1) &
 API_PID=$!
 for _ in $(seq 60); do curl -sf -m 2 http://127.0.0.1:8000/api/health >/dev/null 2>&1 && break; sleep 0.5; done
@@ -74,7 +77,7 @@ run() {
 }
 
 cd scripts
-for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_daily_server test_shortcuts_api test_agent_api test_agent_full_access test_locked_folders test_folder_archive test_graph_api test_obsidian_import test_calendar test_google_account test_many_requests test_accounts test_auth; do
+for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_daily_server test_shortcuts_api test_agent_api test_agent_full_access test_locked_folders test_folder_archive test_graph_api test_obsidian_import test_calendar test_google_account test_many_requests test_accounts test_auth test_encryption; do
   run "$t" "$PY" "$t.py"
 done
 # These import the app without a database server.

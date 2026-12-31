@@ -31,13 +31,17 @@ from app.models import Attachment, Folder, Note, Tag
 from app.services import locks
 from app.services.accounts import check_upload_room
 from app.services.note_names import UNTITLED, lock_note_names, name_key
+from app.services.scope import user_of
 from app.services.storage import (
     build_attachment_path,
     build_thumbnail_path,
     resolve_storage_path,
+    stored_size,
+    write_stored,
     write_thumbnail_jpeg,
 )
 from app.services.sync import next_seq, remove_tombstone, touch_meta
+from app.services.vault import blind, current_key
 from app.services.versions import maybe_snapshot_before_update
 from app.services.wikilinks import FolderRef, encode_part, folder_path
 
@@ -397,25 +401,26 @@ def import_attachment(
         raise HTTPException(status_code=413, detail="File too large")
     if hashlib.sha256(data).hexdigest() != sha256:
         raise HTTPException(status_code=422, detail="checksum mismatch")
-    existing = db.get(Attachment, attachment_id, execution_options={"any_user": True})
-    if existing is not None:
-        if existing.user_id != me.id or existing.note_id != n.id:
+    key = current_key()
+    used_by = user_of(db, Attachment, attachment_id)
+    if used_by is not None:
+        existing = db.get(Attachment, attachment_id) if used_by == me.id else None
+        if existing is None or existing.note_id != n.id:
             raise HTTPException(status_code=409, detail="attachment id in use")
         target = resolve_storage_path(existing.storage_path)
         if not target.is_file():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+            write_stored(target, data, key)
         return {"id": str(existing.id), "created": False}
 
     check_upload_room(db, me, len(data))
     mime = _MIME.guess_type(name)[0] or "application/octet-stream"
     kind = "image" if mime.startswith("image/") else "audio" if mime.startswith("audio/") else "attachment"
-    storage_key, abs_path, _ = build_attachment_path(n.id, name, kind)
-    abs_path.write_bytes(data)
+    storage_key, abs_path, _ = build_attachment_path(n.id, None if key else name, kind)
+    write_stored(abs_path, data, key)
     thumbnail_key = None
     if kind == "image":
         thumbnail_key, thumb_abs = build_thumbnail_path(n.id, attachment_id)
-        if not write_thumbnail_jpeg(data, thumb_abs):
+        if not write_thumbnail_jpeg(data, thumb_abs, key):
             thumbnail_key = None
     db.add(
         Attachment(
@@ -428,7 +433,7 @@ def import_attachment(
             kind=kind,
             mime_type=mime,
             size_bytes=len(data),
-            checksum_sha256=sha256,
+            checksum_sha256=blind(key, sha256),
             created_at=datetime.now(timezone.utc),
             meta={META_KEY: {"vault": vault, "path": path}},
         )
@@ -454,7 +459,7 @@ def status(db: Db, me: CurrentUser, vault: Annotated[str, Query(min_length=1)]):
             if not source or a.deleted_at is not None or a.id not in linked:
                 continue
             stored = resolve_storage_path(a.storage_path)
-            ok = stored.is_file() and stored.stat().st_size == a.size_bytes
+            ok = stored.is_file() and stored_size(stored, current_key()) == a.size_bytes
             # 여러 노트가 같은 파일을 쓰면 노트마다 사본이 있다. 하나라도 빠지면 실패로 본다.
             files[source["path"]] = files.get(source["path"], True) and ok
     return StatusOut(

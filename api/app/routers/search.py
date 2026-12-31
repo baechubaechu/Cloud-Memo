@@ -1,6 +1,6 @@
 """Top-level search router.
 
-ILIKE-based across:
+Looks in (services/search_query.py):
 - note title
 - note body
 - tag names
@@ -14,15 +14,15 @@ from __future__ import annotations
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, defer, selectinload
 
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import Attachment, Note, Tag
+from app.models import Note
 from app.routers.notes import list_item
 from app.schemas import SearchHit, SearchMatch
-from app.services.search_query import find_matches, like_pattern, split_query
+from app.services.search_query import find_matches, note_matches, split_query
 
 router = APIRouter(tags=["search"])
 
@@ -52,37 +52,8 @@ def search(
             stmt = stmt.where(Note.is_archived.is_(False))
 
     if text_q:
-        like = like_pattern(text_q)
-        attachment_match = (
-            select(Attachment.note_id)
-            .where(Attachment.deleted_at.is_(None))
-            .where(Attachment.original_filename.ilike(like, escape="\\"))
-        )
-        text_tag_match = (
-            select(Note.id).join(Note.tags).where(Tag.deleted_at.is_(None)).where(Tag.name.ilike(like, escape="\\"))
-        )
-        stmt = stmt.where(
-            or_(
-                Note.title.ilike(like, escape="\\"),
-                Note.content.ilike(like, escape="\\"),
-                Note.id.in_(attachment_match),
-                Note.id.in_(text_tag_match),
-            )
-        )
-
-    for tok in tag_tokens:
-        tag_like = like_pattern(tok)
-        one_tag_match = (
-            select(Note.id)
-            .join(Note.tags)
-            .where(Tag.deleted_at.is_(None))
-            .where(Tag.name.ilike(tag_like, escape="\\"))
-        )
-        stmt = stmt.where(Note.id.in_(one_tag_match))
-
-    stmt = stmt.order_by(Note.updated_at.desc()).limit(limit)
-
-    rows = list(db.execute(stmt).unique().scalars().all())
+        stmt = stmt.options(selectinload(Note.attachments))
+    rows = [n for n in db.scalars(stmt.order_by(Note.updated_at.desc())) if note_matches(n, tag_tokens, text_q)][:limit]
     hits = []
     for note in rows:
         found, count = find_matches(note.content, text_q) if text_q else ([], 0)

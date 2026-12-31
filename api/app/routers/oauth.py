@@ -31,6 +31,7 @@ from app.config import settings
 from app.database import get_db
 from app.models import AgentToken, OAuthClient, OAuthCode, OAuthToken, User
 from app.security import create_consent_ticket, read_consent_ticket, token_version_of
+from app.services import encryption, vault
 from app.services.agent import OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, hash_secret
 from app.services.throttle import check_login
 
@@ -207,7 +208,7 @@ def _login_page(client: OAuthClient, fields: dict[str, str], error: str = "", st
     )
 
 
-def _connection_page(db: Session, client: OAuthClient, fields: dict[str, str], user: User, error: str = "", status: int = 200) -> HTMLResponse:
+def _connection_page(db: Session, client: OAuthClient, fields: dict[str, str], user: User, key: Optional[bytes], error: str = "", status: int = 200) -> HTMLResponse:
     """2단계: 그 사람의 연결 가운데 하나를 고른다."""
     connections = db.scalars(
         select(AgentToken)
@@ -222,7 +223,7 @@ def _connection_page(db: Session, client: OAuthClient, fields: dict[str, str], u
     options = "".join(
         f'<option value="{t.id}">{html.escape(t.name)} — 폴더 {len(t.allowed_folder_ids or [])}곳</option>' for t in connections
     )
-    ticket = create_consent_ticket(str(user.id), _request_key(fields), token_version=token_version_of(user.meta))
+    ticket = create_consent_ticket(str(user.id), _request_key(fields), token_version=token_version_of(user.meta), vault_key=vault.for_token(key, str(user.id)))
     return _page(
         _intro(client, fields, error)
         + "<p>고른 연결에 정해 둔 폴더 안에서 노트를 읽고, 쓰고, 고칠 수 있게 됩니다.</p>"
@@ -292,22 +293,24 @@ def authorize_submit(
         # 로그인과 같은 잠금을 쓴다 — 이 화면이 비밀번호 대입의 우회로가 되지 않게.
         try:
             user = check_login(db, username, password)
+            key = encryption.key_from_password(user, password) if user else None
         except HTTPException as locked:
             return _login_page(client, fields, str(locked.detail), locked.status_code, username)
         if user is None:
             return _login_page(client, fields, "이름이나 비밀번호가 맞지 않습니다.", 401, username)
-        return _connection_page(db, client, fields, user)
+        return _connection_page(db, client, fields, user, key)
 
     claims = read_consent_ticket(ticket, _request_key(fields))
     user = db.get(User, uuid.UUID(claims[0])) if claims else None
-    if user is None or token_version_of(user.meta) != claims[1]:
+    key = vault.from_token(claims[2], claims[0]) if claims else None
+    if user is None or token_version_of(user.meta) != claims[1] or (user.encrypted and key is None):
         return _login_page(client, fields, "시간이 지났습니다. 다시 확인해 주세요.", 401)
     try:
         token = db.get(AgentToken, uuid.UUID(connection))
     except ValueError:
         token = None
     if token is None or token.user_id != user.id or token.revoked_at is not None:
-        return _connection_page(db, client, fields, user, "고른 AI 연결을 찾을 수 없습니다.", 400)
+        return _connection_page(db, client, fields, user, key, "고른 AI 연결을 찾을 수 없습니다.", 400)
 
     code = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
@@ -320,6 +323,7 @@ def authorize_submit(
             redirect_uri=redirect_uri,
             code_challenge=code_challenge,
             expires_at=now + CODE_TTL,
+            vault=vault.lockbox(code, key),
         )
     )
     db.commit()
@@ -345,7 +349,7 @@ def _oauth_error(error: str, description: str = "", status: int = 400) -> JSONRe
     return JSONResponse(content, status_code=status, headers={"Cache-Control": "no-store"})
 
 
-def _issue(db: Session, client_id: str, token_id, replace: Optional[OAuthToken] = None) -> JSONResponse:
+def _issue(db: Session, client_id: str, token_id, key: Optional[bytes], replace: Optional[OAuthToken] = None) -> JSONResponse:
     access = OAUTH_ACCESS_PREFIX + secrets.token_urlsafe(32)
     refresh = OAUTH_REFRESH_PREFIX + secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)
@@ -359,6 +363,7 @@ def _issue(db: Session, client_id: str, token_id, replace: Optional[OAuthToken] 
             access_hash=hash_secret(access),
             refresh_hash=hash_secret(refresh),
             access_expires_at=now + ACCESS_TTL,
+            vault={"access": vault.lockbox(access, key), "refresh": vault.lockbox(refresh, key)},
         )
     )
     db.commit()
@@ -372,6 +377,21 @@ def _issue(db: Session, client_id: str, token_id, replace: Optional[OAuthToken] 
         },
         headers={"Cache-Control": "no-store"},
     )
+
+
+def _key_for(db: Session, connection: AgentToken, box: Optional[dict], secret: str) -> tuple[bool, Optional[bytes]]:
+    """(계속해도 되는지, 노트 열쇠). 암호화한 계정인데 이 비밀값에 열쇠가 없으면 사용자가 다시 승인해야 한다.
+
+    사용자 행을 잠가, 그 사이 암호화를 켜면서 새 토큰만 열쇠를 못 받는 일이 없게 한다.
+    """
+    user = db.execute(select(User).where(User.id == connection.user_id).with_for_update().execution_options(populate_existing=True)).scalar_one()
+    if not user.encrypted:
+        return True, None
+    try:
+        key = vault.open_lockbox(box, secret)
+    except vault.VaultError:
+        key = None
+    return key is not None, key
 
 
 @router.post("/oauth/token")
@@ -391,6 +411,7 @@ def token_endpoint(
             return _oauth_error("invalid_grant", "unknown or used code")
         # 코드는 한 번만 쓸 수 있다 — 검사 결과와 상관없이 먼저 지운다.
         stored = (row.client_id, row.token_id, row.redirect_uri, row.code_challenge, row.expires_at)
+        box = row.vault
         db.delete(row)
         db.commit()
         stored_client, token_id, stored_redirect, challenge, expires_at = stored
@@ -402,7 +423,10 @@ def token_endpoint(
         connection = db.get(AgentToken, token_id)
         if connection is None or connection.revoked_at is not None:
             return _oauth_error("invalid_grant", "connection was revoked")
-        return _issue(db, client_id, token_id)
+        allowed, key = _key_for(db, connection, box, code)
+        if not allowed:
+            return _oauth_error("invalid_grant", "approve the connection again")
+        return _issue(db, client_id, token_id, key)
     if grant_type == "refresh_token":
         row = (
             db.execute(select(OAuthToken).where(OAuthToken.refresh_hash == hash_secret(refresh_token))).scalar_one_or_none()
@@ -416,5 +440,10 @@ def token_endpoint(
             db.delete(row)
             db.commit()
             return _oauth_error("invalid_grant", "connection was revoked")
-        return _issue(db, row.client_id, row.token_id, replace=row)
+        db.execute(select(User.id).where(User.id == connection.user_id).with_for_update())
+        db.refresh(row)
+        allowed, key = _key_for(db, connection, (row.vault or {}).get("refresh"), refresh_token)
+        if not allowed:
+            return _oauth_error("invalid_grant", "approve the connection again")
+        return _issue(db, row.client_id, row.token_id, key, replace=row)
     return _oauth_error("unsupported_grant_type")

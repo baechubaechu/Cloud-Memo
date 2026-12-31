@@ -28,9 +28,25 @@ _LENGTH = 160
 _ATTACHMENT_URL_RE = re.compile(r"\]\(attachment://[^)\s]*\)")
 
 
-def like_pattern(text: str) -> str:
-    r"""`text` 가 들어 있는지 보는 LIKE 무늬. 글자 그대로의 `%` 와 `_` 를 찾는다 (escape="\\" 와 함께 쓴다)."""
-    return "%" + re.sub(r"([\\%_])", r"\\\1", text) + "%"
+def contains(text: str | None, wanted: str) -> bool:
+    return wanted.lower() in (text or "").lower()
+
+
+def note_matches(note, tag_tokens: list[str], text: str) -> bool:
+    """제목, 본문, 태그 이름, 첨부 파일 이름 가운데 하나에 text 가 있고, 태그 토큰마다 맞는 태그가 있는지.
+
+    저장된 글은 암호문이라 DB 가 찾을 수 없다. 읽은 노트를 여기서 견준다. 제목부터 봐서 대개는 일찍 끝난다.
+    """
+    names = [tag.name for tag in note.tags if tag.deleted_at is None]
+    if not all(any(contains(name, token) for name in names) for token in tag_tokens):
+        return False
+    return (
+        not text
+        or contains(note.title, text)
+        or any(contains(name, text) for name in names)
+        or contains(note.content, text)
+        or any(contains(a.original_filename, text) for a in note.attachments if a.deleted_at is None)
+    )
 
 
 def find_matches(content: str, text: str) -> tuple[list[tuple[int, str]], int]:

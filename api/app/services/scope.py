@@ -4,12 +4,14 @@ API 는 저마다 `user_id == me.id` 를 확인한다. 하나라도 빠뜨리면
 요청인지 정해지는 순간(app/deps.py, routers/agent.py) 세션에 적어 두고, 그 세션의 모든 ORM 조회·수정·삭제에
 조건을 덧붙인다. 새로 만든 API 에서 확인을 잊어도 다른 사람의 것은 "없는 것" 이 된다.
 
-id 가 이미 쓰이고 있는지처럼 전체를 봐야 하는 조회만 `.execution_options(any_user=True)` 를 붙인다.
-그 결과를 응답에 실으면 안 된다.
+id 가 이미 쓰이고 있는지처럼 전체를 봐야 하는 조회만 `.execution_options(any_user=True)` 를 붙인다. 행 전체를
+읽지 않고 세거나 id 만 본다. 다른 사람의 글은 열쇠가 달라 읽는 순간 오류가 난다.
 """
 from __future__ import annotations
 
 import uuid
+
+from typing import Optional
 
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, with_loader_criteria
@@ -41,3 +43,8 @@ def _only_own(state) -> None:
         *(with_loader_criteria(model, model.user_id == user_id) for model in OWNED),
         with_loader_criteria(NoteVersion, NoteVersion.note_id.in_(own_notes)),
     )
+
+
+def user_of(db: Session, model, row_id: uuid.UUID) -> Optional[uuid.UUID]:
+    """기기가 정해 보낸 id 가 이미 쓰이고 있으면 그 행의 주인. 잠긴 폴더에 있어도 본다."""
+    return db.scalar(select(model.user_id).where(model.id == row_id).execution_options(any_user=True, include_locked=True))

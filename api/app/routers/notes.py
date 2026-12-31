@@ -15,13 +15,12 @@ Path scheme:
 """
 from __future__ import annotations
 
-import re
 import uuid as uuid_pkg
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, defer, selectinload
 
 from app.database import get_db
@@ -43,7 +42,8 @@ from app.schemas import (
     TagOut,
 )
 from app.services.locks import require_note_open
-from app.services.search_query import split_query as _split_query
+from app.services.scope import user_of
+from app.services.search_query import note_matches, split_query
 from app.services.storage import resolve_storage_path
 from app.services.note_ops import create_note_record
 from app.services.note_names import UNTITLED, choose_note_title, free_title, lock_note_names, name_key
@@ -198,11 +198,12 @@ def _sync_tags(note: Note, tag_ids: list[uuid_pkg.UUID], db: Session):
 # ---------------- listing ----------------
 
 
-def _base_list_stmt(user_id: uuid_pkg.UUID, *, trash: bool, archived: Optional[bool]):
-    # 목록 응답은 제목·메타·태그만 쓴다. 본문과 그림 stroke 는 읽지 않는다.
+def _base_list_stmt(user_id: uuid_pkg.UUID, *, trash: bool, archived: Optional[bool], with_text: bool = False):
+    # 목록 응답은 제목·메타·태그만 쓴다. 본문은 글로 찾을 때만 읽고, 그림 stroke 는 읽지 않는다.
+    text = [selectinload(Note.attachments)] if with_text else [defer(Note.content)]
     stmt = (
         select(Note)
-        .options(selectinload(Note.tags), defer(Note.content), defer(Note.overlay_strokes))
+        .options(selectinload(Note.tags), defer(Note.overlay_strokes), *text)
         .where(Note.user_id == user_id)
     )
     stmt = stmt.where(Note.deleted_at.isnot(None) if trash else Note.deleted_at.is_(None))
@@ -227,55 +228,26 @@ def list_notes(
 ):
     if trash:
         _purge_expired_trash(db, me.id)
-    stmt = _base_list_stmt(me.id, trash=trash, archived=archived)
+    tag_tokens, text_q = split_query(q.strip()) if q else ([], "")
+    stmt = _base_list_stmt(me.id, trash=trash, archived=archived, with_text=bool(text_q))
     if folder_id:
         stmt = stmt.where(Note.folder_id == _uid(folder_id))
     if tag_id:
         stmt = stmt.join(Note.tags).where(Tag.id == _uid(tag_id))
     if favorite:
         stmt = stmt.where(Note.is_favorite.is_(True))
-    if q and len(q.strip()) >= 1:
-        tag_tokens, text_q = _split_query(q.strip())
-        if text_q:
-            like = f"%{text_q}%"
-            attachment_match = (
-                select(Attachment.note_id)
-                .where(Attachment.deleted_at.is_(None))
-                .where(Attachment.original_filename.ilike(like))
-            )
-            text_tag_match = (
-                select(Note.id).join(Note.tags).where(Tag.deleted_at.is_(None)).where(Tag.name.ilike(like))
-            )
-            stmt = stmt.where(
-                or_(
-                    Note.title.ilike(like),
-                    Note.content.ilike(like),
-                    Note.id.in_(attachment_match),
-                    Note.id.in_(text_tag_match),
-                )
-            )
-        for tok in tag_tokens:
-            tag_like = f"%{tok}%"
-            one_tag_match = (
-                select(Note.id)
-                .join(Note.tags)
-                .where(Tag.deleted_at.is_(None))
-                .where(Tag.name.ilike(tag_like))
-            )
-            stmt = stmt.where(Note.id.in_(one_tag_match))
-
     if trash:
         stmt = stmt.order_by(Note.deleted_at.desc())
     else:
         stmt = stmt.order_by(Note.is_favorite.desc(), Note.updated_at.desc())
-    rows = list(db.execute(stmt).unique().scalars().all())
-    return [list_item(n) for n in rows]
+    rows = db.execute(stmt).unique().scalars().all()
+    return [list_item(n) for n in rows if note_matches(n, tag_tokens, text_q)]
 
 
 @router.post("", response_model=NoteDetail)
 def create_note(body: NoteCreate, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
-    if body.id is not None and db.get(Note, body.id, execution_options={"include_locked": True, "any_user": True}) is not None:
+    if body.id is not None and user_of(db, Note, body.id) is not None:
         require_note_open(db, body.id, me.id)
         # 같은 요청이 다시 왔다 (첫 응답을 기기가 받지 못함). 그 사이 고쳤거나 지웠어도 그대로 둔다.
         sent_before = _load_with_relations(db, body.id, me.id, include_trashed=True)
@@ -414,8 +386,7 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
             .execution_options(include_locked=True)
         )]
         # 잠긴 폴더의 노트에 있는 링크도 함께 고쳐야 나중에 열었을 때 끊어져 있지 않다.
-        # 링크 해석에는 모든 노트의 제목·위치가 필요하지만(같은 제목이 여럿이면 고치지
-        # 않는다), 본문은 링크가 있는 노트만 읽는다.
+        # 링크 해석에는 모든 노트의 제목·위치가 필요하다 (같은 제목이 여럿이면 고치지 않는다).
         refs = db.execute(
             select(Note.id, Note.title, Note.folder_id).where(Note.user_id == me.id, Note.deleted_at.is_(None))
             .execution_options(include_locked=True)
@@ -428,14 +399,10 @@ def update_note(body: NoteUpdate, note_id: Annotated[str, Path()], db: Db, me: C
             ],
             link_folders,
         )
-        link_sources = list(db.scalars(
-            select(Note).where(
-                Note.user_id == me.id,
-                Note.deleted_at.is_(None),
-                Note.content.contains("[[", autoescape=True),
-            )
+        link_sources = [note for note in db.scalars(
+            select(Note).where(Note.user_id == me.id, Note.deleted_at.is_(None)).options(defer(Note.overlay_strokes))
             .execution_options(include_locked=True)
-        ))
+        ) if "[[" in (note.content or "")]
     content_changed = "content" in data and data["content"] is not None and data["content"] != n.content
     if merged and content_changed:
         # 병합 결과가 이상할 때 되돌릴 수 있게 병합 직전 상태를 반드시 남긴다.
@@ -596,10 +563,9 @@ def list_backlinks(note_id: Annotated[str, Path()], db: Db, me: CurrentUser):
             Note.user_id == me.id,
             Note.deleted_at.is_(None),
             Note.id != n.id,
-            Note.content.contains("[[", autoescape=True),
         )
-        .order_by(Note.title)
     ).all()
+    rows = sorted((row for row in rows if "[[" in (row.content or "")), key=lambda row: name_key(row.title))
     out: list[BacklinkOut] = []
     for other_id, other_title, content, source_folder in rows:
         for index, line in enumerate((content or "").split("\n")):

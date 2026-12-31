@@ -7,6 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import { afterLoginPath } from "@/lib/appLinks";
 import { useAuth } from "@/app/providers";
 import { offlineStore } from "@/lib/offlineStore";
+import { RecoveryCode } from "@/components/memo/RecoveryCode";
 import { clearRecent } from "@/components/memo/quickOpen";
 import { clearStoredTabs } from "@/components/memo/useNoteTabs";
 
@@ -33,7 +34,10 @@ export default function LoginPage() {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   // 초대 링크로 들어왔을 때. name 은 서버가 확인해 준 뒤에 채워진다.
-  const [invite, setInvite] = useState<{ token: string; name: string | null } | null>(null);
+  const [invite, setInvite] = useState<{ token: string; name: string | null; needsCode: boolean } | null>(null);
+  const [typedCode, setTypedCode] = useState("");
+  // 처음 비밀번호를 정한 뒤 한 번 보여 주는 복구 코드. 적어 두었다고 하면 들어간다.
+  const [recovery, setRecovery] = useState<{ code: string; go: () => Promise<void> } | null>(null);
   const [repeat, setRepeat] = useState("");
   // 다른 계정으로 바꾸려는데 앞 계정의 못 보낸 변경이 남아 있을 때.
   const [leftover, setLeftover] = useState<{ count: number; go: () => Promise<void> } | null>(null);
@@ -126,9 +130,9 @@ export default function LoginPage() {
     setName(lastName());
     const inviteToken = inviteOf(window.location.hash);
     if (inviteToken) {
-      setInvite({ token: inviteToken, name: null });
+      setInvite({ token: inviteToken, name: null, needsCode: false });
       void api.readInvite(inviteToken).then(
-        (found) => setInvite({ token: inviteToken, name: found.name }),
+        (found) => setInvite({ token: inviteToken, name: found.name, needsCode: found.needs_recovery_code }),
         (e) => setError(e instanceof ApiError ? e.message : "서버에 연결할 수 없습니다. 잠시 뒤 링크를 다시 열어 주세요."),
       );
     }
@@ -193,19 +197,22 @@ export default function LoginPage() {
     if (invite) {
       if (password.length < MIN_PASSWORD) return setError(`비밀번호는 ${MIN_PASSWORD}자 이상으로 정해 주세요.`);
       if (password !== repeat) return setError("두 칸의 비밀번호가 서로 다릅니다.");
+      if (invite.needsCode && !typedCode.trim()) return setError("처음 시작할 때 받은 복구 코드를 적어 주세요.");
     }
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       if (invite) {
-        const { access_token } = await api.acceptInvite(invite.token, password);
+        const { access_token, recovery_code } = await api.acceptInvite(invite.token, password, typedCode);
         rememberName(invite.name ?? "");
         // 링크는 방금 끝났다. 다음에 막혀도 로그인 화면으로 이어지게 한다.
         // 처음이면 안내 노트 하나뿐이다. 빈 화면 대신 그것을 연다.
         const notes = await api.listNotes(access_token, {}).catch(() => []);
         window.history.replaceState(null, "", notes.length === 1 ? `/login?note=${notes[0].id}` : "/login");
-        await enter(access_token, password, false);
+        const go = () => enter(access_token, password, false);
+        if (recovery_code) setRecovery({ code: recovery_code, go });
+        else await go();
       } else await signIn(name, password, keep);
     } catch (e: unknown) {
       setError(e instanceof ApiError ? e.message : e instanceof TypeError ? "서버에 연결할 수 없습니다." : String(e));
@@ -227,10 +234,10 @@ export default function LoginPage() {
           </h1>
           <p className="text-sm text-ink-900/60">
             {invite
-              ? invite.name ? "앞으로 쓸 비밀번호를 정하면 바로 시작합니다." : error ? "" : "링크를 확인하고 있습니다."
+              ? recovery ? "시작하기 전에 하나만 보관해 주세요." : invite.name ? (invite.needsCode ? "새 비밀번호를 정해 주세요." : "앞으로 쓸 비밀번호를 정하면 바로 시작합니다.") : error ? "" : "링크를 확인하고 있습니다."
               : needsUnlock ? "이 기기에 보관한 노트를 열려면 비밀번호를 입력하세요." : "이름과 비밀번호를 입력하세요."}
           </p>
-          {invite?.name && token ? (
+          {invite?.name && token && !recovery ? (
             <p className="text-xs text-amber-700">이 기기는 이미 로그인되어 있습니다. 계속하면 그 계정에서 나가고 {invite.name} 님의 계정으로 바뀝니다.</p>
           ) : null}
           {showDevBanner ? (
@@ -240,7 +247,17 @@ export default function LoginPage() {
           ) : null}
         </header>
 
-        {leftover ? (
+        {recovery && !leftover ? (
+          <div className="space-y-4 text-sm">
+            <p className="leading-6">노트는 비밀번호로 잠가 저장합니다. 서버를 관리하는 사람도 저장된 내용을 읽을 수 없는 대신, 비밀번호를 잊었을 때 대신 열어 줄 수도 없습니다.</p>
+            <RecoveryCode code={recovery.code} name={invite?.name ?? ""} />
+            {error ? <p role="alert" className="text-red-600">{error}</p> : null}
+            <button type="button" disabled={busy} className={`${BUTTON} bg-ink-900 text-white hover:bg-black`}
+              onClick={() => { setBusy(true); setError(null); void recovery.go().catch((e) => setError(String(e))).finally(() => setBusy(false)); }}>
+              보관했습니다. 메모 열기
+            </button>
+          </div>
+        ) : leftover ? (
           <div className="space-y-4 text-sm">
             <p role="alert" className="leading-6">
               이 기기에 앞서 쓰던 계정의 보내지 못한 변경이 {leftover.count}개 있습니다. 계속하면 지워지고 되살릴 수 없습니다.
@@ -284,7 +301,16 @@ export default function LoginPage() {
                 <span className="font-medium text-ink-900/80">한 번 더 입력</span>
                 <input type="password" className={FIELD} autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
               </label>
-            ) : (
+            ) : null}
+            {invite?.needsCode ? (
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium text-ink-900/80">복구 코드</span>
+                <input type="text" className={`${FIELD} font-mono`} autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                  aria-describedby="recovery-hint" value={typedCode} onChange={(e) => setTypedCode(e.target.value)} />
+                <span id="recovery-hint" className="block text-xs text-ink-900/55">처음 시작할 때 보관한 글자 24개입니다. 노트가 이 코드로 열립니다.</span>
+              </label>
+            ) : null}
+            {invite ? null : (
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-0.5 h-4 w-4" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
                 <span>

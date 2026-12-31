@@ -147,6 +147,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | 자동 저장 (debounce 900ms) | ✅ |
 | 옵시디언 풍 라이브 마크다운 | ✅ 커서가 닿은 기호만 원문으로 보임. 표는 칸에서 바로 고침 — [`docs/EDITOR.md`](./docs/EDITOR.md) |
 | 폴더 / 태그 | ✅ 드래그앤드롭 이동 |
+| 노트 암호화 | ✅ 계정마다 자기 비밀번호로 잠가 저장. DB 와 백업을 열어도 읽을 수 없음 — [`docs/ENCRYPTION.md`](./docs/ENCRYPTION.md) |
 | 비밀번호로 여는 잠금 폴더 | ✅ 하위 폴더까지 목록·검색·AI 에서 숨김 — [`docs/LOCKED_FOLDERS.md`](./docs/LOCKED_FOLDERS.md) |
 | 즐겨찾기 / 아카이브 | ✅ 아카이브는 폴더째 넣고 꺼내기, 아카이브 안에서만 검색 |
 | 삭제 → 휴지통 | ✅ 30일 동안 되살리기 가능, 이후 자동으로 완전 삭제. 휴지통에서 바로 완전 삭제·비우기 |

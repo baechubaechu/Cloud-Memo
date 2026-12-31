@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User
 from app.security import decode_token_claims, token_version_of, unlock_token_valid
-from app.services import locks
+from app.services import daily_auto, locks, vault
 from app.services.scope import limit_to_user
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
@@ -23,7 +23,7 @@ def get_current_user(
     claims = decode_token_claims(token)
     if not claims:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-    sub, token_version = claims
+    sub, token_version, wrapped_key = claims
 
     try:
         uid = uuid.UUID(sub)
@@ -37,6 +37,13 @@ def get_current_user(
     if token_version != token_version_of(row.meta):
         raise HTTPException(status_code=401, detail="Token no longer valid")
     limit_to_user(db, row.id)
+    key = vault.from_token(wrapped_key, sub) if row.encrypted else None
+    if row.encrypted and key is None:
+        # 암호화를 켜기 전에 로그인한 기기. 비밀번호를 다시 받아야 노트를 열 수 있다.
+        raise HTTPException(status_code=401, detail="Token no longer valid")
+    vault.use(key)
+    if key is not None:
+        daily_auto.make_if_due(db, row)
     # 잠금을 풀지 않은 요청에는 이 세션의 어떤 조회에도 잠긴 폴더의 내용이 나오지 않는다.
     stored = (row.meta or {}).get(locks.PASSWORD_KEY) or {}
     unlocked = bool(x_folder_unlock and stored) and unlock_token_valid(x_folder_unlock, sub, stored.get("version"))

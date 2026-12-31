@@ -32,7 +32,7 @@ def note_graph(db: Db, me: CurrentUser):
     ).all()
     index = LinkIndex([NoteRef(*row) for row in notes], [FolderRef(*row) for row in folders])
     sources = db.execute(
-        select(Note.id, Note.folder_id, Note.content).where(*live, Note.content.contains("[[", autoescape=True))
+        select(Note.id, Note.folder_id, Note.content).where(*live)
     ).all()
     links = {
         (source_id, found[0].id)

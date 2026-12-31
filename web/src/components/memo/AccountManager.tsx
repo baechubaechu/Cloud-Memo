@@ -1,6 +1,6 @@
 "use client";
 
-// 계정 창: 누구나 자기 비밀번호를 바꾸고, 서버 주인은 사람을 초대하고 관리한다 (docs/ACCOUNTS.md).
+// 계정 창: 누구나 자기 비밀번호와 복구 코드를 바꾸고, 서버 주인은 사람을 초대하고 관리한다 (docs/ACCOUNTS.md).
 
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/app/providers";
@@ -8,6 +8,7 @@ import { inviteLink, MIN_PASSWORD } from "@/lib/account";
 import { ApiError, api, type Account, type Me } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
 import { IconX } from "./Icons";
+import { RecoveryCode } from "./RecoveryCode";
 import { useModalDialog } from "./useModalDialog";
 import { formatBytes } from "./utils";
 
@@ -25,6 +26,13 @@ function statusOf(account: Account): string {
   return [use, link].filter(Boolean).join(" · ");
 }
 
+type VaultJob = "on" | "off" | "code";
+const VAULT_JOBS: Record<VaultJob, { open: string; run: string; about: string }> = {
+  on: { open: "암호화 켜기", run: "모든 노트 암호화하기", about: "노트가 많으면 몇 초 걸립니다. 그동안 이 창을 닫지 마세요. 다른 기기에서는 다시 로그인해야 합니다." },
+  off: { open: "암호화 끄기", run: "암호화 풀기", about: "모든 노트가 서버에 그대로 읽히는 글로 돌아갑니다. 다른 기기에서는 다시 로그인해야 합니다." },
+  code: { open: "복구 코드 새로 만들기", run: "새 코드 만들기", about: "앞서 받은 복구 코드는 못 쓰게 됩니다." },
+};
+
 type Editing = { id: string; kind: "rename" | "delete"; text: string };
 
 export function AccountManager({ token, onMe, onClose }: { token: string; onMe: (me: Me) => void; onClose: () => void }) {
@@ -32,9 +40,13 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
   const [me, setMe] = useState<Me | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [newName, setNewName] = useState("");
-  const [link, setLink] = useState<{ name: string; url: string } | null>(null);
+  const [link, setLink] = useState<{ name: string; url: string; needsCode?: boolean } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [password, setPassword] = useState({ current: "", next: "", repeat: "" });
+  // 암호화 칸: 무엇을 하려는지와 확인용 비밀번호.
+  const [vaultJob, setVaultJob] = useState<{ kind: VaultJob; password: string } | null>(null);
+  const [mustReconnect, setMustReconnect] = useState<string[]>([]);
+  const [recoveryCode, setRecoveryCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -45,6 +57,7 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
     setMe(mine);
     onMe(mine);
     if (mine.is_owner) setAccounts(await api.listAccounts(token));
+    if (!mine.encrypted) setMustReconnect((await api.encryptionStatus(token)).must_reconnect);
   }, [onMe, token]);
   useEffect(() => { load().catch((e) => setError(message(e))); }, [load]);
 
@@ -69,7 +82,7 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
   });
   const renew = (account: Account) => run(async () => {
     const made = await api.renewInvite(token, account.id);
-    setLink({ name: account.name ?? "", url: inviteLink(made.invite) });
+    setLink({ name: account.name ?? "", url: inviteLink(made.invite), needsCode: account.joined });
     await load();
     return "";
   });
@@ -106,6 +119,26 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
     return "비밀번호를 바꿨습니다. 다른 기기에서는 다시 로그인해야 합니다.";
   });
 
+  const runVaultJob = (job: { kind: VaultJob; password: string }) => run(async () => {
+    if (job.kind === "code") {
+      setRecoveryCode((await api.renewRecoveryCode(token, job.password)).recovery_code);
+      setVaultJob(null);
+      return "";
+    }
+    // 이 순간에 보내던 편집은 거절될 수 있다. 모두 보낸 뒤에 한다.
+    if (await offlineStore.countUnsent()) throw new ApiError("아직 서버에 보내지 못한 변경이 있습니다. 모두 저장된 뒤에 다시 눌러 주세요.", 0, null);
+    if (job.kind === "on") {
+      const made = await api.turnEncryptionOn(token, job.password);
+      setRecoveryCode(made.recovery_code);
+      setToken(made.access_token);
+    } else {
+      setRecoveryCode("");
+      setToken((await api.turnEncryptionOff(token, job.password)).access_token);
+    }
+    setVaultJob(null);
+    return job.kind === "on" ? "모든 노트를 암호화했습니다. 복구 코드를 보관해 주세요." : "암호화를 껐습니다.";
+  });
+
   const passwordField = (key: keyof typeof password, label: string, autoComplete: string) => (
     <label className="block text-[13px] font-medium text-ink-900/80">
       {label}
@@ -125,7 +158,7 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
           {me?.is_owner ? (
             <section aria-labelledby="account-people">
               <h3 id="account-people" className="text-sm font-semibold">함께 쓰는 사람</h3>
-              <p className="mt-1 text-xs leading-5 text-ink-900/65">이름을 적으면 초대 링크가 나옵니다. 받은 사람은 링크를 열어 비밀번호만 정하면 됩니다. 서로의 노트는 보이지 않습니다.</p>
+              <p className="mt-1 text-xs leading-5 text-ink-900/65">이름을 적으면 초대 링크가 나옵니다. 받은 사람은 링크를 열어 비밀번호만 정하면 됩니다. 서로의 노트는 보이지 않고, 저장된 글은 암호화되어 서버를 관리하는 나도 읽을 수 없습니다.</p>
               <form className="mt-2 flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void invite(); }}>
                 <label className="min-w-0 flex-1 text-[13px] font-medium text-ink-900/80">
                   초대할 사람의 이름
@@ -140,7 +173,7 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
                     <input readOnly aria-label="초대 링크" value={link.url} onFocus={(event) => event.target.select()} className={`${FIELD} mt-0 flex-1`} />
                     <button type="button" disabled={busy} className={PRIMARY} onClick={() => void copy()}>복사</button>
                   </div>
-                  <p className="mt-1.5 text-xs leading-5 text-ink-900/65">7일 안에 한 번만 쓸 수 있습니다. 이 창을 닫으면 다시 볼 수 없으니 지금 복사해 주세요.</p>
+                  <p className="mt-1.5 text-xs leading-5 text-ink-900/65">7일 안에 한 번만 쓸 수 있습니다. 이 창을 닫으면 다시 볼 수 없으니 지금 복사해 주세요.{link.needsCode ? " 새 비밀번호를 정하려면 그 사람이 받은 복구 코드가 있어야 합니다." : ""}</p>
                 </div>
               ) : null}
               <ul className="mt-3 divide-y divide-ink-900/10 border-t border-ink-900/10">
@@ -176,6 +209,46 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
                   </li>
                 ))}
               </ul>
+            </section>
+          ) : null}
+          {me ? (
+            <section aria-labelledby="account-encryption">
+              <h3 id="account-encryption" className="text-sm font-semibold">노트 암호화 · {me.encrypted ? "켜짐" : "꺼짐"}</h3>
+              <p className="mt-1 text-xs leading-5 text-ink-900/65">
+                {me.encrypted
+                  ? "노트와 첨부를 내 비밀번호로 잠가 저장합니다. 서버를 관리하는 사람도 저장된 내용을 읽을 수 없습니다. 비밀번호를 잊으면 복구 코드가 있어야 합니다."
+                  : "켜면 노트와 첨부를 비밀번호로 잠가 저장합니다. 검색, 오늘 노트, 알림, AI 연결은 그대로 됩니다. 비밀번호와 복구 코드를 모두 잃으면 노트를 되살릴 수 없습니다."}
+              </p>
+              {!me.encrypted && mustReconnect.length ? (
+                <p className="mt-1 text-xs leading-5 text-amber-800">
+                  켜고 나면 AI 앱에서 다시 연결해야 하는 것: {mustReconnect.join(", ")}. 켜기 전에 그 AI로 노트를 한 번 읽게 하면 다시 연결하지 않아도 됩니다.
+                </p>
+              ) : null}
+              {recoveryCode ? <div className="mt-2"><RecoveryCode code={recoveryCode} name={me.name ?? ""} /></div> : null}
+              {vaultJob ? (
+                <form className="mt-2 rounded-md bg-black/5 p-3" onSubmit={(event) => { event.preventDefault(); void runVaultJob(vaultJob); }}>
+                  <p className="text-xs leading-5 text-ink-900/75">{VAULT_JOBS[vaultJob.kind].about}</p>
+                  <input type="text" autoComplete="username" value={me.name ?? ""} readOnly hidden />
+                  <label className="mt-2 block text-[13px] font-medium text-ink-900/80">
+                    확인을 위한 비밀번호
+                    <input autoFocus type="password" autoComplete="current-password" value={vaultJob.password} className={FIELD}
+                      onChange={(event) => { setVaultJob({ ...vaultJob, password: event.target.value }); setError(null); }} />
+                  </label>
+                  <div className="mt-2 flex justify-end gap-2">
+                    <button type="button" disabled={busy} className={PLAIN} onClick={() => setVaultJob(null)}>취소</button>
+                    <button type="submit" disabled={busy || !vaultJob.password} className={PRIMARY}>{busy ? "하는 중…" : VAULT_JOBS[vaultJob.kind].run}</button>
+                  </div>
+                </form>
+              ) : (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {(me.encrypted ? (me.is_owner ? ["code", "off"] as const : ["code"] as const) : ["on"] as const).map((kind) => (
+                    <button key={kind} type="button" disabled={busy} className={PLAIN}
+                      onClick={() => { setVaultJob({ kind, password: "" }); setError(null); setNotice(""); }}>
+                      {VAULT_JOBS[kind].open}
+                    </button>
+                  ))}
+                </div>
+              )}
             </section>
           ) : null}
           <section aria-labelledby="account-password">

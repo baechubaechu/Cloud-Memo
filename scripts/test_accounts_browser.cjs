@@ -1,4 +1,4 @@
-// 초대 링크로 들어와 쓰기, 한 기기에서 계정 바꾸기, 비밀번호 바꾸기, 계정 지우기를 진짜 브라우저에서 해 본다.
+// 초대 링크로 들어와 쓰기, 복구 코드, 암호화 켜고 끄기, 한 기기에서 계정 바꾸기, 비밀번호 바꾸기, 계정 지우기를 진짜 브라우저에서 해 본다.
 // API 와 웹이 떠 있어야 하고, 시험용 DB 에서만 돌린다.
 //   bash scripts/dev-linux.sh up && node scripts/test_accounts_browser.cjs
 const assert = require("node:assert/strict");
@@ -26,7 +26,7 @@ async function api(token, path, method = "GET", body) {
 }
 
 async function main() {
-  const owner = await login("local", PASSWORD);
+  let owner = await login("local", PASSWORD);
   const secret = await api(owner, "/notes", "POST", { title: OWNER_NOTE, content: "주인만 보는 글" });
   const browser = await chromium.launch();
   const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -77,6 +77,11 @@ async function main() {
     await fields.nth(0).fill(FRIEND_PASSWORD);
     await fields.nth(1).fill(FRIEND_PASSWORD);
     await phone.getByRole("button", { name: "시작하기" }).click();
+    // 복구 코드를 보관해야 들어간다.
+    const code = await phone.getByTestId("recovery-code").innerText();
+    assert.match(code, /^([0-9A-Z]{4}-){5}[0-9A-Z]{4}$/);
+    await shot(phone, "2b-recovery");
+    await phone.getByRole("button", { name: "보관했습니다. 메모 열기" }).click();
     // 노트가 하나뿐인 첫날에는 안내 노트가 바로 열린다.
     await phone.getByText("앱처럼 쓰려면 홈 화면에 추가하세요.").waitFor();
     assert.equal(await phone.getByText(OWNER_NOTE).count(), 0, "주인의 노트가 보이지 않는다");
@@ -131,6 +136,15 @@ async function main() {
     await dialog.getByRole("heading", { name: `계정 · ${NAME}` }).waitFor();
     assert.equal(await dialog.getByText("함께 쓰는 사람").count(), 0);
 
+    // 새 복구 코드를 만들면 앞의 것은 끝난다. 끄는 것은 초대받은 사람에게 없다.
+    await dialog.getByText("노트 암호화 · 켜짐").waitFor();
+    assert.equal(await dialog.getByRole("button", { name: "암호화 끄기" }).count(), 0);
+    await dialog.getByRole("button", { name: "복구 코드 새로 만들기" }).click();
+    await dialog.getByLabel("확인을 위한 비밀번호").fill(FRIEND_PASSWORD);
+    await dialog.getByRole("button", { name: "새 코드 만들기" }).click();
+    const newCode = await dialog.getByTestId("recovery-code").innerText();
+    assert.notEqual(newCode, code);
+
     // 비밀번호를 바꾸면 이 기기는 그대로 쓰고, 옛 비밀번호는 끝난다.
     await dialog.getByLabel("지금 비밀번호").fill(FRIEND_PASSWORD);
     await dialog.getByLabel("새 비밀번호 (8자 이상)").fill("changed-password-2");
@@ -143,6 +157,47 @@ async function main() {
     assert.equal(await login(NAME, FRIEND_PASSWORD), null);
     assert.ok(await login(NAME, "changed-password-2"));
 
+    // 비밀번호를 잊으면 새 링크와 복구 코드로 다시 정한다.
+    await boss.reload();
+    dialog = await account(boss);
+    await dialog.getByRole("listitem").filter({ hasText: NAME }).getByRole("button", { name: "비밀번호 다시 정하기" }).click();
+    await dialog.getByText("그 사람이 받은 복구 코드가 있어야 합니다.").waitFor();
+    const again = await open({ ...devices["iPhone 13"], defaultBrowserType: undefined });
+    await again.goto(await dialog.getByLabel("초대 링크", { exact: true }).inputValue(), { waitUntil: "networkidle" });
+    for (const field of await again.locator('input[type="password"]').all()) await field.fill("forgotten-password-3");
+    await again.getByLabel("복구 코드").fill(code);
+    await again.getByRole("button", { name: "시작하기" }).click();
+    await again.getByText("복구 코드가 맞지 않습니다.").waitFor();
+    await shot(again, "4b-forgotten");
+    await again.getByLabel("복구 코드").fill(newCode.toLowerCase());
+    await again.getByRole("button", { name: "시작하기" }).click();
+    await again.getByText("앱처럼 쓰려면 홈 화면에 추가하세요.").waitFor();
+
+    // 주인이 지금 있는 노트를 암호화하고, 되돌린다. 짧은 비밀번호로는 켤 수 없다.
+    if (PASSWORD.length >= 8 && !(await api(owner, "/auth/me")).encrypted) {
+      await boss.keyboard.press("Escape");
+      const bossToken = () => boss.evaluate(() => window.localStorage.getItem("cloud_memo_token"));
+      const run = async (openLabel, doLabel, done) => {
+        await dialog.getByRole("button", { name: openLabel }).click();
+        await dialog.getByLabel("확인을 위한 비밀번호").fill(PASSWORD);
+        await shot(boss, doLabel === "암호화 풀기" ? "6-off" : "6-on");
+        await dialog.getByRole("button", { name: doLabel }).click();
+        await dialog.getByText(done).waitFor();
+      };
+      dialog = await account(boss);
+      await run("암호화 켜기", "모든 노트 암호화하기", "모든 노트를 암호화했습니다.");
+      await dialog.getByTestId("recovery-code").waitFor();
+      await dialog.getByText("노트 암호화 · 켜짐").waitFor();
+      await shot(boss, "7-encrypted");
+      assert.equal((await api(await bossToken(), `/notes/${secret.id}`)).content, "주인만 보는 글");
+      await boss.reload();
+      await boss.getByText(OWNER_NOTE).first().waitFor();
+      dialog = await account(boss);
+      await run("암호화 끄기", "암호화 풀기", "암호화를 껐습니다.");
+      await dialog.getByText("노트 암호화 · 꺼짐").waitFor();
+      owner = await login("local", PASSWORD);
+    }
+
     // 주인이 지운다. 이름을 정확히 적어야 한다.
     await boss.reload();
     dialog = await account(boss);
@@ -154,8 +209,8 @@ async function main() {
     await row.getByRole("button", { name: "계정 지우기" }).click();
     await dialog.getByText("계정과 노트를 지웠습니다.").waitFor();
     friendId = null;
-    assert.equal(await login(NAME, "changed-password-2"), null);
-    console.log("PASS: 초대, 계정 바꾸기, 비밀번호, 지우기");
+    assert.equal(await login(NAME, "forgotten-password-3"), null);
+    console.log("PASS: 초대, 암호화, 계정 바꾸기, 비밀번호, 지우기");
   } finally {
     await browser.close();
     if (friendId) await api(owner, `/accounts/${friendId}`, "DELETE", { name: NAME });
