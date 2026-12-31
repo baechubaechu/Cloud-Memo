@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import User
 from app.security import decode_token_claims, token_version_of, unlock_token_valid
-from app.services import locks
+from app.services import locks, push
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
 
@@ -40,6 +40,7 @@ def get_current_user(
     unlocked = bool(x_folder_unlock and stored) and unlock_token_valid(x_folder_unlock, sub, stored.get("version"))
     db.info["unlock_token_valid"] = unlocked
     locks.apply_scope(db, row, unlocked=unlocked)
+    push.plan_if_stale(db, row)
     return row
 
 
