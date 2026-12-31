@@ -81,9 +81,9 @@ done
 for t in test_todo_dates test_backlinks test_template_variables test_wikilink_paths test_search_snippets; do
   run "$t" env -u DATABASE_URL "$PY" "$t.py"
 done
-# test_editor_browser.cjs, test_sidebar_select.cjs and test_graph_browser.cjs need the web app too: `dev-linux.sh up`, or the "editor" job in CI.
+# test_editor_browser.cjs, test_sidebar_select.cjs, test_graph_browser.cjs and test_swipe_browser.cjs need the web app too: `dev-linux.sh up`, or the "editor" job in CI.
 for t in test_*.cjs; do
-  [[ "$t" == test_editor_browser.cjs || "$t" == test_sidebar_select.cjs || "$t" == test_graph_browser.cjs ]] || run "$t" node "$t"
+  [[ "$t" == test_editor_browser.cjs || "$t" == test_sidebar_select.cjs || "$t" == test_graph_browser.cjs || "$t" == test_swipe_browser.cjs ]] || run "$t" node "$t"
 done
 
 if grep -q "Traceback" "$LOG_DIR/api.log"; then echo "FAIL  server log has a traceback: $LOG_DIR/api.log"; failed=1; fi

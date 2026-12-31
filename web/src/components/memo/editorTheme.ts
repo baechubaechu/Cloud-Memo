@@ -22,6 +22,8 @@ export const cmEditorVisualTheme = EditorView.theme({
   },
   ".cm-content": {
     caretColor: "var(--caret, black)",
+    // 넓은 표가 본문 전체를 화면 밖까지 늘이지 않고, 표만 옆으로 넘어가게 한다.
+    minWidth: "0",
   },
   ".cm-cursor, .cm-dropCursor": {
     borderLeftColor: "var(--caret, black)",
