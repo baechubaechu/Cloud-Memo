@@ -283,13 +283,24 @@ def _required_uuid(value: Any, field: str) -> uuid.UUID:
     return parsed
 
 
+def _word_list(value: Any) -> Any:
+    """도구 목록을 예전에 받아 둔 AI 앱은 새 인자의 형식을 몰라 목록을 글자로 보낸다 ('["니체", "도겐"]'). 그것도 받는다."""
+    if not isinstance(value, str):
+        return value
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        parsed = None
+    return parsed if isinstance(parsed, list) else value.split(",")
+
+
 def _call_tool(db: Session, token: AgentToken, name: str, args: dict) -> dict:
     """도구 하나를 실행한다. 거절은 예외가 아니라 isError 결과로 돌려준다 (모델이 읽고 고칠 수 있게)."""
     try:
         if name == "find_notes":
             folder_id = _optional_uuid(args.get("folder_id"), "folder_id")
             limit = int(args.get("limit") or 20)
-            any_of = args.get("any_of")
+            any_of = _word_list(args.get("any_of"))
             if any_of is not None and not (isinstance(any_of, list) and all(isinstance(t, str) for t in any_of)):
                 raise HTTPException(status_code=422, detail="any_of 는 문자열 목록이어야 합니다.")
             payload: Any = run_logged(

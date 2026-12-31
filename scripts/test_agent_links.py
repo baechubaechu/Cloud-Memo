@@ -82,7 +82,10 @@ def main() -> None:
             assert ok("find_notes", query=f"영원회귀{run}")["notes"][0]["link"]
             rest = ai.get("/api/agent/v1/notes", params={"any_of": [f"도겐{run}", f"영원회귀{run}"]}).json()
             assert set(ids(rest)) == {diary, old, hidden}, rest
-            assert tool("find_notes", any_of="x")["isError"] and tool("find_notes", any_of=["x" * 101])["isError"]
+            # An app that cached the tool list before any_of existed sends the list as text.
+            for words in (json.dumps([f"도겐{run}", f"영원회귀{run}"]), f"도겐{run}, 영원회귀{run}"):
+                assert set(ids(ok("find_notes", any_of=words)["notes"])) == {diary, old, hidden}, words
+            assert tool("find_notes", any_of=[1])["isError"] and tool("find_notes", any_of=["x" * 101])["isError"]
             assert tool("find_notes", any_of=[f"w{i}" for i in range(13)])["isError"]
 
             # ---- writing: a copied link works even for a title used twice; a broken one is reported ----
