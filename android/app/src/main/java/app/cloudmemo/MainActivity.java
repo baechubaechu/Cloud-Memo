@@ -196,6 +196,7 @@ public class MainActivity extends Activity {
             downloads.setTrusted(ours(Uri.parse(url)));
             // 연결이 없으면 첫 시도가 실패한 뒤 웹뷰가 받아 둔 화면을 스스로 다시 연다 (크롬 145). 새로 여는 것은 새로 판단한다.
             loadFailed = false;
+            root.removeCallbacks(reopen);
         }
 
         @Override
@@ -440,6 +441,7 @@ public class MainActivity extends Activity {
     }
 
     private void hideProblem() {
+        root.removeCallbacks(reopen); // 열린 화면을 다시 열면 쓰던 글이 사라진다
         if (web != null) web.setVisibility(View.VISIBLE);
         if (problem == null) return;
         root.removeView(problem);
