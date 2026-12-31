@@ -113,11 +113,15 @@ def agent_find_notes(
     db: Db,
     agent: Agent,
     q: str = Query(default="", max_length=200),
+    any_of: Annotated[Optional[list[str]], Query()] = None,
     folder_id: Optional[uuid.UUID] = None,
     limit: int = Query(default=20, ge=1, le=50),
 ):
     return run_logged(
-        db, agent, "find", lambda: agent_service.find_notes(db, agent, query=q, folder_id=folder_id, limit=limit)
+        db,
+        agent,
+        "find",
+        lambda: agent_service.find_notes(db, agent, query=q, any_of=any_of, folder_id=folder_id, limit=limit),
     )
 
 

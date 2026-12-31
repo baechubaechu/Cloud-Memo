@@ -26,6 +26,19 @@ AI 는 앱과 다른 주소·다른 토큰으로 들어오지만, 저장은 앱�
 (`read_all`) 읽기만 넓어져서, 다른 폴더와 최상위 노트도 찾고 읽을 수 있다. 쓰기·옮기기·지우기는 여전히 허용 폴더
 안에서만 된다. 찾기와 읽기 결과의 `writable` 이 그 노트(폴더)를 바꿀 수 있는지 알려 준다.
 
+**링크.** 옵시디언처럼 `[[링크]]` 로 이어진 노트를 AI 도 따라간다 (`services/note_links.py`).
+
+- `read_note` 는 그 노트가 가리키는 노트(`links_to`)와 그 노트를 가리키는 노트(`linked_from`, 링크가 든 줄 포함)를 함께
+  준다. 각각 40개까지이고 전체 개수는 `links_to_total`, `linked_from_total`.
+- 관련 노트를 찾을 때는 `find_notes` 의 `any_of` 에 낱말을 여러 개(12개까지) 준다. 하나라도 든 노트를, 드문 낱말과 제목에 있는
+  낱말을 더 쳐서 순서대로 준다. REST 에서는 `any_of` 를 되풀이해 쓴다 (`?any_of=니체&any_of=도겐`).
+- 결과의 `link` 는 그대로 붙여 쓰는 링크다. 날짜 제목처럼 같은 제목이 여러 폴더에 있어도 한 노트만 가리키도록 경로를 넣는다.
+- AI 가 쓴 글에 노트 하나로 이어지지 않는 링크가 있으면 쓰기 결과의 `unresolved_links` 로 알려 준다.
+- 링크는 그 연결이 읽을 수 있는 노트 사이에서만 푼다. 볼 수 없거나 잠긴 노트로 가는 링크는 없는 노트로 가는 링크와
+  똑같이 보여서, 그런 노트가 있는지 드러나지 않는다.
+- 관련 노트를 찾아 링크를 달라는 안내는 MCP 의 `INSTRUCTIONS` 에 있다 (`routers/mcp.py`). 사용자가 쓴 노트에는 부탁받지 않으면
+  달지 않게 했다.
+
 **잠긴 폴더.** 폴더 metadata 의 `locked` 가 참이면 (앱에서 [비밀번호로 여는 폴더](./LOCKED_FOLDERS.md)) 그 폴더와 하위 폴더는 어떤 AI
 연결에도 보이지 않는다. 허용 폴더로 지정돼 있어도, 「모든 노트 읽기」 가 켜져 있어도, 앱에서 잠금을 풀어 둔
 동안에도 그렇다 (`services/agent.py` 의 `FOLDER_LOCK_KEY`, `_locked_folder_ids`).
@@ -88,7 +101,7 @@ OAuth 는 `api/app/routers/oauth.py` 에 작게 구현했다 (동적 클라이�
 
 ## 테스트
 
-`scripts/test_agent_api.py`, `scripts/test_agent_full_access.py` (`bash scripts/test-live.sh` 에 포함). 뒤의 것은 허용 폴더
+`scripts/test_agent_api.py`, `scripts/test_agent_full_access.py`, `scripts/test_agent_links.py` (링크) (`bash scripts/test-live.sh` 에 포함). 뒤의 것은 허용 폴더
 안의 읽기·고치기(버전 확인)·이름 변경(링크 따라감)·옮기기·휴지통·폴더 작업과, 밖은 전부 거절됨을 REST 와 MCP 로 확인한다.
 앞의 것: 확인하는 것: 위쪽을 고치는 동안 AI 가 끝에 이어 써도
 양쪽이 남음, 오프라인 초안(예전 기준점)이 AI 가 쓴 내용과 병합됨, 같은 요청 두 번에 노트 하나, 허용 밖 폴더·수정·삭제
