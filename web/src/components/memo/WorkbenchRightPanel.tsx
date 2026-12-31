@@ -301,7 +301,7 @@ function TodosPanel(props: {
         </p>
       ) : todoItems.length === 0 ? (
         <p className="rounded border border-ink-900/10 bg-white px-3 py-4 text-center text-[12px] text-ink-900/45">
-          아직 체크리스트가 없습니다. 본문에 <span className="font-mono">- [ ] 할 일</span> 로 작성해보세요.
+          아직 체크리스트가 없습니다. 본문의 줄 앞에 <span className="font-mono">[]</span> 를 적고 스페이스를 눌러 보세요.
         </p>
       ) : (
         <div className="space-y-2">
