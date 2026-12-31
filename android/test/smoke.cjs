@@ -529,12 +529,21 @@ async function main() {
     adb("install", "-r", "-d", APK); // 아래 시험은 주소가 든 앱으로 한다
   }
 
+  // 안드로이드 17 은 자료를 지우고 몇 초 뒤에도 앱을 끌 때가 있다. 꺼졌으면 쓰던 사람처럼 다시 켠다.
+  const keepOpen = () => {
+    try {
+      adb("shell", "pidof", PACKAGE);
+      if (focused().includes("MainActivity")) return;
+    } catch { /* 꺼져 있다 */ }
+    launch();
+  };
   // 11. 한 번도 연 적 없는 기기가 연결 없이 켜지면 안내 화면이 나오고, 연결된 뒤 「다시 열기」로 열린다.
   serverDown();
   adb("shell", "pm", "clear", PACKAGE);
   await sleep(3000); // 지우는 일이 끝나기 전에 켜면 안드로이드가 방금 켠 앱까지 끈다
   launch();
   const panel = await until("열지 못했다는 안내", () => {
+    keepOpen();
     dumpScreen();
     const xml = adb("shell", "cat", "/sdcard/ui.xml");
     const button = xml.match(/text="다시 열기"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
@@ -556,13 +565,16 @@ async function main() {
   adb("shell", "pm", "clear", PACKAGE);
   await sleep(3000);
   launch();
-  await until("열지 못했다는 안내", () => ui().includes("메모 앱을 열지 못했습니다")).catch((error) => check("안내가 다시 나옴", false, String(error)));
+  await until("열지 못했다는 안내", () => {
+    keepOpen();
+    return ui().includes("메모 앱을 열지 못했습니다");
+  }).catch((error) => check("안내가 다시 나옴", false, String(error)));
   await sleep(3000);
   await serverUp();
   await until("안내가 걷힌 화면", () => !ui().includes("메모 앱을 열지 못했습니다") && page(`return !!document.querySelector("input[type=password]")`), 40)
     .then(() => check("연결이 돌아오면 스스로 열림", true), (error) => check("연결이 돌아오면 스스로 열림", false, String(error)));
 
-  const crashes = adb("logcat", "-d", "-b", "crash").split("\n").filter((line) => line.includes(PACKAGE) || /FATAL EXCEPTION/.test(line));
+  const crashes = adb("logcat", "-d", "-b", "crash").split("\n").filter((line) => line.includes(PACKAGE)); // uiautomator 가 저 혼자 죽은 것은 뺀다
   check("앱이 죽은 적 없음", crashes.length === 0, crashes.slice(0, 5).join(" / "));
 
   for (const entry of await get("/api/notes")) {
