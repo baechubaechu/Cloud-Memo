@@ -517,7 +517,7 @@ async function main() {
     adb("shell", "appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow");
     launch();
     await sleep(6000);
-    check("쓰는 동안에는 바꾸지 않음", versionOf() === old && focused().includes("MainActivity"), focused());
+    check("쓰는 동안에는 바꾸지 않음", versionOf() === old && focused().includes("MainActivity"), `${old} → ${versionOf()} ${focused()}`);
     home();
     await verdict("앱에서 나가면 묻지 않고 새 버전으로 바뀜", until("새 버전", () => versionOf() === 900000000, 40));
     await sleep(3000);
@@ -542,10 +542,25 @@ async function main() {
   }, 30).catch((error) => String(error));
   check("연결 없이 처음 켜면 안내 화면이 나옴", Array.isArray(panel), String(panel));
   shot("problem");
+  const press = () => Array.isArray(panel) && adb("shell", "input", "tap", String((panel[0] + panel[2]) / 2), String((panel[1] + panel[3]) / 2));
+  press();
+  await sleep(1000);
+  check("연결이 없는 동안에는 안내가 그대로", ui().includes("메모 앱을 열지 못했습니다"));
   await serverUp();
-  if (Array.isArray(panel)) adb("shell", "input", "tap", String((panel[0] + panel[2]) / 2), String((panel[1] + panel[3]) / 2));
+  press();
   await until("다시 연 로그인 화면", () => page(`return !!document.querySelector("input[type=password]")`), 40)
     .then(() => check("연결된 뒤 「다시 열기」로 열림", true), (error) => check("연결된 뒤 「다시 열기」로 열림", false, String(error)));
+
+  // 12. 안내가 떠 있을 때 연결이 돌아오면 누르지 않아도 열린다.
+  serverDown();
+  adb("shell", "pm", "clear", PACKAGE);
+  await sleep(3000);
+  launch();
+  await until("열지 못했다는 안내", () => ui().includes("메모 앱을 열지 못했습니다")).catch((error) => check("안내가 다시 나옴", false, String(error)));
+  await sleep(3000);
+  await serverUp();
+  await until("안내가 걷힌 화면", () => !ui().includes("메모 앱을 열지 못했습니다") && page(`return !!document.querySelector("input[type=password]")`), 40)
+    .then(() => check("연결이 돌아오면 스스로 열림", true), (error) => check("연결이 돌아오면 스스로 열림", false, String(error)));
 
   const crashes = adb("logcat", "-d", "-b", "crash").split("\n").filter((line) => line.includes(PACKAGE) || /FATAL EXCEPTION/.test(line));
   check("앱이 죽은 적 없음", crashes.length === 0, crashes.slice(0, 5).join(" / "));

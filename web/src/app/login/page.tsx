@@ -8,7 +8,7 @@ import { afterLoginPath } from "@/lib/appLinks";
 import { useAuth } from "@/app/providers";
 import { offlineStore } from "@/lib/offlineStore";
 import { RecoveryCode } from "@/components/memo/RecoveryCode";
-import { clearRecent } from "@/components/memo/quickOpen";
+import { clearRecent } from "@/components/memo/quickOpenIndex";
 import { clearStoredTabs } from "@/components/memo/useNoteTabs";
 
 // 로컬 개발 전용 자동 로그인 플래그.

@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { IconPlus } from "./Icons";
 import { SearchHighlight } from "./SearchHighlight";
-import { quickOpenResults, readRecent, type QuickNote } from "./quickOpen";
+import { quickOpenResults, readRecent, type QuickNote } from "./quickOpenIndex";
 import { isComposingKey } from "./templateShortcuts";
 
 type Props = {

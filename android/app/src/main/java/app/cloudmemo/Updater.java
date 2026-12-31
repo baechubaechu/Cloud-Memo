@@ -50,7 +50,7 @@ final class Updater {
     private final Runnable installQuietly = this::installQuietly;
     private long checked;
     private boolean checking;
-    private boolean visible;
+    private volatile boolean visible;
     private boolean installing;
     private String address;
     /** 받아서 확인한 새 버전. 없으면 null. */
@@ -225,6 +225,7 @@ final class Updater {
             try {
                 // 묻지 않고 바꿀 때는 서버와 이어져 있을 때만 한다. 이어져 있지 않으면 방금 쓴 글이 서버에 못 갔을 수 있다.
                 if (!asked) latest(from);
+                if (!asked && visible) return; // 그 사이 돌아와서 쓰고 있다. 다음에 나갈 때 한다.
                 commit(app, file, version, asked);
             } catch (Exception e) {
                 Log.w(TAG, "update install: " + e);

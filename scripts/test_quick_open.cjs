@@ -42,7 +42,7 @@ assert.equal(searchText("#일기 #공부 React 메모"), "React 메모");
 assert.deepEqual(matchRanges("aXAx", "x"), [[1, 2], [3, 4]]);
 
 // ---- 빠른 전환기 ----
-const { quickOpenResults } = load("quickOpen");
+const { quickOpenResults } = load("quickOpenIndex");
 const note = (id, title, notePath = "최상위", updated_at = `2026-12-0${id}`) => ({ id, title, path: notePath, updated_at });
 const notes = [
   note("1", "2026-12-28 월", "Brain / 00 Daily"), note("2", "2026-12-28", "Agents"), note("3", "회의 정리"),

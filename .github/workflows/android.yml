@@ -4,6 +4,10 @@ name: Android app
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      api:
+        description: Android API level of the emulated phone (34, 36, 37.0)
+        default: "34"
 
 jobs:
   phone:
@@ -85,7 +89,7 @@ jobs:
       - name: Use the app on an emulated phone
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ inputs.api || '34' }}
           target: google_apis
           arch: x86_64
           profile: pixel_6

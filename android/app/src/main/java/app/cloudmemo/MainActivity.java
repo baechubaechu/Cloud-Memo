@@ -49,6 +49,12 @@ public class MainActivity extends Activity {
     /** 메모 앱 주소. 끝에 "/" 가 없다. 아직 정하지 않았으면 null. */
     private String address;
     private boolean loadFailed;
+    /** 마지막으로 연 주소의 뒷부분 (linkOf). 열지 못했으면 그대로 다시 연다. */
+    private String link = "";
+    private static final long REOPEN_FIRST = 1500;
+    private static final long REOPEN_EVERY = 10_000;
+    private boolean resumed;
+    private final Runnable reopen = () -> start(link);
     private ValueCallback<Uri[]> filePicker;
     private PermissionRequest microphoneRequest;
     private Downloads downloads;
@@ -133,6 +139,8 @@ public class MainActivity extends Activity {
     }
 
     private void start(String link) {
+        this.link = link;
+        root.removeCallbacks(reopen);
         if (web == null) createWeb();
         loadFailed = false;
         web.loadUrl(address + "/memo" + link);
@@ -302,6 +310,10 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         String link = linkOf(intent);
         if (link.isEmpty() || web == null || address == null) return;
+        if (problem != null) {
+            start(link); // 떠 있는 것은 오류 쪽이라 노트를 옮겨 달라고 할 수 없다
+            return;
+        }
         // 떠 있는 화면을 새로 열지 않고 노트만 옮긴다 (web/src/components/memo/useAppLinks.ts).
         web.evaluateJavascript(
                 "window.cloudMemoHost ? window.cloudMemoHost.open('" + link + "') : location.replace('/memo" + link + "')", null);
@@ -340,13 +352,17 @@ public class MainActivity extends Activity {
             root.postDelayed(this::rememberLogin, 1500);
             web.onPause();
         }
+        resumed = false;
+        root.removeCallbacks(reopen);
         super.onPause();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (web != null) web.onResume();
+        if (problem != null) root.postDelayed(reopen, REOPEN_FIRST);
         updater.onResume(address);
     }
 
@@ -382,6 +398,9 @@ public class MainActivity extends Activity {
     // ── 열지 못했을 때 ──────────────────────────────────────────────────────────
 
     private void showProblem() {
+        // 잠깐 안 된 것이면 스스로 열린다. 안내는 열릴 때까지 그대로 둔다.
+        root.removeCallbacks(reopen);
+        if (resumed) root.postDelayed(reopen, problem == null ? REOPEN_FIRST : REOPEN_EVERY);
         if (problem != null) return;
         if (web != null) web.setVisibility(View.INVISIBLE);
         LinearLayout box = new LinearLayout(this);
@@ -408,7 +427,7 @@ public class MainActivity extends Activity {
 
         Button retry = new Button(this);
         retry.setText("다시 열기");
-        retry.setOnClickListener(v -> start(""));
+        retry.setOnClickListener(v -> start(link));
         box.addView(retry, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         Button change = new Button(this);

@@ -60,7 +60,7 @@ import { WorkbenchEditorCard } from "./WorkbenchEditor";
 import { buildAppCommands } from "./workbenchCommands";
 import type { TemplateSetup } from "./dailySetup";
 import { QuickOpen } from "./QuickOpen";
-import { clearRecent, rememberRecent } from "./quickOpen";
+import { clearRecent, rememberRecent } from "./quickOpenIndex";
 import { runFormat } from "./editorFormat";
 import { searchText } from "./searchText";
 import { ShortcutManager } from "./ShortcutManager";
