@@ -15,6 +15,7 @@ import {
 import type {
   Folder,
   ListNotesQuery,
+  Me,
   NoteDetail,
   NoteListItem,
   NoteVersion,
@@ -38,6 +39,7 @@ import { buildOfflineNoteList, isTreeMode } from "./workbenchHelpers";
 import { CommandPalette } from "./CommandPalette";
 import { ConfirmDialog, ContextMenu, HoverTooltip, StatusBanners } from "./WorkbenchOverlays";
 import { WorkbenchTopBar } from "./WorkbenchTopBar";
+import { AccountManager } from "./AccountManager";
 import { CalendarView } from "./CalendarView";
 import { dayToDate } from "./calendarDates";
 import { useCalendar } from "./useCalendar";
@@ -150,6 +152,14 @@ export function MemoWorkbench({
   // 실행 중인 템플릿이 띄운 입력창.
   const [templatePrompt, setTemplatePrompt] = useState<TemplatePromptState | null>(null);
   const [agentDialog, setAgentDialog] = useState(false);
+  const [accountDialog, setAccountDialog] = useState(false);
+  // 연결이 없으면 모른다(null). 그동안은 구글 연결을 감춘다.
+  const [account, setAccount] = useState<Me | null>(null);
+  useEffect(() => {
+    let stale = false;
+    void api.me(token).then((me) => { if (!stale) setAccount(me); }, () => undefined);
+    return () => { stale = true; };
+  }, [token]);
   const [lockDialog, setLockDialog] = useState<FolderLockDialogState | null>(null);
   // 구글 로그인에서 돌아오면 주소에 `?calendar=결과` 가 붙어 온다 (docs/CALENDAR.md).
   const [googleResult, setGoogleResult] = useState(() => new URLSearchParams(window.location.search).get("calendar"));
@@ -261,7 +271,7 @@ export function MemoWorkbench({
   const overlayHandleRef = useRef<OverlayDrawingLayerHandle | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
-  const modalOpen = quickOpen || !!templateDialog || !!shortcutDialog || agentDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
+  const modalOpen = quickOpen || !!templateDialog || !!shortcutDialog || agentDialog || accountDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
   const palette = useCommandPalette({ suspended: modalOpen });
   // Ctrl+O 와 Ctrl+N. 다른 창이 떠 있어도 브라우저의 파일 열기 창과 새 창은 막는다.
   const closePalette = palette.close;
@@ -1270,6 +1280,10 @@ export function MemoWorkbench({
         setDrawerOpen(false);
         setAgentDialog(true);
       }}
+      onOpenAccount={() => {
+        setDrawerOpen(false);
+        setAccountDialog(true);
+      }}
       onOpenShortcuts={() => {
         setDrawerOpen(false);
         setShortcutDialog({ noteId: null });
@@ -1622,6 +1636,7 @@ export function MemoWorkbench({
           onClose={() => setLockDialog(null)}
         />
       ) : null}
+      {accountDialog ? <AccountManager token={token} onMe={setAccount} onClose={() => setAccountDialog(false)} /> : null}
       {agentDialog ? (
         <AgentManager
           token={token}
@@ -1687,6 +1702,7 @@ export function MemoWorkbench({
                 <CalendarView
                   token={token}
                   calendar={calendar}
+                  googleAllowed={account?.is_owner ?? false}
                   onClose={() => void goToTabs(leaveScreen)}
                   onOpenNote={(id) => void loadNote(id)}
                   onCreateNote={(day) => void handleOpenDailyNote(dayToDate(day))}

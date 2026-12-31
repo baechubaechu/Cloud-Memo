@@ -493,6 +493,21 @@ async function countUnsent(): Promise<number> {
   return drafts + files + (await countOutbox());
 }
 
+/** 잠긴 보관소에 남은 못 보낸 편집과 변경의 수. 내용을 풀지 않고 센다 (다른 계정으로 바꾸기 전에 묻는 용도). */
+async function countUnsentLocked(): Promise<number> {
+  if (!keepOnDevice()) return 0;
+  const db = await openDb();
+  if (!db) return 0;
+  const ask = <T>(name: string, fn: (store: IDBObjectStore) => IDBRequest<T>) =>
+    new Promise<T>((resolve, reject) => {
+      const req = fn(db.transaction(name, "readonly").objectStore(name));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  const files = await ask<FileInfo[]>(FILE_INFO, (s) => s.getAll());
+  return (await ask(DRAFTS, (s) => s.count())) + (await ask(OUTBOX, (s) => s.count())) + files.filter((file) => file.queued).length;
+}
+
 async function countOutbox(): Promise<number> {
   return run<number>(OUTBOX, "readonly", (s) => s.count(), 0);
 }
@@ -690,6 +705,7 @@ async function requestPersistence(): Promise<boolean> {
 export const offlineStore = {
   onUnsentChange,
   countUnsent,
+  countUnsentLocked,
   countOutbox,
   putOutbox,
   firstOutbox,

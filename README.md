@@ -23,7 +23,7 @@
 - 백엔드: FastAPI + SQLAlchemy 2 + Alembic + Pydantic v2
 - DB: PostgreSQL 16
 - 웹 서버: Caddy 2 — 정적 화면을 직접 주고 `/api/*` 만 API 로 넘김 (자동 HTTPS). 실행 중 Node 서버 없음
-- 인증: 단일 비밀번호 잠금 해제 (JWT 토큰 기반 세션)
+- 인증: 이름과 비밀번호 로그인, 초대 링크로 계정 추가 (JWT 토큰 기반 세션, `docs/ACCOUNTS.md`)
 
 ## 디렉터리 구조
 
@@ -106,11 +106,10 @@ docker compose up -d --build
 | `scripts/import-obsidian.ps1` | 옵시디언 볼트 가져오기 ([설명](./docs/OBSIDIAN_IMPORT.md)) | `powershell -ExecutionPolicy Bypass -File .\scripts\import-obsidian.ps1 -Vault "C:\경로\볼트" -DryRun` |
 | `scripts/dev-firewall.ps1` | Windows 개발용 방화벽 인바운드(3000/8000) 등록 | `powershell -ExecutionPolicy Bypass -File .\scripts\dev-firewall.ps1` |
 
-## 인증 — 단일 비밀번호 잠금
+## 인증 — 이름과 비밀번호
 
-- 회원가입/멀티 사용자 개념 없음.
-- DB의 첫 사용자(부트스트랩으로 만들어진) 1명에 대한 비밀번호만 검증.
-- 프런트 로그인 화면은 비밀번호 입력 1필드.
+- 부트스트랩으로 만들어진 첫 사용자가 서버 주인이다. 주인은 이름을 비우고 비밀번호만으로 들어갈 수 있다.
+- 가입 화면은 없다. 주인이 "계정" 창에서 초대 링크를 만들어 준다 (`docs/ACCOUNTS.md`).
 - 토큰은 클라이언트(localStorage)에 저장, 서버는 stateless JWT.
 - 노트 사본은 기본적으로 기기에 남기지 않는다. 로그인 화면에서 「이 기기에 노트 보관」 을
   켠 기기에서만 암호화해 저장한다(오프라인 사용). 열쇠는 그 브라우저가 기억해서 다시 묻지 않고, 로그아웃하면 사본과 함께 지운다.
@@ -143,7 +142,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 
 | 항목 | 상태 |
 |---|---|
-| 단일 비밀번호 잠금 | ✅ 토큰 기반 세션. 연속 5회 틀리면 잠금(최대 60초), 비밀번호 변경 시 모든 기기 로그아웃 |
+| 로그인 | ✅ 토큰 기반 세션. 계정마다 연속 5회 틀리면 잠금(최대 60초), 비밀번호 변경 시 모든 기기 로그아웃 |
 | 메모 CRUD | ✅ |
 | 자동 저장 (debounce 900ms) | ✅ |
 | 옵시디언 풍 라이브 마크다운 | ✅ 커서가 닿은 기호만 원문으로 보임. 표는 칸에서 바로 고침 — [`docs/EDITOR.md`](./docs/EDITOR.md) |

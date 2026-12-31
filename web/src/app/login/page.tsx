@@ -2,16 +2,23 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { accountOf, inviteOf, lastAccount, lastName, MIN_PASSWORD, rememberName } from "@/lib/account";
 import { api, ApiError } from "@/lib/api";
 import { afterLoginPath } from "@/lib/appLinks";
 import { useAuth } from "@/app/providers";
 import { offlineStore } from "@/lib/offlineStore";
+import { clearRecent } from "@/components/memo/quickOpen";
+import { clearStoredTabs } from "@/components/memo/useNoteTabs";
 
 // 로컬 개발 전용 자동 로그인 플래그.
 // next.js는 NEXT_PUBLIC_* 환경변수를 빌드 타임에 인라이닝하므로,
 // 프로덕션 빌드(=docker compose build)에서 이 값이 비어 있으면 절대 켜지지 않습니다.
 const DEV_AUTOLOGIN = process.env.NEXT_PUBLIC_DEV_AUTOLOGIN === "1";
 const DEV_PASSWORD = process.env.NEXT_PUBLIC_DEV_PASSWORD || "";
+
+const FIELD =
+  "block w-full rounded-xl border border-ink-900/12 bg-white px-3 py-2 text-[15px] shadow-sm outline-none focus:border-sky-500 touch:text-base";
+const BUTTON = "inline-flex h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-semibold disabled:opacity-50";
 
 export default function LoginPage() {
   const auth = useAuth() as { token: string | null; ready?: boolean; setToken: (t: string | null) => void };
@@ -23,7 +30,13 @@ export default function LoginPage() {
   // SSR/CSR 일관성을 위해 dev 전용 값들은 마운트 후에만 적용한다.
   // (이전 도커 빌드에서 등록된 서비스 워커가 옛 JS 번들을 캐시해 살리는
   //  케이스에서도 hydration mismatch가 안 나게 하기 위함)
+  const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  // 초대 링크로 들어왔을 때. name 은 서버가 확인해 준 뒤에 채워진다.
+  const [invite, setInvite] = useState<{ token: string; name: string | null } | null>(null);
+  const [repeat, setRepeat] = useState("");
+  // 다른 계정으로 바꾸려는데 앞 계정의 못 보낸 변경이 남아 있을 때.
+  const [leftover, setLeftover] = useState<{ count: number; go: () => Promise<void> } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -44,15 +57,15 @@ export default function LoginPage() {
    * 비밀번호 확인 → (켜져 있으면) 기기 보관소 잠금 해제 → 메모 화면으로.
    * 서버에 닿지 않아도, 이 기기에 보관소가 있고 비밀번호가 맞으면 오프라인으로 들어간다.
    */
-  const signIn = async (pw: string, keepHere: boolean): Promise<void> => {
+  const signIn = async (who: string, pw: string, keepHere: boolean): Promise<void> => {
     let newToken: string | null = null;
     try {
-      newToken = (await api.login(pw)).access_token;
+      newToken = (await api.login(who, pw)).access_token;
     } catch (e: unknown) {
       if (e instanceof ApiError) {
         setError(
           e.status === 401
-            ? "비밀번호가 맞지 않습니다."
+            ? "이름이나 비밀번호가 맞지 않습니다."
             : e.status === 429
               ? e.message
               : typeof e.payload === "string"
@@ -66,10 +79,30 @@ export default function LoginPage() {
         return;
       }
     }
-    const verified = newToken !== null;
-    if (verified) await offlineStore.setKeepOnDevice(keepHere);
+    if (newToken) rememberName(who);
+    await enter(newToken, pw, keepHere);
+  };
+
+  /** newToken 은 방금 서버가 확인해 준 로그인. null 이면 연결 없이 기기 보관소만 연다. */
+  const enter = async (newToken: string | null, pw: string, keepHere: boolean, wipeOthers = false): Promise<void> => {
+    const before = lastAccount();
+    const switched = newToken !== null && before !== null && before !== accountOf(newToken);
+    if (switched) {
+      // 두 사람이 같은 비밀번호를 쓰면 앞사람의 보관소가 열린다. 들어가기 전에 지운다.
+      if (!wipeOthers) {
+        const left = await offlineStore.countUnsentLocked();
+        if (left > 0) {
+          setLeftover({ count: left, go: () => enter(newToken, pw, keepHere, true) });
+          return;
+        }
+      }
+      await offlineStore.wipeAll();
+      clearStoredTabs();
+      clearRecent();
+    }
+    if (newToken) await offlineStore.setKeepOnDevice(keepHere);
     if (offlineStore.keepOnDevice()) {
-      const result = await offlineStore.unlock(pw, verified);
+      const result = await offlineStore.unlock(pw, newToken !== null);
       if (result === "wrong") {
         setError("비밀번호가 맞지 않아 이 기기의 보관소를 열 수 없습니다.");
         return;
@@ -81,12 +114,24 @@ export default function LoginPage() {
       }
     }
     if (newToken) setToken(newToken);
-    router.replace(afterLoginPath(window.location.search));
+    const next = afterLoginPath(window.location.search);
+    // 앞사람의 노트가 메모리에도 남지 않게 페이지를 새로 연다.
+    if (switched) window.location.replace(next);
+    else router.replace(next);
   };
 
   // 마운트 직후: dev 전용 ServiceWorker/캐시 정리 + 자격증명 프리필.
   useEffect(() => {
     setMounted(true);
+    setName(lastName());
+    const inviteToken = inviteOf(window.location.hash);
+    if (inviteToken) {
+      setInvite({ token: inviteToken, name: null });
+      void api.readInvite(inviteToken).then(
+        (found) => setInvite({ token: inviteToken, name: found.name }),
+        (e) => setError(e instanceof ApiError ? e.message : "서버에 연결할 수 없습니다. 잠시 뒤 링크를 다시 열어 주세요."),
+      );
+    }
     if (!DEV_AUTOLOGIN) return;
 
     // 옛 PWA SW가 살아있으면 즉시 해제 (로컬 dev에서는 SW를 안 씀)
@@ -112,7 +157,7 @@ export default function LoginPage() {
   useEffect(() => {
     if (!ready) return;
     if (!mounted) return;
-    if (!DEV_AUTOLOGIN) return;
+    if (!DEV_AUTOLOGIN || invite) return;
     if (token && !needsUnlock) {
       router.replace(afterLoginPath(window.location.search));
       return;
@@ -131,27 +176,39 @@ export default function LoginPage() {
     }
     autoTriedRef.current = true;
     setBusy(true);
-    void signIn(DEV_PASSWORD, offlineStore.keepOnDevice()).finally(() => setBusy(false));
+    void signIn("", DEV_PASSWORD, offlineStore.keepOnDevice()).finally(() => setBusy(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mounted, needsUnlock, ready, router, token]);
+  }, [invite, mounted, needsUnlock, ready, router, token]);
 
   useEffect(() => {
     if (!ready) return;
     if (!mounted) return;
-    if (!DEV_AUTOLOGIN && token && !needsUnlock) {
+    if (!DEV_AUTOLOGIN && !invite && token && !needsUnlock) {
       router.replace(afterLoginPath(window.location.search));
     }
-  }, [mounted, needsUnlock, ready, router, token]);
+  }, [invite, mounted, needsUnlock, ready, router, token]);
 
   const onSubmit = async (ev: FormEvent) => {
     ev.preventDefault();
+    if (invite) {
+      if (password.length < MIN_PASSWORD) return setError(`비밀번호는 ${MIN_PASSWORD}자 이상으로 정해 주세요.`);
+      if (password !== repeat) return setError("두 칸의 비밀번호가 서로 다릅니다.");
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      await signIn(password, keep);
+      if (invite) {
+        const { access_token } = await api.acceptInvite(invite.token, password);
+        rememberName(invite.name ?? "");
+        // 링크는 방금 끝났다. 다음에 막혀도 로그인 화면으로 이어지게 한다.
+        // 처음이면 안내 노트 하나뿐이다. 빈 화면 대신 그것을 연다.
+        const notes = await api.listNotes(access_token, {}).catch(() => []);
+        window.history.replaceState(null, "", notes.length === 1 ? `/login?note=${notes[0].id}` : "/login");
+        await enter(access_token, password, false);
+      } else await signIn(name, password, keep);
     } catch (e: unknown) {
-      setError(String(e));
+      setError(e instanceof ApiError ? e.message : e instanceof TypeError ? "서버에 연결할 수 없습니다." : String(e));
     } finally {
       setBusy(false);
     }
@@ -165,10 +222,17 @@ export default function LoginPage() {
       <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-pane ring-1 ring-ink-900/10">
         <header className="space-y-1 pb-8">
           <p className="text-xs uppercase tracking-[0.2em] text-ink-900/45">Cloud Memo</p>
-          <h1 className="text-2xl font-semibold tracking-tight">{needsUnlock ? "잠금 해제" : "로그인"}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {invite ? (invite.name ? `${invite.name} 님, 반갑습니다` : "초대 링크") : needsUnlock ? "잠금 해제" : "로그인"}
+          </h1>
           <p className="text-sm text-ink-900/60">
-            {needsUnlock ? "이 기기에 보관한 노트를 열려면 비밀번호를 입력하세요." : "비밀번호를 입력하세요."}
+            {invite
+              ? invite.name ? "앞으로 쓸 비밀번호를 정하면 바로 시작합니다." : error ? "" : "링크를 확인하고 있습니다."
+              : needsUnlock ? "이 기기에 보관한 노트를 열려면 비밀번호를 입력하세요." : "이름과 비밀번호를 입력하세요."}
           </p>
+          {invite?.name && token ? (
+            <p className="text-xs text-amber-700">이 기기는 이미 로그인되어 있습니다. 계속하면 그 계정에서 나가고 {invite.name} 님의 계정으로 바뀝니다.</p>
+          ) : null}
           {showDevBanner ? (
             <p className="text-xs text-amber-700">
               로컬 개발 모드: 자동 로그인 활성화 (단일 비밀번호)
@@ -176,47 +240,69 @@ export default function LoginPage() {
           ) : null}
         </header>
 
-        <form className="space-y-4" onSubmit={onSubmit}>
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium text-ink-900/80">비밀번호</span>
-            <input
-              type="password"
-              className="block w-full rounded-xl border border-ink-900/12 bg-white px-3 py-2 text-[15px] shadow-sm outline-none focus:border-sky-500"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          <label className="flex items-start gap-2 text-sm">
-            <input
-              type="checkbox"
-              className="mt-0.5 h-4 w-4"
-              checked={keep}
-              onChange={(e) => setKeep(e.target.checked)}
-            />
-            <span>
-              <span className="font-medium text-ink-900/80">이 기기에 노트 보관 (오프라인 사용)</span>
-              <span className="block text-xs text-ink-900/55">
-                내 기기에서만 켜세요. 노트 사본을 이 기기에 암호화해서 저장합니다. 로그아웃하면 함께
-                지워지고, 꺼 두면 이 기기에는 아무것도 남지 않습니다.
-              </span>
-            </span>
-          </label>
-          {notice ? <p className="text-xs text-amber-700">{notice}</p> : null}
-          {error ? (
-            <p role="alert" className="text-sm text-red-600">
-              로그인에 실패했습니다. {error}
+        {leftover ? (
+          <div className="space-y-4 text-sm">
+            <p role="alert" className="leading-6">
+              이 기기에 앞서 쓰던 계정의 보내지 못한 변경이 {leftover.count}개 있습니다. 계속하면 지워지고 되살릴 수 없습니다.
+              남기려면 그 계정으로 먼저 로그인해 주세요.
             </p>
-          ) : null}
-
-          <button
-            disabled={busy}
-            type="submit"
-            className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-ink-900 px-4 text-sm font-semibold text-white hover:bg-black disabled:opacity-50"
-          >
-            {busy ? "확인 중…" : "계속하기"}
-          </button>
-        </form>
+            <div className="flex gap-2">
+              <button type="button" disabled={busy} className={`${BUTTON} border border-ink-900/20 hover:bg-black/5`} onClick={() => window.location.replace("/login")}>그만두기</button>
+              <button type="button" disabled={busy} className={`${BUTTON} bg-red-700 text-white hover:bg-red-800`}
+                onClick={() => { setBusy(true); void leftover.go().catch((e) => { setLeftover(null); setError(String(e)); }).finally(() => setBusy(false)); }}>
+                지우고 계속
+              </button>
+            </div>
+          </div>
+        ) : invite && !invite.name ? (
+          error ? (
+            <div className="space-y-4">
+              <p role="alert" className="text-sm text-red-600">{error}</p>
+              <button type="button" className={`${BUTTON} border border-ink-900/20 hover:bg-black/5`} onClick={() => window.location.replace("/login")}>로그인 화면으로</button>
+            </div>
+          ) : null
+        ) : (
+          <form className="space-y-4" onSubmit={onSubmit}>
+            {invite ? (
+              // 비밀번호 관리자가 이름과 함께 저장하게 한다.
+              <input type="text" autoComplete="username" value={invite.name ?? ""} readOnly hidden />
+            ) : (
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium text-ink-900/80">이름</span>
+                <input type="text" className={FIELD} autoComplete="username" autoCapitalize="off" spellCheck={false}
+                  aria-describedby="login-name-hint" value={name} onChange={(e) => setName(e.target.value)} />
+                <span id="login-name-hint" className="block text-xs text-ink-900/55">초대받은 이름입니다. 서버 주인은 비워 두어도 됩니다.</span>
+              </label>
+            )}
+            <label className="block space-y-1 text-sm">
+              <span className="font-medium text-ink-900/80">비밀번호{invite ? ` (${MIN_PASSWORD}자 이상)` : ""}</span>
+              <input type="password" className={FIELD} autoComplete={invite ? "new-password" : "current-password"}
+                value={password} onChange={(e) => setPassword(e.target.value)} />
+            </label>
+            {invite ? (
+              <label className="block space-y-1 text-sm">
+                <span className="font-medium text-ink-900/80">한 번 더 입력</span>
+                <input type="password" className={FIELD} autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+              </label>
+            ) : (
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+                <span>
+                  <span className="font-medium text-ink-900/80">이 기기에 노트 보관 (오프라인 사용)</span>
+                  <span className="block text-xs text-ink-900/55">
+                    내 기기에서만 켜세요. 노트 사본을 이 기기에 암호화해서 저장합니다. 로그아웃하면 함께
+                    지워지고, 꺼 두면 이 기기에는 아무것도 남지 않습니다.
+                  </span>
+                </span>
+              </label>
+            )}
+            {notice ? <p className="text-xs text-amber-700">{notice}</p> : null}
+            {error ? <p role="alert" className="text-sm text-red-600">{invite ? "" : "로그인에 실패했습니다. "}{error}</p> : null}
+            <button disabled={busy} type="submit" className={`${BUTTON} bg-ink-900 text-white hover:bg-black`}>
+              {busy ? "확인 중…" : invite ? "시작하기" : "계속하기"}
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

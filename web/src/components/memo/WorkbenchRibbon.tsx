@@ -1,8 +1,8 @@
 // 왼쪽 세로 아이콘 막대 (작은 화면에서는 서랍 안에서 이름과 함께): 사이드바 접기, 새 노트, 오늘 노트, 목록 모드(전체·즐겨찾기·아카이브·휴지통),
-// 템플릿 관리, AI 연결, 단축키, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
+// 템플릿 관리, AI 연결, 단축키, 계정, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
 
 import type { ReactElement } from "react";
-import { IconArchive, IconCalendar, IconCalendarMonth, IconFile, IconGraph, IconKeyboard, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash } from "./Icons";
+import { IconArchive, IconCalendar, IconCalendarMonth, IconFile, IconGraph, IconKeyboard, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash, IconUser } from "./Icons";
 import { ThemeButton } from "./ThemeButton";
 import type { Screen } from "./noteTabs";
 import type { ListMode } from "./workbenchTypes";
@@ -38,11 +38,12 @@ type Props = {
   onOpenQuick: () => void;
   /** 단축키(Ctrl+K)를 쓸 수 없는 터치 기기용. */
   onOpenPalette: () => void;
+  onOpenAccount: () => void;
   onLogout: () => void;
 };
 
 export function WorkbenchRibbon(props: Props): ReactElement {
-  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, screen, onOpenScreen, onOpenQuick, onOpenPalette, onLogout } = props;
+  const { sidebarCollapsed, onToggleSidebar, newNoteDisabled, onNewNote, mode, onModeChange, onOpenTemplates, onOpenAgents, onOpenShortcuts, onOpenToday, todayShortcut, screen, onOpenScreen, onOpenQuick, onOpenPalette, onOpenAccount, onLogout } = props;
   const modeButton = (key: ListMode) => {
     const { label, Icon } = RIBBON_MODES[key];
     return (
@@ -134,6 +135,7 @@ export function WorkbenchRibbon(props: Props): ReactElement {
       </button>
       {modeButton("trash")}
       <ThemeButton className={`${BUTTON} mt-auto hover:bg-black/5 hover:text-ink-900`} labelClassName={LABEL} />
+      <button type="button" title="계정" aria-label="계정" onClick={onOpenAccount} className={`${BUTTON} hover:bg-black/5 hover:text-ink-900`}><IconUser size={16} /><span className={LABEL}>계정</span></button>
       <button
         type="button"
         title="로그아웃"

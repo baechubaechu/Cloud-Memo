@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { accountOf, rememberAccount } from "@/lib/account";
 import { api } from "@/lib/api";
 import { keepPagesForOffline } from "@/lib/offlineShell";
 import { offlineStore } from "@/lib/offlineStore";
@@ -26,6 +27,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setTokenState] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [privacyError, setPrivacyError] = useState(false);
+  // 이 창이 마지막으로 보여 준 계정.
+  const shownRef = useRef<string | null>(null);
+  if (token) shownRef.current = accountOf(token);
 
   useEffect(() => keepPagesForOffline(), []);
   // 위젯은 화면 모드를 따로 가지므로, 로그인 화면에서 위젯으로 넘어갈 때처럼 주소가 바뀌면 다시 맞춘다.
@@ -41,7 +45,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await offlineStore.restore().catch(() => false);
       if (cancelled) return;
       try {
-        setTokenState(window.localStorage.getItem(STORAGE_KEY));
+        const saved = window.localStorage.getItem(STORAGE_KEY);
+        if (saved) rememberAccount(saved);
+        setTokenState(saved);
       } catch {
         /* private mode 등 */
       } finally {
@@ -52,7 +58,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     const syncToken = (event: StorageEvent) => {
       if (event.key === STORAGE_KEY || event.key === null) {
-        setTokenState(window.localStorage.getItem(STORAGE_KEY));
+        const next = window.localStorage.getItem(STORAGE_KEY);
+        // 다른 탭이 다른 계정으로 바꿨으면, 앞 계정의 노트를 들고 있는 이 화면을 통째로 새로 연다.
+        if (next && shownRef.current && accountOf(next) !== shownRef.current) {
+          window.location.replace("/memo");
+          return;
+        }
+        setTokenState(next);
       }
     };
     window.addEventListener("storage", syncToken);
@@ -107,6 +119,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           if (t) {
             window.localStorage.setItem(STORAGE_KEY, t);
+            rememberAccount(t);
             // 방금 로그인해서 받은 토큰이다.
             window.localStorage.setItem(RENEWED_AT_KEY, String(Date.now()));
           } else {

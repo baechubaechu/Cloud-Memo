@@ -48,6 +48,7 @@ services:
       INITIAL_USER_EMAIL: ${INITIAL_USER_EMAIL:-admin@localhost}
       INITIAL_USER_PASSWORD: ${INITIAL_USER_PASSWORD:?set INITIAL_USER_PASSWORD}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      MEMBER_UPLOAD_MB: ${MEMBER_UPLOAD_MB:-500}
     volumes:
       - ${DATA_DIR}/uploads:/data/uploads
     networks: [memo_internal]

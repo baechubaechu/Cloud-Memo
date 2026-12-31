@@ -37,6 +37,8 @@ type Props = {
   onGoogleResultSeen: () => void;
   /** 위에 다른 창이 떠 있으면 Esc 를 받지 않는다. */
   suspended: boolean;
+  /** 구글 연결은 구글에 자기 앱을 등록해야 해서, 초대받은 사람에게는 보이지 않는다. */
+  googleAllowed: boolean;
 };
 
 function dayTone(day: DayKey): string {
@@ -45,7 +47,7 @@ function dayTone(day: DayKey): string {
 }
 
 export function CalendarView(props: Props): ReactElement {
-  const { token, calendar, onClose, onOpenNote, onCreateNote, onOpenLink, onToggleTodo, confirm, googleResult, onGoogleResultSeen, suspended } = props;
+  const { token, calendar, onClose, onOpenNote, onCreateNote, onOpenLink, onToggleTodo, confirm, googleResult, onGoogleResultSeen, suspended, googleAllowed } = props;
   const { selected, setSelected, today, grid, days, due, configured, events, sources, google, refreshing, refresh } = calendar;
   const [mode, setMode] = useCalendarMode("cloud_memo_calendar_mode");
   const week = mode === "week";
@@ -132,9 +134,9 @@ export function CalendarView(props: Props): ReactElement {
         <ModeToggle mode={mode} onChange={setMode} className="ml-1 h-8 text-[13px] touch:h-11" />
         {/* 폰에서는 한 줄에 다 들어가지 않아 이 묶음이 통째로 다음 줄로 간다. */}
         <div className="ml-auto flex items-center gap-1 compact:gap-0">
-          <button type="button" aria-label="구글 캘린더 연결" className={TEXT_BUTTON} onClick={() => setSourcesOpen(true)}>
+          {googleAllowed ? <button type="button" aria-label="구글 캘린더 연결" className={TEXT_BUTTON} onClick={() => setSourcesOpen(true)}>
             구글<span className="compact:hidden"> 캘린더</span>
-          </button>
+          </button> : null}
           <button type="button" title="새로 고침" aria-label="새로 고침" disabled={refreshing} className={ICON_BUTTON} onClick={refresh}>
             <IconRefresh />
           </button>
@@ -258,7 +260,7 @@ export function CalendarView(props: Props): ReactElement {
                   </li>
                 ))}
               </ul>
-            ) : sources && google && !linked ? (
+            ) : googleAllowed && sources && google && !linked ? (
               <button type="button" onClick={() => setSourcesOpen(true)} className="text-left text-[13px] text-emerald-800 underline underline-offset-2 touch:min-h-11">
                 구글 캘린더 연결하기
               </button>

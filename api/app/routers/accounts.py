@@ -26,14 +26,16 @@ Db = Annotated[Session, Depends(get_db)]
 WELCOME_TITLE = "처음 오셨나요?"
 WELCOME = """이 노트는 지워도 됩니다.
 
-- 왼쪽 위에서 새 노트를 만들고 바로 적으면 저절로 저장됩니다.
+- 새 노트를 만들어 바로 적으면 저절로 저장됩니다.
 - 줄 앞에 `- [ ]` 를 적으면 할 일이 됩니다.
 - 사진은 끌어다 놓거나 붙여 넣으면 됩니다.
 
 앱처럼 쓰려면 홈 화면에 추가하세요.
 
-- 아이폰, 아이패드: Safari 의 공유 단추 → "홈 화면에 추가"
-- 갤럭시: Chrome 의 ⋮ 메뉴 → "홈 화면에 추가"
+- 아이폰, 아이패드: Safari 의 공유 단추를 누르고 "홈 화면에 추가"
+- 갤럭시: Chrome 의 ⋮ 메뉴에서 "홈 화면에 추가"
+
+추가한 앱을 처음 열 때 로그인을 한 번 더 물을 수 있습니다. 이름은 **{name}** 이고, 비밀번호는 방금 정한 것입니다.
 """
 
 
@@ -113,7 +115,7 @@ def create_account(body: NameBody, db: Db, _: Owner):
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="이미 있는 이름입니다.") from None
-    create_note_record(db, user.id, title=WELCOME_TITLE, content=WELCOME, folder_id=None)
+    create_note_record(db, user.id, title=WELCOME_TITLE, content=WELCOME.format(name=user.name), folder_id=None)
     db.commit()
     return InviteOut(account=_out(db, user), invite=token)
 

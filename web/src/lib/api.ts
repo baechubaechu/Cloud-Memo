@@ -9,6 +9,21 @@ const API_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8000" : "")
 ).replace(/\/$/, "");
 
+export type Me = { id: string; email: string; name: string | null; is_owner: boolean };
+
+export type Account = {
+  id: string;
+  name: string | null;
+  is_owner: boolean;
+  created_at: string;
+  /** 비밀번호를 정해 들어온 적이 있는지. */
+  joined: boolean;
+  invite_expires_at: string | null;
+  note_count: number;
+  upload_bytes: number;
+};
+export type NewInvite = { account: Account; invite: string };
+
 export type Folder = {
   id: string;
   parent_id: string | null;
@@ -353,9 +368,9 @@ async function renewToken(token: string): Promise<{ access_token: string }> {
   return fetchJson("/api/auth/renew", { method: "POST", headers: { Accept: "application/json" } }, token);
 }
 
-async function login(password: string) {
-  // 단일 비밀번호 잠금 모드: username 필드는 서버 호환용 더미값.
-  const body = new URLSearchParams({ username: "local", password, grant_type: "password" });
+/** 이름을 비우면 서버 주인의 계정이다. */
+async function login(name: string, password: string) {
+  const body = new URLSearchParams({ username: name.trim() || "local", password, grant_type: "password" });
   return fetchJson("/api/auth/login", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
@@ -368,7 +383,46 @@ async function logout(token: string) {
 }
 
 async function me(token: string) {
-  return fetchJson("/api/auth/me", {}, token) as Promise<{ id: string; email: string }>;
+  return fetchJson("/api/auth/me", {}, token) as Promise<Me>;
+}
+
+const jsonBody = (method: string, body: unknown): RequestInit => ({
+  method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+});
+
+/** 초대 링크가 누구의 것인지. 끝난 링크면 실패한다. */
+async function readInvite(invite: string) {
+  return fetchJson("/api/auth/invite", jsonBody("POST", { invite })) as Promise<{ name: string }>;
+}
+
+async function acceptInvite(invite: string, password: string) {
+  return fetchJson("/api/auth/invite/accept", jsonBody("POST", { invite, password })) as Promise<{ access_token: string }>;
+}
+
+/** 다른 기기는 모두 로그아웃된다. 이 기기는 돌려받은 토큰을 쓴다. */
+async function changePassword(token: string, current: string, password: string) {
+  return fetchJson("/api/auth/password", jsonBody("POST", { current, password }), token) as Promise<{ access_token: string }>;
+}
+
+// 계정 관리: 주인만 쓸 수 있다.
+async function listAccounts(token: string) {
+  return fetchJson("/api/accounts", {}, token) as Promise<Account[]>;
+}
+
+async function createAccount(token: string, name: string) {
+  return fetchJson("/api/accounts", jsonBody("POST", { name }), token) as Promise<NewInvite>;
+}
+
+async function renameAccount(token: string, id: string, name: string) {
+  return fetchJson(`/api/accounts/${id}`, jsonBody("PATCH", { name }), token) as Promise<Account>;
+}
+
+async function renewInvite(token: string, id: string) {
+  return fetchJson(`/api/accounts/${id}/invite`, { method: "POST" }, token) as Promise<NewInvite>;
+}
+
+async function deleteAccount(token: string, id: string, name: string) {
+  return fetchJson(`/api/accounts/${id}`, jsonBody("DELETE", { name }), token) as Promise<{ ok: boolean }>;
 }
 
 async function listFolders(token: string, trash?: boolean) {
@@ -780,6 +834,14 @@ export const api = {
   renewToken,
   logout,
   me,
+  readInvite,
+  acceptInvite,
+  changePassword,
+  listAccounts,
+  createAccount,
+  renameAccount,
+  renewInvite,
+  deleteAccount,
   listFolders,
   createFolder,
   patchFolder,

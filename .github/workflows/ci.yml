@@ -145,3 +145,5 @@ jobs:
         run: node scripts/test_graph_browser.cjs
       - name: Swiping the sidebar, the right panel and the calendar
         run: node scripts/test_swipe_browser.cjs
+      - name: Inviting someone, switching accounts on one device, deleting an account
+        run: node scripts/test_accounts_browser.cjs
