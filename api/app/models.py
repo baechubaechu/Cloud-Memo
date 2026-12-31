@@ -45,6 +45,13 @@ class User(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    # 로그인할 때 쓰는 이름. 대소문자만 다른 이름은 만들 수 없다. 주인은 비워 둘 수 있다.
+    name: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # 계정을 만들고 지울 수 있는 사람 (services/accounts.py).
+    is_owner: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text_default_false())
+    # 비밀번호를 정하는 한 번 쓰는 링크 (해시로 저장).
+    invite_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
+    invite_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     meta: Mapped[dict] = mapped_column("metadata_json", JSONB, nullable=False, default=dict)

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import settings
 from app.models import AgentLog, AgentToken, AgentWrite, Folder, Note, OAuthToken, Tag, User
 from app.services.locks import FOLDER_LOCK_KEY
+from app.services.scope import limit_to_user
 from app.services.note_names import UNTITLED, free_title, lock_note_names
 from app.services.note_ops import append_text, create_note_record, move_to_trash
 from app.services.sync import touch_meta, touch_note
@@ -68,6 +69,7 @@ def authenticate(db: Session, bearer: str) -> Optional[AgentToken]:
             token = db.get(AgentToken, grant.token_id)
     if token is None or token.revoked_at is not None:
         return None
+    limit_to_user(db, token.user_id)
     return token
 
 

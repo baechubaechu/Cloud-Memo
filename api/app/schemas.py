@@ -14,6 +14,8 @@ class UserOut(BaseModel):
     id: uuid.UUID
     # `str`, not EmailStr — accepts hostnames without TLD like "admin@local"
     email: str
+    name: Optional[str] = None
+    is_owner: bool = False
 
     model_config = {"from_attributes": True}
 

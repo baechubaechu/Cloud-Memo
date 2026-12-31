@@ -3,7 +3,7 @@
 흐름
     1. AI 앱이 /mcp 에서 401 을 받고 메타데이터(/.well-known/…)를 읽는다.
     2. 스스로 클라이언트로 등록한다 (POST /oauth/register, 동적 등록).
-    3. 사용자를 /oauth/authorize 로 보낸다. 사용자는 메모 비밀번호를 넣고, 어느 "AI 연결"의 권한을
+    3. 사용자를 /oauth/authorize 로 보낸다. 사용자는 이름과 메모 비밀번호를 넣고, 어느 "AI 연결"의 권한을
        줄지 고른다. 권한(허용 폴더)은 그 연결의 것을 그대로 따른다 — 여기서 새 권한을 만들지 않는다.
     4. AI 앱이 받은 코드를 /oauth/token 에서 접근 토큰으로 바꾼다 (PKCE S256 필수).
 
@@ -30,9 +30,9 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.models import AgentToken, OAuthClient, OAuthCode, OAuthToken, User
-from app.routers import auth as auth_router
-from app.security import verify_password
+from app.security import create_consent_ticket, read_consent_ticket, token_version_of
 from app.services.agent import OAUTH_ACCESS_PREFIX, OAUTH_REFRESH_PREFIX, hash_secret
+from app.services.throttle import check_login
 
 router = APIRouter(tags=["oauth"])
 
@@ -173,40 +173,70 @@ def _check_authorize_request(
     return client
 
 
-def _consent_form(
-    db: Session, client: OAuthClient, fields: dict[str, str], error: str = "", status: int = 200
-) -> HTMLResponse:
-    connections = list(
-        db.scalars(select(AgentToken).where(AgentToken.revoked_at.is_(None)).order_by(AgentToken.created_at.desc()))
-    )
+def _intro(client: OAuthClient, fields: dict[str, str], error: str) -> str:
     name = html.escape(client.client_name or "이름 없는 앱")
     host = html.escape(urlparse(fields["redirect_uri"]).netloc)
-    if not connections:
-        return _page(
-            f"<h1>AI 연결 승인</h1><p><b>{name}</b> ({host}) 이(가) 노트에 쓰려고 합니다.</p>"
-            '<p class="err">먼저 메모 앱의 「AI 연결」에서 연결을 하나 만들고 쓸 수 있는 폴더를 정해 주세요. '
-            "그다음 이 화면을 다시 여세요.</p>",
-            status=status,
-        )
+    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+    return f"<h1>AI 연결 승인</h1><p><b>{name}</b> ({host}) 이(가) 내 메모에 연결하려고 합니다.</p>{message}"
+
+
+def _form(fields: dict[str, str], body: str, button: str) -> str:
     hidden = "".join(
         f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(v, quote=True)}">' for k, v in fields.items()
     )
-    options = "".join(
-        f'<option value="{t.id}">{html.escape(t.name)} — 폴더 {len(t.allowed_folder_ids or [])}곳</option>'
-        for t in connections
+    return (
+        f'<form method="post" action="/oauth/authorize">{hidden}{body}<button type="submit">{button}</button></form>'
+        "<p>승인하지 않으려면 이 창을 닫으세요. 나중에 메모 앱의 「AI 연결」에서 언제든 끊을 수 있습니다.</p>"
     )
-    message = f'<p class="err">{html.escape(error)}</p>' if error else ""
+
+
+def _login_page(client: OAuthClient, fields: dict[str, str], error: str = "", status: int = 200, name: str = "") -> HTMLResponse:
+    """1단계: 누구인지 확인한다. 그 전에는 어떤 연결이 있는지 보여 주지 않는다."""
     return _page(
-        f"<h1>AI 연결 승인</h1><p><b>{name}</b> ({host}) 이(가) 노트를 찾고, 새 노트를 만들고, 노트 끝에 이어 쓰려고 합니다. "
-        "기존 글을 고치거나 지울 수는 없습니다.</p>"
-        f'{message}<form method="post" action="/oauth/authorize">{hidden}'
-        f'<label for="connection">어느 AI 연결의 권한을 줄까요</label><select id="connection" name="connection">{options}</select>'
-        '<label for="password">메모 비밀번호</label>'
-        '<input id="password" name="password" type="password" autocomplete="current-password" required>'
-        "<button type=\"submit\">승인</button></form>"
-        "<p>승인하지 않으려면 이 창을 닫으세요. 나중에 메모 앱의 「AI 연결」에서 언제든 끊을 수 있습니다.</p>",
+        _intro(client, fields, error)
+        + _form(
+            fields,
+            '<label for="username">이름</label>'
+            f'<input id="username" name="username" autocomplete="username" value="{html.escape(name, quote=True)}">'
+            "<p>이 서버의 주인은 비워 두어도 됩니다.</p>"
+            '<label for="password">메모 비밀번호</label>'
+            '<input id="password" name="password" type="password" autocomplete="current-password" required>',
+            "계속",
+        ),
         status=status,
     )
+
+
+def _connection_page(db: Session, client: OAuthClient, fields: dict[str, str], user: User, error: str = "", status: int = 200) -> HTMLResponse:
+    """2단계: 그 사람의 연결 가운데 하나를 고른다."""
+    connections = db.scalars(
+        select(AgentToken)
+        .where(AgentToken.user_id == user.id, AgentToken.revoked_at.is_(None))
+        .order_by(AgentToken.created_at.desc())
+    ).all()
+    if not connections:
+        return _page(
+            _intro(client, fields, "먼저 메모 앱의 「AI 연결」에서 연결을 하나 만들고 쓸 수 있는 폴더를 정해 주세요. 그다음 AI 앱에서 다시 연결하세요."),
+            status=status,
+        )
+    options = "".join(
+        f'<option value="{t.id}">{html.escape(t.name)} — 폴더 {len(t.allowed_folder_ids or [])}곳</option>' for t in connections
+    )
+    ticket = create_consent_ticket(str(user.id), _request_key(fields), token_version=token_version_of(user.meta))
+    return _page(
+        _intro(client, fields, error)
+        + "<p>고른 연결에 정해 둔 폴더 안에서 노트를 읽고, 쓰고, 고칠 수 있게 됩니다.</p>"
+        + _form(
+            {**fields, "ticket": ticket},
+            f'<label for="connection">어느 AI 연결의 권한을 줄까요</label><select id="connection" name="connection">{options}</select>',
+            "승인",
+        ),
+        status=status,
+    )
+
+
+def _request_key(fields: dict[str, str]) -> str:
+    return hash_secret("\n".join((fields["client_id"], fields["redirect_uri"], fields["code_challenge"])))
 
 
 @router.get("/oauth/authorize")
@@ -230,7 +260,7 @@ def authorize_page(
         "state": state,
         "scope": scope,
     }
-    return _consent_form(db, client, fields)
+    return _login_page(client, fields)
 
 
 @router.post("/oauth/authorize")
@@ -241,8 +271,10 @@ def authorize_submit(
     response_type: Annotated[str, Form()],
     code_challenge: Annotated[str, Form()],
     code_challenge_method: Annotated[str, Form()],
-    connection: Annotated[str, Form()],
-    password: Annotated[str, Form()],
+    username: Annotated[str, Form()] = "",
+    password: Annotated[str, Form()] = "",
+    ticket: Annotated[str, Form()] = "",
+    connection: Annotated[str, Form()] = "",
     state: Annotated[str, Form()] = "",
     scope: Annotated[str, Form()] = "",
 ):
@@ -256,21 +288,26 @@ def authorize_submit(
         "state": state,
         "scope": scope,
     }
-    # 로그인과 같은 잠금을 쓴다 — 이 화면이 비밀번호 대입의 우회로가 되지 않게.
-    wait = auth_router.login_throttle.seconds_locked()
-    if wait > 0:
-        return _consent_form(db, client, fields, f"비밀번호를 여러 번 틀렸습니다. {wait}초 뒤에 다시 시도해 주세요.", 429)
-    user = db.execute(select(User).order_by(User.created_at.asc(), User.id.asc())).scalars().first()
-    ok = user is not None and verify_password(password, user.hashed_password)
-    auth_router.login_throttle.record(ok)
-    if not ok:
-        return _consent_form(db, client, fields, "비밀번호가 맞지 않습니다.", 401)
+    if not ticket:
+        # 로그인과 같은 잠금을 쓴다 — 이 화면이 비밀번호 대입의 우회로가 되지 않게.
+        try:
+            user = check_login(db, username, password)
+        except HTTPException as locked:
+            return _login_page(client, fields, str(locked.detail), locked.status_code, username)
+        if user is None:
+            return _login_page(client, fields, "이름이나 비밀번호가 맞지 않습니다.", 401, username)
+        return _connection_page(db, client, fields, user)
+
+    claims = read_consent_ticket(ticket, _request_key(fields))
+    user = db.get(User, uuid.UUID(claims[0])) if claims else None
+    if user is None or token_version_of(user.meta) != claims[1]:
+        return _login_page(client, fields, "시간이 지났습니다. 다시 확인해 주세요.", 401)
     try:
         token = db.get(AgentToken, uuid.UUID(connection))
     except ValueError:
         token = None
     if token is None or token.user_id != user.id or token.revoked_at is not None:
-        return _consent_form(db, client, fields, "고른 AI 연결을 찾을 수 없습니다.", 400)
+        return _connection_page(db, client, fields, user, "고른 AI 연결을 찾을 수 없습니다.", 400)
 
     code = secrets.token_urlsafe(32)
     now = datetime.now(timezone.utc)

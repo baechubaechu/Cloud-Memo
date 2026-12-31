@@ -11,7 +11,7 @@ from app.security import TOKEN_VERSION_KEY, hash_password, token_version_of
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Change Cloud Memo single-user lock password.")
+    parser = argparse.ArgumentParser(description="Change the password of the owner of this Cloud Memo server.")
     parser.add_argument("--password", required=True, help="New password")
     args = parser.parse_args()
 
@@ -21,7 +21,7 @@ def main() -> int:
 
     db = SessionLocal()
     try:
-        user = db.execute(select(User).order_by(User.created_at.asc(), User.id.asc())).scalar_one_or_none()
+        user = db.execute(select(User).where(User.is_owner).order_by(User.created_at.asc(), User.id.asc())).scalars().first()
         if user is None:
             print("ERROR: no user found. bootstrap first", file=sys.stderr)
             return 1

@@ -37,7 +37,7 @@ def list_tags(db: Db, me: CurrentUser, trash: bool = False):
 @router.post("", response_model=TagOut)
 def create_tag(body: TagCreate, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
-    if body.id is not None and (sent_before := db.get(Tag, body.id)) is not None:
+    if body.id is not None and (sent_before := db.get(Tag, body.id, execution_options={"any_user": True})) is not None:
         if sent_before.user_id != me.id:
             raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
         return TagOut.model_validate(sent_before)

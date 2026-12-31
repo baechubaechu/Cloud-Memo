@@ -31,6 +31,9 @@ class Settings(BaseSettings):
 
     max_upload_mb: int = Field(default=25, alias="MAX_UPLOAD_MB")
 
+    # 초대받은 사람 한 명이 올릴 수 있는 첨부의 합. 주인은 한도가 없다.
+    member_upload_mb: int = Field(default=500, alias="MEMBER_UPLOAD_MB")
+
     # AI 입구 (/api/agent, /mcp): AI 연결 하나가 1분에 보낼 수 있는 요청 수와 요청 하나의 본문 길이 상한.
     agent_rate_per_minute: int = Field(default=60, alias="AGENT_RATE_PER_MINUTE")
     agent_max_content_chars: int = Field(default=200_000, alias="AGENT_MAX_CONTENT_CHARS")

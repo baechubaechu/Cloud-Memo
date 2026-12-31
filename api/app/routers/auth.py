@@ -1,20 +1,21 @@
+from typing import Annotated
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import CurrentUser
 from app.models import User
 from app.schemas import UserOut
-from app.security import create_access_token, token_version_of, verify_password
-from app.services.throttle import PasswordThrottle
+from app.security import create_access_token, token_version_of
+from app.services import accounts
+from app.services.throttle import check_login
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-
-# 비밀번호가 하나뿐이라 계정별이 아니라 인스턴스 전체로 센다.
-login_throttle = PasswordThrottle()
+Db = Annotated[Session, Depends(get_db)]
 
 
 def _issue_token(user: User):
@@ -22,35 +23,18 @@ def _issue_token(user: User):
     return {"access_token": token, "token_type": "bearer"}
 
 
-def _single_user(db: Session) -> User:
-    """단일 사용자 모드: DB의 첫 사용자만 인증 대상으로 사용한다."""
-    user = db.execute(select(User).order_by(User.created_at.asc(), User.id.asc())).scalar_one_or_none()
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No user found. Run bootstrap first.",
-        )
-    return user
-
-
 @router.post("/login")
-def login_form(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    """단일 비밀번호 잠금 해제 엔드포인트.
-
-    `username`은 호환성을 위해 받지만 사용하지 않는다.
-    """
-    login_throttle.check()
-    user = _single_user(db)
-    ok = verify_password(form.password, user.hashed_password)
-    login_throttle.record(ok)
-    if not ok:
+def login_form(db: Db, form: OAuth2PasswordRequestForm = Depends()):
+    """이름과 비밀번호로 로그인한다. 이름을 비우면(또는 옛 화면이 보내던 "local") 주인으로 본다."""
+    user = check_login(db, form.username, form.password)
+    if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
     return _issue_token(user)
 
 
 @router.post("/token")
-def token_alias(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    return login_form(form, db)
+def token_alias(db: Db, form: OAuth2PasswordRequestForm = Depends()):
+    return login_form(db, form)
 
 
 @router.post("/renew")
@@ -59,6 +43,45 @@ def renew(me: CurrentUser):
 
     비밀번호를 바꾼 뒤의 옛 토큰은 여기까지 오지 못한다 — 인증에서 이미 걸러진다.
     """
+    return _issue_token(me)
+
+
+class InviteBody(BaseModel):
+    invite: str = Field(min_length=20, max_length=200)
+
+
+class AcceptBody(InviteBody):
+    password: str = Field(max_length=1000)
+
+
+@router.post("/invite")
+def read_invite(body: InviteBody, db: Db):
+    """링크가 아직 쓸 수 있는지와 누구의 것인지."""
+    return {"name": accounts.invited(db, body.invite).name}
+
+
+@router.post("/invite/accept")
+def accept_invite(body: AcceptBody, db: Db):
+    """비밀번호를 정하고 바로 로그인한다. 링크는 여기서 끝난다."""
+    user = accounts.invited(db, body.invite)
+    accounts.set_password(user, body.password)
+    db.commit()
+    return _issue_token(user)
+
+
+class PasswordBody(BaseModel):
+    current: str = Field(max_length=1000)
+    password: str = Field(max_length=1000)
+
+
+@router.post("/password")
+def change_password(body: PasswordBody, db: Db, me: CurrentUser):
+    """내 비밀번호를 바꾼다. 다른 기기는 모두 다시 로그인해야 하고, 이 기기는 새 토큰을 받는다."""
+    if check_login(db, None, body.current, user=me) is None:
+        # 401 이면 화면이 로그인이 풀린 것으로 보고 나가 버린다.
+        raise HTTPException(status_code=400, detail="지금 비밀번호가 맞지 않습니다.")
+    accounts.set_password(me, body.password)
+    db.commit()
     return _issue_token(me)
 
 

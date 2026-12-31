@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models import User
 from app.security import decode_token_claims, token_version_of, unlock_token_valid
 from app.services import locks
+from app.services.scope import limit_to_user
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
 
@@ -35,6 +36,7 @@ def get_current_user(
     # 비밀번호를 바꾼 뒤에는 그 전에 발급한 토큰을 받지 않는다.
     if token_version != token_version_of(row.meta):
         raise HTTPException(status_code=401, detail="Token no longer valid")
+    limit_to_user(db, row.id)
     # 잠금을 풀지 않은 요청에는 이 세션의 어떤 조회에도 잠긴 폴더의 내용이 나오지 않는다.
     stored = (row.meta or {}).get(locks.PASSWORD_KEY) or {}
     unlocked = bool(x_folder_unlock and stored) and unlock_token_valid(x_folder_unlock, sub, stored.get("version"))

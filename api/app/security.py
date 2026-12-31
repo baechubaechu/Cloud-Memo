@@ -81,6 +81,28 @@ def unlock_token_valid(token: str, subject: str, version: int) -> bool:
     return data.get("sub") == subject and data.get("ver") == version
 
 
+# AI 연결 승인 화면에서 비밀번호를 확인한 표시 (routers/oauth.py). 그 승인 요청 하나에만 쓴다.
+CONSENT_AUDIENCE = "oauth-consent"
+CONSENT_LIFETIME = timedelta(minutes=10)
+
+
+def create_consent_ticket(subject: str, request: str, *, token_version: int) -> str:
+    payload = {
+        "sub": subject, "aud": CONSENT_AUDIENCE, "req": request, "tv": token_version,
+        "exp": datetime.now(timezone.utc) + CONSENT_LIFETIME,
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+
+
+def read_consent_ticket(ticket: str, request: str) -> Optional[tuple[str, int]]:
+    """(사용자 id, 토큰 세대). 다른 승인 요청의 것이면 None."""
+    try:
+        data = jwt.decode(ticket, settings.jwt_secret, algorithms=[settings.jwt_algorithm], audience=CONSENT_AUDIENCE)
+    except jwt.PyJWTError:
+        return None
+    return (str(data["sub"]), int(data["tv"])) if data.get("req") == request else None
+
+
 def decode_token(token: str) -> Optional[str]:
     claims = decode_token_claims(token)
     return claims[0] if claims else None

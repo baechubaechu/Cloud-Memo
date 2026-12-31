@@ -12,6 +12,7 @@ from app.config import settings
 from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Attachment, Note
+from app.services.accounts import check_upload_room
 from app.services.note_names import lock_note_names
 from app.services.storage import (
     AttachmentKind,
@@ -66,7 +67,7 @@ def upload_attachment(
     if n.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Not found")
 
-    if id is not None and (sent_before := db.get(Attachment, id)) is not None:
+    if id is not None and (sent_before := db.get(Attachment, id, execution_options={"any_user": True})) is not None:
         if sent_before.user_id != me.id:
             raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")
         return _uploaded(sent_before)
@@ -79,6 +80,7 @@ def upload_attachment(
     max_b = settings.max_upload_mb * 1024 * 1024
     if len(body) > max_b:
         raise HTTPException(status_code=413, detail="File too large")
+    check_upload_room(db, me, len(body))
 
     storage_key, abs_path, att_id = build_attachment_path(n.id, file.filename or "attachment", kind, id)
     abs_path.write_bytes(body)

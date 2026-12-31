@@ -45,7 +45,7 @@ def create_folder(body: FolderCreate, db: Db, me: CurrentUser):
     locks.require_open(db, body.parent_id)
     lock_note_names(db, me.id)
     if body.id is not None and (
-        sent_before := db.get(Folder, body.id, execution_options={"include_locked": True})
+        sent_before := db.get(Folder, body.id, execution_options={"include_locked": True, "any_user": True})
     ) is not None:
         if sent_before.user_id != me.id:
             raise HTTPException(status_code=409, detail="이미 쓰고 있는 id 입니다.")

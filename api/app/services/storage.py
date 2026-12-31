@@ -15,7 +15,7 @@ from __future__ import annotations
 import io
 import uuid
 from pathlib import Path
-from typing import Iterable, Literal, Optional, Tuple
+from typing import Literal, Tuple
 
 from app.config import settings
 
@@ -87,22 +87,3 @@ def write_thumbnail_jpeg(image_bytes: bytes, target: Path, max_side: int = 480) 
         return True
     except Exception:
         return False
-
-
-def iter_kind_sizes() -> Iterable[Tuple[str, int]]:
-    """For each top-level kind directory, return (kind_label, total_bytes)."""
-    root = upload_root()
-    labels = {**KIND_DIRS, "thumbnails": THUMBS_DIR}
-    for label, sub in labels.items():
-        d = root / sub
-        if not d.is_dir():
-            yield (label, 0)
-            continue
-        total = 0
-        for p in d.rglob("*"):
-            if p.is_file():
-                try:
-                    total += p.stat().st_size
-                except OSError:
-                    pass
-        yield (label, total)

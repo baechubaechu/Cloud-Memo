@@ -29,6 +29,7 @@ from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Attachment, Folder, Note, Tag
 from app.services import locks
+from app.services.accounts import check_upload_room
 from app.services.note_names import UNTITLED, lock_note_names, name_key
 from app.services.storage import (
     build_attachment_path,
@@ -396,7 +397,7 @@ def import_attachment(
         raise HTTPException(status_code=413, detail="File too large")
     if hashlib.sha256(data).hexdigest() != sha256:
         raise HTTPException(status_code=422, detail="checksum mismatch")
-    existing = db.get(Attachment, attachment_id)
+    existing = db.get(Attachment, attachment_id, execution_options={"any_user": True})
     if existing is not None:
         if existing.user_id != me.id or existing.note_id != n.id:
             raise HTTPException(status_code=409, detail="attachment id in use")
@@ -406,6 +407,7 @@ def import_attachment(
             target.write_bytes(data)
         return {"id": str(existing.id), "created": False}
 
+    check_upload_room(db, me, len(data))
     mime = _MIME.guess_type(name)[0] or "application/octet-stream"
     kind = "image" if mime.startswith("image/") else "audio" if mime.startswith("audio/") else "attachment"
     storage_key, abs_path, _ = build_attachment_path(n.id, name, kind)

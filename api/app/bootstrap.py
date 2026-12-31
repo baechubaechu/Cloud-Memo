@@ -18,6 +18,7 @@ def ensure_initial_user() -> None:
         u = User(
             email=settings.initial_user_email,
             hashed_password=hash_password(settings.initial_user_password),
+            is_owner=True,
             meta={"role": "owner"},
         )
         db.add(u)

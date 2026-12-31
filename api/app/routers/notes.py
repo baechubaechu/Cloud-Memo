@@ -275,7 +275,7 @@ def list_notes(
 @router.post("", response_model=NoteDetail)
 def create_note(body: NoteCreate, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
-    if body.id is not None and db.get(Note, body.id, execution_options={"include_locked": True}) is not None:
+    if body.id is not None and db.get(Note, body.id, execution_options={"include_locked": True, "any_user": True}) is not None:
         require_note_open(db, body.id, me.id)
         # 같은 요청이 다시 왔다 (첫 응답을 기기가 받지 못함). 그 사이 고쳤거나 지웠어도 그대로 둔다.
         sent_before = _load_with_relations(db, body.id, me.id, include_trashed=True)
