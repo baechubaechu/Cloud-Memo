@@ -143,3 +143,5 @@ jobs:
         run: node scripts/test_sidebar_select.cjs
       - name: Graph tab and the graph around a note
         run: node scripts/test_graph_browser.cjs
+      - name: Swiping the sidebar, the right panel and the calendar
+        run: node scripts/test_swipe_browser.cjs
