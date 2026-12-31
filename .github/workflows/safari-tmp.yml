@@ -3,7 +3,19 @@ on:
   push:
     branches: [claude/project-thread-5tipiv]
 jobs:
+  # macOS 는 파일 이름의 대소문자를 가리지 않아 quickOpen.ts 와 QuickOpen.tsx 를 헷갈린다. 그래서 리눅스에서 만든다.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with: { name: web-out, path: web/out }
   ios:
+    needs: web
     runs-on: macos-15
     timeout-minutes: 40
     env:
@@ -18,8 +30,8 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: npm ci && npm run build
-        working-directory: web
+      - uses: actions/download-artifact@v4
+        with: { name: web-out, path: web/out }
       - run: |
           brew install postgresql@16
           P="$(brew --prefix postgresql@16)/bin"
