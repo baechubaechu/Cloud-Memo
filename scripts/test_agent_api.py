@@ -295,12 +295,22 @@ def main() -> None:
                 "state": "st-1",
             }
             page = ai.get("/oauth/authorize", params=query)
-            assert page.status_code == 200 and f"{prefix} oauth" in page.text and f"{prefix} app" in page.text
+            assert page.status_code == 200 and f"{prefix} app" in page.text
+            assert f"{prefix} oauth" not in page.text  # connections are listed only after the password
             assert ai.get("/oauth/authorize", params={**query, "redirect_uri": "https://other.example/cb"}).status_code == 400
             assert ai.get("/oauth/authorize", params={**query, "code_challenge_method": "plain"}).status_code == 400
-            wrong = ai.post("/oauth/authorize", data={**query, "connection": oauth_conn, "password": "nope"})
+            def approve():
+                choose = ai.post("/oauth/authorize", data={**query, "password": "1234"})
+                assert choose.status_code == 200 and f"{prefix} oauth" in choose.text and "code=" not in choose.text
+                ticket = re.search(r'name="ticket" value="([^"]+)"', choose.text).group(1)
+                # The ticket belongs to this one request.
+                other = {**query, "code_challenge": "x" * 43}
+                assert ai.post("/oauth/authorize", data={**other, "ticket": ticket, "connection": oauth_conn}).status_code == 401
+                return ai.post("/oauth/authorize", data={**query, "ticket": ticket, "connection": oauth_conn})
+
+            wrong = ai.post("/oauth/authorize", data={**query, "password": "nope"})
             assert wrong.status_code == 401 and "code=" not in wrong.text
-            approved = ai.post("/oauth/authorize", data={**query, "connection": oauth_conn, "password": "1234"})
+            approved = approve()
             assert approved.status_code == 200, approved.text
             target = re.search(r'content="0;url=([^"]+)"', approved.text).group(1).replace("&amp;", "&")
             assert target.startswith(redirect + "?") and "state=st-1" in target, target
@@ -309,7 +319,7 @@ def main() -> None:
             assert ai.post("/oauth/token", data={**form, "code_verifier": "wrong"}).json()["error"] == "invalid_grant"
             # A code works once, even after a failed attempt.
             assert ai.post("/oauth/token", data={**form, "code_verifier": verifier}).json()["error"] == "invalid_grant"
-            approved = ai.post("/oauth/authorize", data={**query, "connection": oauth_conn, "password": "1234"})
+            approved = approve()
             code = re.search(r"code=([^&\"]+)", approved.text).group(1)
             issued = ai.post("/oauth/token", data={**form, "code": code, "code_verifier": verifier})
             assert issued.status_code == 200 and issued.json()["access_token"].startswith("cmo_"), issued.text

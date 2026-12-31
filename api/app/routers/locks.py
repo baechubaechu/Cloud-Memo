@@ -15,18 +15,15 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Folder, User
-from app.routers.auth import login_throttle
 from app.schemas import FolderOut
 from app.security import create_unlock_token, hash_password, verify_password
 from app.services import locks
 from app.services.note_names import lock_note_names
 from app.services.sync import touch_meta
-from app.services.throttle import PasswordThrottle
+from app.services.throttle import check_login, throttle_for
 
 router = APIRouter(tags=["locks"])
 Db = Annotated[Session, Depends(get_db)]
-
-lock_throttle = PasswordThrottle()
 
 
 class LockStatus(BaseModel):
@@ -57,10 +54,15 @@ def _stored(user: User) -> dict:
     return (user.meta or {}).get(locks.PASSWORD_KEY) or {}
 
 
-def _check(throttle: PasswordThrottle, password: str, hashed: str) -> None:
+def _check(me: User, password: str, hashed: str) -> None:
+    throttle = throttle_for(f"lock:{me.id}")
     throttle.check()
     ok = verify_password(password, hashed)
     throttle.record(ok)
+    _refuse_unless(ok)
+
+
+def _refuse_unless(ok: bool) -> None:
     if not ok:
         # 401 은 화면이 로그아웃으로 받아들인다.
         raise HTTPException(status_code=403, detail="비밀번호가 맞지 않습니다.")
@@ -76,7 +78,7 @@ def unlock(body: Unlock, me: CurrentUser):
     stored = _stored(me)
     if not stored:
         raise HTTPException(status_code=409, detail="잠금 비밀번호를 아직 정하지 않았습니다.")
-    _check(lock_throttle, body.password, stored["hash"])
+    _check(me, body.password, stored["hash"])
     return UnlockToken(token=create_unlock_token(str(me.id), stored["version"]))
 
 
@@ -87,9 +89,9 @@ def set_password(body: LockPassword, db: Db, me: CurrentUser):
     stored = _stored(me)
     if stored:
         if body.login_password is not None:
-            _check(login_throttle, body.login_password, me.hashed_password)
+            _refuse_unless(check_login(db, None, body.login_password, user=me) is not None)
         elif body.current is not None:
-            _check(lock_throttle, body.current, stored["hash"])
+            _check(me, body.current, stored["hash"])
         else:
             raise HTTPException(status_code=403, detail="지금 비밀번호를 입력해 주세요.")
     version = int(stored.get("version", 0)) + 1

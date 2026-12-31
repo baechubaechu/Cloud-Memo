@@ -29,7 +29,7 @@ def main() -> None:
 
         r = client.post(
             "/api/auth/login",
-            data={"username": EMAIL, "password": PASSWORD, "grant_type": "password"},
+            data={"username": "local", "password": PASSWORD, "grant_type": "password"},
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
         must("login", r.status_code == 200, r.text)

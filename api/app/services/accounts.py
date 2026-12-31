@@ -20,7 +20,7 @@ from app.models import Attachment, User
 from app.security import TOKEN_VERSION_KEY, hash_password, token_version_of
 
 INVITE_LIFETIME = timedelta(days=7)
-MIN_PASSWORD = 10
+MIN_PASSWORD = 8
 # bcrypt 해시가 아니므로 어떤 비밀번호로도 열리지 않는다.
 NO_PASSWORD = "!"
 # 옛 화면이 이름 자리에 보내던 값. 이름을 비운 것과 같이 주인으로 본다.

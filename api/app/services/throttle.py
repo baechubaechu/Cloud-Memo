@@ -58,11 +58,14 @@ _throttles_lock = threading.Lock()
 _nobody = hash_password("nobody")
 
 
-def _throttle_for(name: str | None, user: User | None) -> PasswordThrottle:
-    # 없는 이름은 얼마든지 지어낼 수 있으므로 정해진 수의 칸에 나눠 담는다.
-    key = str(user.id) if user else f"?{zlib.crc32(clean_name(name or '').lower().encode()) % 1024}"
+def throttle_for(key: str) -> PasswordThrottle:
     with _throttles_lock:
         return _throttles.setdefault(key, PasswordThrottle())
+
+
+def _login_key(name: str | None, user: User | None) -> str:
+    # 없는 이름은 얼마든지 지어낼 수 있으므로 정해진 수의 칸에 나눠 담는다.
+    return str(user.id) if user else f"?{zlib.crc32(clean_name(name or '').lower().encode()) % 1024}"
 
 
 def check_login(db: Session, name: str | None, password: str, *, user: User | None = None) -> User | None:
@@ -71,7 +74,7 @@ def check_login(db: Session, name: str | None, password: str, *, user: User | No
     비밀번호를 받는 모든 곳(로그인, AI 연결 승인, 비밀번호 바꾸기)이 이것을 쓴다. 하나라도 따로 세면 우회로가 된다.
     """
     user = user or find_login(db, name or "")
-    throttle = _throttle_for(name, user)
+    throttle = throttle_for(_login_key(name, user))
     throttle.check()
     ok = verify_password(password, user.hashed_password if user else _nobody) and user is not None
     throttle.record(ok)
