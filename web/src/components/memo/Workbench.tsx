@@ -89,6 +89,7 @@ import { useShortcuts } from "./useShortcuts";
 import { useTemplates } from "./useTemplates";
 import { useEditorExtensions } from "./useEditorExtensions";
 import { useNoteActions } from "./useNoteActions";
+import { useSwipePanels } from "./useSwipePanels";
 import { useStableHandlers } from "./useStableHandlers";
 import { buildLinkCandidates, folderLinkPath, folderNames, linkCreationLocation, resolveLink, type LinkNote } from "./wikilinkPaths";
 import { LinkPreview } from "./LinkPreview";
@@ -1121,6 +1122,23 @@ export function MemoWorkbench({
     },
   });
 
+  // ---------- 손가락으로 밀어 여닫기 ----------
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const lastPanelRef = useRef<RightPanelKind>("outline");
+  if (rightPanel) lastPanelRef.current = rightPanel;
+  useSwipePanels({
+    rootRef: bodyRef,
+    enabled: !modalOpen && !palette.open && !contextMenu && !noteMenuOpen && !drawingMode,
+    sidebar: {
+      open: compact ? drawerOpen : !sidebarCollapsed,
+      setOpen: (open) => (compact ? setDrawerOpen(open) : setSidebarCollapsed(!open)),
+      over: compact,
+    },
+    right: activeNote && !activeNote.deleted_at && !screen
+      ? { open: rightPanel !== null, setOpen: (open) => setRightPanel(open ? lastPanelRef.current : null), over: panelOverlay }
+      : null,
+  });
+
   const printActiveNote = () => {
     if (!activeNote) return;
     void printNote({
@@ -1629,9 +1647,9 @@ export function MemoWorkbench({
         noteMenuOpen={noteMenuOpen}
         onToggleNoteMenu={() => setNoteMenuOpen((v) => !v)}
       />
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div ref={bodyRef} className="relative flex min-h-0 flex-1 overflow-hidden">
         {drawerOpen ? (
-          <div className="absolute inset-0 z-[34] bg-black/30" aria-hidden="true" onClick={() => setDrawerOpen(false)} />
+          <div data-drawer-scrim="" className="absolute inset-0 z-[34] bg-black/30" aria-hidden="true" onClick={() => setDrawerOpen(false)} />
         ) : null}
         <div
           className={`grid min-h-0 flex-1 compact:!grid-cols-[minmax(0,1fr)] ${
@@ -1646,6 +1664,7 @@ export function MemoWorkbench({
         >
           {/* 데스크톱에서는 contents 라 막대와 사이드바가 그리드 칸이 되고, 작은 화면에서는 서랍이 된다. */}
           <div
+            data-sidebar=""
             className={`contents compact:absolute compact:inset-y-0 compact:left-0 compact:z-[35] compact:flex compact:w-[min(360px,calc(100%-44px))] compact:shadow-xl compact:transition-transform compact:duration-200 motion-reduce:compact:transition-none ${
               drawerOpen ? "" : "compact:invisible compact:-translate-x-full"
             }`}

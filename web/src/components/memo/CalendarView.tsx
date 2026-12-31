@@ -10,6 +10,7 @@ import { WEEKDAYS, addDays, addMonths, dayLabel, dayToDate, eventTime, groupByDa
 import { EventEditor } from "./EventEditor";
 import { IconArrowLeft, IconArrowRight, IconFile, IconPlus, IconRefresh, IconX } from "./Icons";
 import { LinkedText } from "./LinkedText";
+import { OWN_SWIPE, useSwipe } from "./swipe";
 import { TodoLabel } from "./TodoLabel";
 import { byUrgency, todosOf, type ShownTodo } from "./todoWhen";
 import type { CalendarControl } from "./useCalendar";
@@ -92,6 +93,22 @@ export function CalendarView(props: Props): ReactElement {
     window.requestAnimationFrame(() => focusDay(next));
   }
 
+  // 달력을 옆으로 밀면 이전·다음 달(주)로 간다. 달력 아래 목록을 밀면 바깥 화면이 사이드바를 연다.
+  const swipeRef = useRef<HTMLDivElement>(null);
+  useSwipe(swipeRef, () => {
+    const el = swipeRef.current;
+    if (!el || suspended) return null;
+    return {
+      move: (dx) => {
+        el.style.transform = `translateX(${dx / 3}px)`;
+      },
+      end: (to) => {
+        el.style.transform = "";
+        if (to) move(to === "left" ? 1 : -1);
+      },
+    };
+  });
+
   const row = byDate.get(selected);
   const dayTodos = byUrgency(todosOf(selected, row, due), today);
   const dayEvents = eventsByDay.get(selected) ?? [];
@@ -134,6 +151,7 @@ export function CalendarView(props: Props): ReactElement {
       ) : null}
 
       <div className="flex min-h-0 flex-1 compact:flex-col compact:overflow-y-auto">
+        <div ref={swipeRef} {...OWN_SWIPE} className="flex min-h-0 min-w-0 flex-1 flex-col compact:flex-none">
         {week ? (
           <div ref={gridRef} className="flex min-h-0 min-w-0 flex-1 flex-col compact:h-[60dvh] compact:flex-none">
             <WeekGrid
@@ -190,6 +208,7 @@ export function CalendarView(props: Props): ReactElement {
             </div>
           </div>
         )}
+        </div>
 
         <aside
           aria-label={dayLabel(selected)}
