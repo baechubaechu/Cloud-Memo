@@ -232,6 +232,12 @@ async function main() {
   try {
     adb("shell", "pm", "disable-user", "--user", "0", "com.google.android.gms");
   } catch { /* 플레이 서비스가 없는 폰 */ }
+  // 느린 가상 폰에서는 홈 화면 같은 다른 앱이 멈췄다는 창이 떠서 메모 앱을 가린다. 그 창을 띄우지 않게 한다.
+  // 메모 앱이 멈춘 것은 끝에서 폰 기록으로 확인한다. 이미 떠 있던 창은 홈 화면을 다시 켜면 걷힌다.
+  adb("shell", "settings", "put", "global", "hide_error_dialogs", "1");
+  try {
+    adb("shell", "am", "force-stop", "com.google.android.apps.nexuslauncher");
+  } catch { /* 다른 홈 화면을 쓰는 폰 */ }
   adb("install", "-r", APK);
   launch();
   await attach();
@@ -576,6 +582,8 @@ async function main() {
 
   const crashes = adb("logcat", "-d", "-b", "crash").split("\n").filter((line) => line.includes(PACKAGE)); // uiautomator 가 저 혼자 죽은 것은 뺀다
   check("앱이 죽은 적 없음", crashes.length === 0, crashes.slice(0, 5).join(" / "));
+  const stuck = fs.readFileSync(path.join(OUT, "logcat.txt"), "utf8").split("\n").filter((line) => line.includes(`ANR in ${PACKAGE}`));
+  check("앱이 멈춘 적 없음", stuck.length === 0, stuck.slice(0, 5).join(" / "));
 
   for (const entry of await get("/api/notes")) {
     if (entry.title.startsWith(tag) || entry.folder_id === folder.id) await fetch(`${API}/api/notes/${entry.id}`, { method: "DELETE", headers: auth });
