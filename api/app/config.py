@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     daily_timezone: str = Field(default="Asia/Seoul", alias="DAILY_TIMEZONE")
     daily_check_seconds: int = Field(default=30, alias="DAILY_CHECK_SECONDS")
 
+    # 할 일 알림을 보낼 때가 됐는지 확인하는 간격(초). 0 이면 보내지 않는다 (services/push.py).
+    push_check_seconds: int = Field(default=15, alias="PUSH_CHECK_SECONDS")
+    # 시험 전용: 애플·구글의 알림 서버 대신 쓸 가짜 서버 주소. 운영에서는 비워 둔다.
+    push_test_base: str = Field(default="", alias="PUSH_TEST_BASE")
+
     # 시험 전용: 구글 대신 쓸 가짜 서버 주소. 운영에서는 비워 둔다.
     google_test_base: str = Field(default="", alias="GOOGLE_TEST_BASE")
 

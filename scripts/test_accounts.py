@@ -174,6 +174,7 @@ def main() -> None:
         ai = ok(client.post("/api/agent-tokens", headers=friend, json={"name": "friend ai", "folder_ids": [own_folder["id"]], "read_all": True}))
         agent = {**bearer(ai["token"]), "Idempotency-Key": uuid.uuid4().hex}
         assert MARK not in client.get("/api/agent/v1/notes", headers=agent, params={"q": MARK}).text
+        assert ok(client.get("/api/agent/v1/notes", headers=agent, params={"any_of": [MARK]})) == []
         assert MARK not in client.get("/api/agent/v1/folders", headers=agent).text
         assert client.get(f"/api/agent/v1/notes/{note['id']}", headers=agent).status_code == 404
         redirect = "https://ai.example/cb"

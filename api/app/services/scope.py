@@ -16,10 +16,10 @@ from typing import Optional
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session, with_loader_criteria
 
-from app.models import AgentToken, AgentWrite, Attachment, Folder, Note, NoteTombstone, NoteVersion, Tag
+from app.models import AgentToken, AgentWrite, Attachment, Folder, Note, NoteTombstone, NoteVersion, PushDevice, Tag
 
 USER_INFO = "scope_user_id"
-OWNED = (Note, Folder, Tag, Attachment, AgentToken, AgentWrite, NoteTombstone)
+OWNED = (Note, Folder, Tag, Attachment, AgentToken, AgentWrite, NoteTombstone, PushDevice)
 
 
 def limit_to_user(db: Session, user_id: uuid.UUID) -> None:

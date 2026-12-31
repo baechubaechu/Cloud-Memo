@@ -83,6 +83,9 @@ import { autoSetupDaily } from "./dailyAuto";
 import { dailyTemplate } from "./dailyNote";
 import { useDailyAuto } from "./useDailyAuto";
 import { useReminders } from "./useReminders";
+import { useWebPush } from "./useWebPush";
+import { ReminderDialog } from "./ReminderDialog";
+import { hasOwnReminders, turnPushOff } from "@/lib/push";
 import { useNoteLoader } from "./useNoteLoader";
 import { useTodoPanel } from "./useTodoPanel";
 import { useCommandPalette } from "./useCommandPalette";
@@ -160,6 +163,7 @@ export function MemoWorkbench({
     void api.me(token).then((me) => { if (!stale) setAccount(me); }, () => undefined);
     return () => { stale = true; };
   }, [token]);
+  const [reminderDialog, setReminderDialog] = useState(false);
   const [lockDialog, setLockDialog] = useState<FolderLockDialogState | null>(null);
   // 구글 로그인에서 돌아오면 주소에 `?calendar=결과` 가 붙어 온다 (docs/CALENDAR.md).
   const [googleResult, setGoogleResult] = useState(() => new URLSearchParams(window.location.search).get("calendar"));
@@ -271,7 +275,7 @@ export function MemoWorkbench({
   const overlayHandleRef = useRef<OverlayDrawingLayerHandle | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
-  const modalOpen = quickOpen || !!templateDialog || !!shortcutDialog || agentDialog || accountDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
+  const modalOpen = quickOpen || !!templateDialog || !!shortcutDialog || agentDialog || accountDialog || reminderDialog || !!lockDialog || !!confirmDialog || !!templatePrompt;
   const palette = useCommandPalette({ suspended: modalOpen });
   // Ctrl+O 와 Ctrl+N. 다른 창이 떠 있어도 브라우저의 파일 열기 창과 새 창은 막는다.
   const closePalette = palette.close;
@@ -885,6 +889,7 @@ export function MemoWorkbench({
       setError(String(error));
       return;
     }
+    await turnPushOff(token).catch(() => undefined);
     try {
       await api.logout(token);
     } catch {
@@ -1096,6 +1101,7 @@ export function MemoWorkbench({
   }, [dailyChosen, online, setUpDaily]);
   const daily = dailyTemplate(templateSettings);
   useReminders({ token, ready: online, signal: calendarSignal });
+  useWebPush({ token, ready: online });
   useDailyAuto({ token, ready: online, signal: daily ? JSON.stringify(daily) : "" });
 
   /** 노트가 든 폴더. 그 노트에 적힌 링크를 풀 때 쓴다. */
@@ -1283,6 +1289,10 @@ export function MemoWorkbench({
       onOpenAccount={() => {
         setDrawerOpen(false);
         setAccountDialog(true);
+      }}
+      onOpenReminders={hasOwnReminders() ? undefined : () => {
+        setDrawerOpen(false);
+        setReminderDialog(true);
       }}
       onOpenShortcuts={() => {
         setDrawerOpen(false);
@@ -1637,6 +1647,7 @@ export function MemoWorkbench({
         />
       ) : null}
       {accountDialog ? <AccountManager token={token} onMe={setAccount} onClose={() => setAccountDialog(false)} /> : null}
+      {reminderDialog ? <ReminderDialog token={token} onClose={() => setReminderDialog(false)} /> : null}
       {agentDialog ? (
         <AgentManager
           token={token}

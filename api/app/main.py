@@ -9,8 +9,8 @@ from fastapi.responses import JSONResponse
 from app.config import assert_production_safe, settings
 from app.database import MAX_REQUESTS_AT_ONCE
 from app.request_limit import RequestLimit
-from app.routers import accounts, agent, attachments, auth, calendar, exports, folders, graph, imports, locks, mcp, notes, oauth, search, shortcuts, storage, sync, tags, templates
-from app.services import daily_auto
+from app.routers import accounts, agent, attachments, auth, calendar, exports, folders, graph, imports, locks, mcp, notes, oauth, push as push_router, search, shortcuts, storage, sync, tags, templates
+from app.services import daily_auto, push
 from app.services.vault import VaultClosed, VaultScope
 
 # APP_ENV=production 일 때 약한 기본값(JWT_SECRET 등)을 fail-fast 로 잡아낸다.
@@ -19,9 +19,10 @@ assert_production_safe()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    task = asyncio.create_task(daily_auto.watch()) if settings.daily_check_seconds > 0 else None
+    tasks = [asyncio.create_task(watch()) for watch, seconds in (
+        (daily_auto.watch, settings.daily_check_seconds), (push.watch, settings.push_check_seconds)) if seconds > 0]
     yield
-    if task:
+    for task in tasks:
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
@@ -90,6 +91,7 @@ app.include_router(graph.router, prefix="/api")
 app.include_router(templates.router, prefix="/api")
 app.include_router(shortcuts.router, prefix="/api")
 app.include_router(calendar.router, prefix="/api")
+app.include_router(push_router.router, prefix="/api")
 app.include_router(attachments.router, prefix="/api")
 app.include_router(search.router, prefix="/api")
 app.include_router(storage.router, prefix="/api")

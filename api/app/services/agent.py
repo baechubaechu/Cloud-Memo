@@ -29,12 +29,14 @@ from app.config import settings
 from app.models import AgentLog, AgentToken, AgentWrite, Folder, Note, OAuthToken, Tag, User
 from app.services import vault
 from app.services.locks import FOLDER_LOCK_KEY
-from app.services.scope import limit_to_user
+from app.services.note_links import MAX_LINKED, LinkNote, VisibleLinks, link_text, matching_lines, rank_by_terms
 from app.services.note_names import UNTITLED, free_title, lock_note_names
 from app.services.note_ops import append_text, create_note_record, move_to_trash
+from app.services.scope import limit_to_user
 from app.services.search_query import contains
 from app.services.sync import touch_meta, touch_note
 from app.services.versions import maybe_snapshot_before_update
+from app.services.wikilinks import WIKILINK_RE, FolderRef
 
 TOKEN_PREFIX = "cma_"
 OAUTH_ACCESS_PREFIX = "cmo_"
@@ -43,6 +45,8 @@ TAIL_CHARS = 500
 MAX_KEY_CHARS = 200
 MAX_TITLE_CHARS = 300
 MAX_TAGS = 20
+MAX_TERMS = 12
+MAX_TERM_CHARS = 100
 
 
 def hash_secret(value: str) -> str:
@@ -231,10 +235,63 @@ def _all_folders(db: Session, user_id: uuid.UUID) -> dict[uuid.UUID, Folder]:
 # ---------- 읽기 ----------
 
 
+def _folder_refs(everything: dict[uuid.UUID, Folder]) -> list[FolderRef]:
+    return [FolderRef(f.id, f.name, f.parent_id) for f in everything.values()]
+
+
+def _visible_links(db: Session, token: AgentToken) -> VisibleLinks:
+    """이 연결이 읽을 수 있는 노트 사이의 링크. 볼 수 없는 노트는 넣지 않으므로 제목도 드러나지 않는다."""
+    readable = readable_folders(db, token)
+    rows = db.execute(
+        select(Note.id, Note.title, Note.folder_id, Note.content, Note.updated_at).where(
+            Note.user_id == token.user_id, Note.deleted_at.is_(None)
+        )
+    ).all()
+    notes = [
+        LinkNote(row.id, row.title or "", row.folder_id, row.content or "", row.updated_at)
+        for row in rows
+        if (token.read_all if row.folder_id is None else row.folder_id in readable)
+    ]
+    return VisibleLinks(notes, _folder_refs(_all_folders(db, token.user_id)))
+
+
+def _unresolved(db: Session, token: AgentToken, text: str, folder_id: Optional[uuid.UUID], before: str = "") -> dict:
+    """AI 가 방금 쓴 글에서 노트 하나로 이어지지 않는 링크. 전부터 있던 링크는 AI 가 쓴 것이 아니므로 뺀다."""
+    if "[[" not in text:
+        return {}
+    old = set(WIKILINK_RE.findall(before))
+    broken = [t for t in _visible_links(db, token).unresolved(text, folder_id) if t not in old]
+    return {"unresolved_links": broken} if broken else {}
+
+
+def _search_terms(any_of: Optional[list[str]]) -> list[str]:
+    """빈 것과 대소문자만 다른 것을 뺀 낱말."""
+    terms: dict[str, str] = {}
+    for raw in any_of or []:
+        term = raw.strip()
+        if len(term) > MAX_TERM_CHARS:
+            raise HTTPException(status_code=422, detail=f"any_of 의 낱말은 {MAX_TERM_CHARS}자까지입니다.")
+        if term:
+            terms.setdefault(term.lower(), term)
+    if len(terms) > MAX_TERMS:
+        raise HTTPException(status_code=422, detail=f"any_of 는 최대 {MAX_TERMS}개입니다.")
+    return list(terms.values())
+
+
 def find_notes(
-    db: Session, token: AgentToken, *, query: str = "", folder_id: Optional[uuid.UUID] = None, limit: int = 20
+    db: Session,
+    token: AgentToken,
+    *,
+    query: str = "",
+    any_of: Optional[list[str]] = None,
+    folder_id: Optional[uuid.UUID] = None,
+    limit: int = 20,
 ) -> list[dict]:
-    """읽을 수 있는 폴더 안에서 제목이나 본문으로 찾는다. 목록에는 끝부분만 싣는다 (전체는 read_note)."""
+    """읽을 수 있는 폴더 안에서 제목이나 본문으로 찾는다. 목록에는 끝부분만 싣는다 (전체는 read_note).
+
+    any_of 를 주면 그 낱말이 하나라도 든 노트를 관련 있어 보이는 순서로, 끝부분 대신 낱말이 나온 줄과 함께 준다.
+    """
+    terms = _search_terms(any_of)
     scope = allowed_folders(db, token)
     readable = readable_folders(db, token)
     if folder_id is not None:
@@ -261,12 +318,14 @@ def find_notes(
     limit = max(1, min(limit, 50))
     stmt = stmt.options(defer(Note.overlay_strokes)).order_by(Note.updated_at.desc())
     if text:
-        found = [note for note in db.scalars(stmt) if contains(note.title, text) or contains(note.content, text)][:limit]
+        notes = [note for note in db.scalars(stmt) if contains(note.title, text) or contains(note.content, text)]
     else:
-        found = list(db.scalars(stmt.limit(limit)))
+        notes = list(db.scalars(stmt if terms else stmt.limit(limit)))
+    found = rank_by_terms(notes, terms)[:limit] if terms else [(note, []) for note in notes[:limit]]
     everything = _all_folders(db, token.user_id)
+    folder_refs = _folder_refs(everything)
     out = []
-    for note in found:
+    for note, matched in found:
         folder = everything.get(note.folder_id) if note.folder_id else None
         out.append(
             {
@@ -278,7 +337,12 @@ def find_notes(
                 "revision": note.revision,
                 "updated_at": note.updated_at.isoformat() if note.updated_at else None,
                 "tags": _tag_names(note),
-                "tail": (note.content or "")[-TAIL_CHARS:],
+                "link": link_text(note.title, note.folder_id, folder_refs),
+                **(
+                    {"matched": matched, "lines": matching_lines(note.content, matched)}
+                    if terms
+                    else {"tail": (note.content or "")[-TAIL_CHARS:]}
+                ),
             }
         )
     return out
@@ -414,6 +478,7 @@ def create_note(
         "folder_id": str(folder_id),
         "revision": note.revision,
         "write_id": str(write.id),
+        **_unresolved(db, token, content, folder_id),
     }
     db.commit()
     return {**write.response, "replayed": False}
@@ -445,7 +510,13 @@ def append_to_note(db: Session, token: AgentToken, *, key: str, note_id: uuid.UU
     )
     db.add(write)
     db.flush()
-    write.response = {"id": str(note.id), "title": note.title, "revision": note.revision, "write_id": str(write.id)}
+    write.response = {
+        "id": str(note.id),
+        "title": note.title,
+        "revision": note.revision,
+        "write_id": str(write.id),
+        **_unresolved(db, token, inserted, note.folder_id),
+    }
     db.commit()
     return {**write.response, "replayed": False}
 
@@ -504,6 +575,17 @@ def read_note(db: Session, token: AgentToken, note_id: uuid.UUID) -> dict:
     scope = allowed_folders(db, token)
     note = _note_readable(db, token, note_id)
     everything = _all_folders(db, token.user_id)
+    links = _visible_links(db, token)
+
+    def linked(other_id: uuid.UUID) -> dict:
+        other = links.notes[other_id]
+        return {
+            "id": str(other.id),
+            "title": other.title,
+            "folder": folder_path(everything[other.folder_id], scope, everything) if other.folder_id else "/",
+        }
+
+    links_to, linked_from = links.links_from(note.id), links.links_to(note.id)
     return {
         "id": str(note.id),
         "title": note.title,
@@ -515,6 +597,12 @@ def read_note(db: Session, token: AgentToken, note_id: uuid.UUID) -> dict:
         "tags": _tag_names(note),
         "created_at": note.created_at.isoformat() if note.created_at else None,
         "updated_at": note.updated_at.isoformat() if note.updated_at else None,
+        "link": link_text(note.title, note.folder_id, links.folders),
+        # 링크가 아주 많은 노트(목록 노트, 매일 노트가 가리키는 노트)도 있어 일부만 싣고 전체 개수를 준다.
+        "links_to": [linked(other) for other in links_to[:MAX_LINKED]],
+        "links_to_total": len(links_to),
+        "linked_from": [{**linked(other), "line": line} for other, line in linked_from[:MAX_LINKED]],
+        "linked_from_total": len(linked_from),
     }
 
 
@@ -616,7 +704,7 @@ def update_note(
         fields["content"] = content
     if folder_id is not None and folder_id != note.folder_id:
         fields["folder_id"] = folder_id
-    before_tags = _tag_names(note)
+    before_tags, before_content = _tag_names(note), note.content or ""
     if tags is not None:
         wanted = _tags_by_name(db, token.user_id, tags)
         if {t.id for t in wanted} != {t.id for t in note.tags if t.deleted_at is None}:
@@ -646,6 +734,7 @@ def update_note(
             "revision": result.revision,
             "tags": sorted(t.name for t in result.tags),
             "updated_link_note_count": result.updated_link_note_count,
+            **(_unresolved(db, token, content, result.folder_id, before_content) if "content" in fields else {}),
         }
     else:
         response = {

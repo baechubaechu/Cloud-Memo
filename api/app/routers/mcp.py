@@ -43,7 +43,14 @@ INSTRUCTIONS = (
     "note, call find_notes first and prefer append_to_note; do not create a second note with the same title. "
     "To edit, call read_note and pass its revision as expected_revision; if the note changed in between you "
     "are told to read it again. The user can restore a trashed note for 30 days and can go back to the text "
-    "before your edit from the note's version history."
+    "before your edit from the note's version history. "
+    "Notes are connected by [[links]], and those connections are the user's memory: read_note returns the notes it "
+    "links to (links_to) and the notes that link to it (linked_from), so follow the relevant ones when you need "
+    "context. When you write a note meant to be kept (a summary, a reflection, a record), first call find_notes with "
+    "any_of set to its main names and concepts, read the promising results, and link the ones that are really "
+    "related with a few words on why; a handful at most, none if nothing fits. Write links by copying the `link` "
+    "value exactly, never from memory. Do not add links to notes the user wrote, or to lists and state notes with a "
+    "fixed format, unless asked."
 )
 
 TOOLS: list[dict[str, Any]] = [
@@ -53,12 +60,22 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "List notes in the folders this connection may use, newest first, optionally filtered by text in "
             "the title or body. Returns id, title, folder path, tags, revision and the last 500 characters of each "
-            "note (use read_note for the whole text). Also returns the folders you may use."
+            "note (use read_note for the whole text), and `link`, the exact text that links to that note. Also "
+            "returns the folders you may use. To find notes related to a subject, pass several words in any_of."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Text the title or body must contain. Empty lists recent notes."},
+                "any_of": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": agent_service.MAX_TERMS,
+                    "description": (
+                        "Names, concepts and synonyms, in each language the notes may use. Returns notes with at least "
+                        "one of them, most related first, with the matching lines instead of the last characters."
+                    ),
+                },
                 "folder_id": {"type": "string", "description": "Limit to one allowed folder (id from `folders`)."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 20},
             },
@@ -71,7 +88,8 @@ TOOLS: list[dict[str, Any]] = [
         "title": "Create note",
         "description": (
             "Create a new note. If the title already exists in that folder a number is added to the title. "
-            "Content is Markdown."
+            "Content is Markdown. Link to another note with the `link` value from find_notes or read_note. If the "
+            "answer has unresolved_links, those links do not lead to one note you can see: fix them."
         ),
         "inputSchema": {
             "type": "object",
@@ -118,7 +136,11 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "read_note",
         "title": "Read note",
-        "description": "Return the whole Markdown text of one note, with its title, folder, tags and revision.",
+        "description": (
+            "Return the whole Markdown text of one note, with its title, folder, tags and revision. Also returns the "
+            "notes it links to (links_to) and the notes that link to it (linked_from, newest first, with the line "
+            "holding the link). Long lists are cut; the _total fields give the full counts."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {"note_id": {"type": "string"}},
@@ -261,19 +283,33 @@ def _required_uuid(value: Any, field: str) -> uuid.UUID:
     return parsed
 
 
+def _word_list(value: Any) -> Any:
+    """도구 목록을 예전에 받아 둔 AI 앱은 새 인자의 형식을 몰라 목록을 글자로 보낸다 ('["니체", "도겐"]'). 그것도 받는다."""
+    if not isinstance(value, str):
+        return value
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        parsed = None
+    return parsed if isinstance(parsed, list) else value.split(",")
+
+
 def _call_tool(db: Session, token: AgentToken, name: str, args: dict) -> dict:
     """도구 하나를 실행한다. 거절은 예외가 아니라 isError 결과로 돌려준다 (모델이 읽고 고칠 수 있게)."""
     try:
         if name == "find_notes":
             folder_id = _optional_uuid(args.get("folder_id"), "folder_id")
             limit = int(args.get("limit") or 20)
+            any_of = _word_list(args.get("any_of"))
+            if any_of is not None and not (isinstance(any_of, list) and all(isinstance(t, str) for t in any_of)):
+                raise HTTPException(status_code=422, detail="any_of 는 문자열 목록이어야 합니다.")
             payload: Any = run_logged(
                 db,
                 token,
                 "find",
                 lambda: {
                     "notes": agent_service.find_notes(
-                        db, token, query=str(args.get("query") or ""), folder_id=folder_id, limit=limit
+                        db, token, query=str(args.get("query") or ""), any_of=any_of, folder_id=folder_id, limit=limit
                     ),
                     "folders": agent_service.list_allowed_folders(db, token),
                 },

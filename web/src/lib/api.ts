@@ -768,6 +768,22 @@ async function reminders(token: string) {
   return fetchJson("/api/calendar/reminders", {}, token) as Promise<{ reminders: Reminder[] }>;
 }
 
+async function pushKey(token: string) {
+  return fetchJson("/api/push/key", {}, token) as Promise<{ key: string }>;
+}
+
+async function pushOn(token: string, device: { endpoint: string; p256dh: string; auth: string }) {
+  return fetchJson("/api/push/device", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(device) }, token) as Promise<{ ok: boolean }>;
+}
+
+async function pushOff(token: string, endpoint: string) {
+  return fetchJson("/api/push/device/remove", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint }) }, token) as Promise<{ ok: boolean }>;
+}
+
+async function pushTest(token: string, endpoint: string) {
+  return fetchJson("/api/push/device/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint }) }, token) as Promise<{ ok: boolean }>;
+}
+
 async function calendarEvents(token: string, opts: { start: string; end: string; tz: string; refresh?: boolean }) {
   const sp = new URLSearchParams({ start: opts.start, end: opts.end, tz: opts.tz });
   if (opts.refresh) sp.set("refresh", "true");
@@ -909,6 +925,10 @@ export const api = {
   calendarDays,
   calendarEvents,
   reminders,
+  pushKey,
+  pushOn,
+  pushOff,
+  pushTest,
   listCalendarSources,
   addCalendarSource,
   updateCalendarSource,
