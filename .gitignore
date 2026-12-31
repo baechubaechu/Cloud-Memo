@@ -16,6 +16,8 @@ web/out/
 web/*.tsbuildinfo
 # PWA build artifacts (next-pwa 가 빌드시 생성)
 web/public/sw.js
+web/public/worker-*.js
+web/public/worker-*.js.map
 web/public/sw.js.map
 web/public/workbox-*.js
 web/public/workbox-*.js.map

@@ -59,6 +59,8 @@ export UPLOAD_DIR="$LOG_DIR/uploads"
 # The server must not add daily notes while a test counts them; test_daily_server.py runs that check itself.
 export DAILY_CHECK_SECONDS=0
 export GOOGLE_TEST_BASE="http://127.0.0.1:8765"
+# test_push.py sends what is due itself, to its own push server.
+export PUSH_CHECK_SECONDS=0 PUSH_TEST_BASE="http://127.0.0.1:8766"
 
 (cd api && "$PY" -m alembic upgrade head >"$LOG_DIR/alembic.log" 2>&1 && "$PY" -m app.bootstrap >/dev/null)
 (cd api && exec "$PY" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$LOG_DIR/api.log" 2>&1) &
@@ -74,7 +76,7 @@ run() {
 }
 
 cd scripts
-for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_daily_server test_shortcuts_api test_agent_api test_agent_full_access test_agent_links test_locked_folders test_folder_archive test_graph_api test_obsidian_import test_calendar test_google_account test_many_requests test_auth; do
+for t in test_trash_and_conflict test_client_ids smoke_test test_note_names test_link_rename_commit test_wikilinks_api test_templates_api test_daily_server test_shortcuts_api test_agent_api test_agent_full_access test_agent_links test_locked_folders test_folder_archive test_graph_api test_obsidian_import test_calendar test_google_account test_push test_many_requests test_auth; do
   run "$t" "$PY" "$t.py"
 done
 # These import the app without a database server.
