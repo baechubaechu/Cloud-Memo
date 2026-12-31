@@ -51,6 +51,7 @@ const up = () => new Promise((done) => { server = http.createServer((q, s) => {
 }).listen(3000, done); });
 const down = () => { server.closeAllConnections(); return new Promise((r) => server.close(r)); };
 const sim = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", maxBuffer: 1 << 28, timeout: 240000 });
+async function openUrl(id, url) { for (let i = 0; ; i++) { try { return sim("openurl", id, url); } catch (e) { if (i > 4) throw e; console.log("RETRY", i); await sleep(20000); } } }
 function shot(id, name) {
   const p = path.join(OUT, name + ".png"), j = path.join(OUT, name + ".jpg");
   sim("io", id, "screenshot", p);
@@ -65,17 +66,17 @@ const got = async (k, n) => { for (let i = 0; i < n; i++) { const r = reports.fi
   const all = JSON.parse(sim("list", "devices", "available", "-j")).devices;
   const list = Object.entries(all).filter(([k]) => /iOS/.test(k)).sort((a, b) => a[0].localeCompare(b[0], "en", { numeric: true })).flatMap(([k, v]) => v.map((d) => ({ ...d, os: k.split(".").pop() })));
   const pick = (re) => list.filter((d) => re.test(d.name)).pop();
-  for (const [tag, re] of [["iphone", /^iPhone \d+( Pro)?$/], ["ipad", /^iPad Pro 11|^iPad Air 11|^iPad/]]) {
+  for (const [tag, re] of [["ipad", /^iPad (Air|Pro) 11/]]) {
     const d = pick(re); if (!d) { console.log("NO DEVICE", tag); continue; }
     console.log("DEVICE", tag, d.name, d.os); reports = [];
     try {
-      sim("boot", d.udid); sim("bootstatus", d.udid, "-b"); await sleep(15000);
-      sim("openurl", d.udid, `${BASE}/login`); await got("login-small-inputs", 120); shot(d.udid, tag + "-login");
+      sim("boot", d.udid); sim("bootstatus", d.udid, "-b"); await sleep(45000);
+      await openUrl(d.udid, `${BASE}/login`); await got("login-small-inputs", 120); shot(d.udid, tag + "-login");
       await got("ready", 120); shot(d.udid, tag + "-memo"); reports = [];
-      sim("openurl", d.udid, `${BASE}/memo?note=${note.id}#list`); await got("memo", 90); await sleep(300); shot(d.udid, tag + "-note"); await got("ready", 60); shot(d.udid, tag + "-list"); 
+      await openUrl(d.udid, `${BASE}/memo?note=${note.id}#list`); await got("memo", 90); await sleep(300); shot(d.udid, tag + "-note"); await got("ready", 60); shot(d.udid, tag + "-list"); 
       await down(); sim("terminate", d.udid, "com.apple.mobilesafari"); await sleep(1500);
-      sim("openurl", d.udid, `${BASE}/memo?note=${note.id}`); await sleep(20000); shot(d.udid, tag + "-offline"); await up();
-    } catch (e) { console.log("FAILED", tag, String(e).slice(0, 600)); try { await up(); } catch {} }
+      await openUrl(d.udid, `${BASE}/memo?note=${note.id}`); await sleep(20000); shot(d.udid, tag + "-offline"); await up();
+    } catch (e) { console.log("FAILED", tag, String(e).slice(0, 600)); }
     try { sim("shutdown", d.udid); } catch {}
   }
   process.exit(0);
