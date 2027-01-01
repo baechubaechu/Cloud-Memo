@@ -17,7 +17,7 @@
  * 서버에 닿았는데 응답만 잃은 요청도 다시 보낸다. 그래서 새로 만드는 것은 id 를 기기가 정한다.
  */
 
-import { ApiError, StaleUnlockError, api as serverApi, type CarriedTodos, type Folder, type NoteDetail, type NoteListItem, type Tag } from "@/lib/api";
+import { ApiError, StaleUnlockError, api as serverApi, type CarriedTodos, type Folder, type MoveResult, type NoteDetail, type NoteListItem, type Tag } from "@/lib/api";
 import { folderUnlockToken } from "@/lib/folderUnlock";
 import { offlineStore, type FileInfo, type PendingDraft } from "@/lib/offlineStore";
 
@@ -715,6 +715,34 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     });
   }
 
+  /** 닿지 못하면 노트마다 하나씩 쌓는다. 서버는 이미 옮긴 노트를 또 옮겨도 그대로 둔다. */
+  async function moveNotes(token: string, ids: string[], folderId: string | null): Promise<MoveResult> {
+    if (!store.isActive()) return server.moveNotes(token, ids, folderId);
+    try {
+      await ready(token);
+      // 서버는 바뀐 id 로 답한다. 화면이 아는 id 로 되돌려 준다.
+      const shown = new Map(await Promise.all(ids.map(async (id) => [await current(id), id] as const)));
+      const result = await server.moveNotes(token, [...shown.keys()], await current(folderId));
+      const back = (id: string) => shown.get(id) ?? id;
+      return { ...result, moved: result.moved.map(back), failed: result.failed.map((item) => ({ ...item, id: back(item.id) })) };
+    } catch (error) {
+      noteFailure(error);
+      if (error instanceof ApiError || !store.isActive()) throw error;
+      const result: MoveResult = { moved: [], failed: [] };
+      for (const id of ids) {
+        try {
+          await patchNote(token, id, { folder_id: folderId });
+          result.moved.push(id);
+        } catch (reason) {
+          // 하나도 못 했으면 까닭(연결 없음, 저장 공간 부족)을 그대로 알린다.
+          if (result.moved.length === 0 && id === ids[ids.length - 1]) throw reason;
+          result.failed.push({ id, title: (await store.getNote(id))?.title ?? "", detail: "연결된 뒤에 옮길 수 있습니다." });
+        }
+      }
+      return result;
+    }
+  }
+
   async function setNoteTags(token: string, id: string, tagIds: string[]): Promise<NoteDetail> {
     return orQueue(token, async () => server.setNoteTags(token, id, await Promise.all(tagIds.map(current))), async () => {
       const note = await store.getNote(id);
@@ -844,7 +872,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
   return {
     api: {
       ...server,
-      createNote, carryDailyTodos, createDailyNote, patchNote, setNoteTags, deleteNote,
+      createNote, carryDailyTodos, createDailyNote, patchNote, moveNotes, setNoteTags, deleteNote,
       createFolder, patchFolder, deleteFolder, createTag, syncChanges,
       getNote, listNotes, listFolders,
       listTags: guarded(server.listTags),

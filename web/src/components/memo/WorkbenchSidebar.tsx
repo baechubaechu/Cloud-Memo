@@ -21,6 +21,7 @@ import {
   IconX,
 } from "./Icons";
 import { ChoiceMenu } from "./ChoiceMenu";
+import { DragHint, hideDragImage } from "./DragHint";
 import { NOTE_SORTS, sortNotes, type NoteSort } from "./noteSort";
 import { SearchHighlight } from "./SearchHighlight";
 import { searchText, type SearchMatch } from "./searchText";
@@ -81,7 +82,7 @@ export type WorkbenchSidebarProps = {
   setSelection: (noteIds: Set<string>, folderIds: Set<string>) => void;
   toggleFolderSelected: (folderId: string) => void;
   /** 고른 여러 개를 옮기거나 지우는 중. */
-  bulkProgress: { done: number; total: number } | null;
+  bulkStatus: string | null;
   handleSelectNote: (
     note: NoteListItem,
     opts: { shiftKey: boolean; toggleKey: boolean },
@@ -131,7 +132,7 @@ export type WorkbenchSidebarProps = {
   setFolderDropHoverId: (id: string | null) => void;
   rootDropActive: boolean;
   setRootDropActive: (v: boolean) => void;
-  canDropIntoFolder: (folderId: string, item: DragItem | null) => boolean;
+  canDropIntoFolder: (folderId: string | null, item: DragItem | null) => boolean;
   /** 끌어 온 항목을 그 폴더 안으로 (null 이면 루트로) 옮긴다. */
   dropOnto: (ev: React.DragEvent, targetFolderId: string | null) => void;
 
@@ -180,7 +181,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     selectedFolderIds,
     setSelection,
     toggleFolderSelected,
-    bulkProgress,
+    bulkStatus,
     handleSelectNote,
     loadNote,
     openMatch,
@@ -237,16 +238,9 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
     const item = { kind: "multi" as const, noteIds: [...selectedNoteIds], folderIds: [...selectedFolderIds] };
     ev.dataTransfer.setData(DND_MIME_MULTI, "1");
     ev.dataTransfer.effectAllowed = "move";
-    const badge = document.createElement("div");
-    badge.textContent = describeSelection(item);
-    badge.className = "fixed -top-24 left-0 rounded-md bg-sky-600 px-2.5 py-1 text-[13px] font-semibold text-white";
-    document.body.appendChild(badge);
-    ev.dataTransfer.setDragImage(badge, -12, -8);
+    hideDragImage(ev.dataTransfer);
     draggedItemRef.current = item;
-    window.setTimeout(() => {
-      badge.remove();
-      setDraggedItem(item);
-    }, 0);
+    window.setTimeout(() => setDraggedItem(item), 0);
     return true;
   };
   const openSelectionMenu = (ev: MouseEvent, selected: boolean): boolean => {
@@ -280,6 +274,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
             ev.dataTransfer.setData(DND_MIME_NOTE, n.id);
             ev.dataTransfer.setData("text/plain", n.id);
             ev.dataTransfer.effectAllowed = "move";
+            hideDragImage(ev.dataTransfer);
             const item: DragItem = { kind: "note", id: n.id };
             draggedItemRef.current = item;
             // dragstart 동기 처리 중 setState로 DOM이 변경되면 일부 브라우저가
@@ -437,9 +432,15 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           }`}
           onDragOver={(ev) => {
             const item = draggedItemRef.current;
-            if (!canDropIntoFolder(f.id, item)) return;
-            ev.preventDefault();
+            if (!item) return;
+            // 놓을 수 없는 폴더(이미 들어 있는 폴더, 끌고 있는 폴더 자신) 위에서 놓아도 바깥 폴더나 루트로 가지 않게 한다.
             ev.stopPropagation();
+            setRootDropActive(false);
+            if (!canDropIntoFolder(f.id, item)) {
+              setFolderDropHoverId(null);
+              return;
+            }
+            ev.preventDefault();
             ev.dataTransfer.dropEffect = "move";
             setFolderDropHoverId(f.id);
           }}
@@ -469,6 +470,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
               ev.dataTransfer.setData(DND_MIME_FOLDER, f.id);
               ev.dataTransfer.setData("text/plain", f.id);
               ev.dataTransfer.effectAllowed = "move";
+              hideDragImage(ev.dataTransfer);
               const item: DragItem = { kind: "folder", id: f.id };
               draggedItemRef.current = item;
               window.setTimeout(() => setDraggedItem(item), 0);
@@ -689,16 +691,14 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
   const rootNotesNode = showTree ? notesInFolder(null) : [];
   // 자식이 비어있는 루트 영역에서만 "루트로 이동" landing 을 띄운다 (노트가 이미
   // 루트에 있으면 굳이 안내 띄울 필요 없음).
-  const draggingNeedsRootLanding =
-    !!draggedItem &&
-    ((draggedItem.kind === "note" &&
-      (notes.find((n) => n.id === draggedItem.id)?.folder_id ?? null) != null) ||
-      (draggedItem.kind === "multi" &&
-        (draggedItem.noteIds.some((id) => (notes.find((n) => n.id === id)?.folder_id ?? null) != null) ||
-          draggedItem.folderIds.some((id) => (folderOptions.find((f) => f.id === id)?.parent_id ?? null) != null))) ||
-      (draggedItem.kind === "folder" &&
-        (folderOptions.find((f) => f.id === draggedItem.id)?.parent_id ?? null) !=
-          null));
+  const draggingNeedsRootLanding = canDropIntoFolder(null, draggedItem);
+  const dropFolderName = folderOptions.find((f) => f.id === folderDropHoverId)?.name;
+  const dragWhat = !draggedItem ? ""
+    : draggedItem.kind === "multi" ? describeSelection(draggedItem)
+    : draggedItem.kind === "note" ? notes.find((n) => n.id === draggedItem.id)?.title || "무제 노트"
+    : folderOptions.find((f) => f.id === draggedItem.id)?.name ?? "";
+  const dragWhere = dropFolderName ? `"${dropFolderName}" 폴더에 넣기`
+    : rootDropActive && draggingNeedsRootLanding ? "루트로 옮기기" : null;
 
   return (
     // aside 와 목록의 z-[1] 은 글자 선명도 때문이다. 목록에 스크롤바가 생기면 그보다 나중에 그려지는
@@ -831,6 +831,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           if (!mime && !draggedItemRef.current) return;
           ev.preventDefault();
           ev.dataTransfer.dropEffect = "move";
+          setFolderDropHoverId(null);
           setRootDropActive(true);
         }}
         onDragLeave={(ev) => {
@@ -875,6 +876,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
                     ev.preventDefault();
                     ev.stopPropagation();
                     ev.dataTransfer.dropEffect = "move";
+                    setFolderDropHoverId(null);
                     setRootDropActive(true);
                   }}
                   onDrop={(ev) => {
@@ -991,8 +993,8 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
 
       <footer className="touch-targets flex items-center touch:py-0 touch:text-[13px] justify-between border-t border-ink-900/10 px-3 py-1.5 text-[11px] text-ink-900/45">
         <span role="status">
-          {bulkProgress
-            ? `처리하는 중 ${bulkProgress.done} / ${bulkProgress.total}`
+          {bulkStatus
+            ? bulkStatus
             : usage ? formatBytes(usage.total_bytes) : "저장소"}
         </span>
         {mode === "trash" ? (
@@ -1010,6 +1012,7 @@ export const WorkbenchSidebar = memo(function WorkbenchSidebar(props: WorkbenchS
           </button>
         )}
       </footer>
+      {draggedItem ? <DragHint what={dragWhat} where={dragWhere} /> : null}
     </aside>
   );
 });
