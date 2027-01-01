@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 남은 할 일 한 줄. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="14dp"
+    android:gravity="center_vertical"
+    android:importantForAccessibility="noHideDescendants"
+    android:orientation="horizontal"
+    android:paddingBottom="1dp">
+
+    <ImageView
+        android:layout_width="7dp"
+        android:layout_height="7dp"
+        android:layout_marginStart="1dp"
+        android:src="@drawable/calendar_box" />
+
+    <TextView
+        android:id="@+id/calendar_text"
+        android:layout_width="0dp"
+        android:layout_height="13dp"
+        android:layout_weight="1"
+        android:ellipsize="none"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:paddingStart="2dp"
+        android:singleLine="true"
+        android:textColor="@color/widget_ink"
+        android:textSize="10dp" />
+</LinearLayout>

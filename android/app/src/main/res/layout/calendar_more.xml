@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/calendar_more"
+    android:layout_width="match_parent"
+    android:layout_height="13dp"
+    android:gravity="center_vertical"
+    android:importantForAccessibility="no"
+    android:includeFontPadding="false"
+    android:maxLines="1"
+    android:paddingStart="3dp"
+    android:textColor="@color/widget_faint"
+    android:textSize="10dp" />

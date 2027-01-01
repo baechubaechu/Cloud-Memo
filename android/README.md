@@ -8,7 +8,7 @@
 - 노트 사본과 로그인이 크롬이 아니라 이 앱의 저장소에 있다. 크롬의 인터넷 사용 기록을 지워도 남는다.
 - 주소 표시줄이 없고, 다른 앱처럼 따로 뜬다.
 - 앱 아이콘을 길게 누르면 「오늘 노트」와 「할 일 추가」가 나온다.
-- 홈 화면에 위젯 「오늘」을 올릴 수 있다.
+- 홈 화면에 위젯 「오늘」과 「캘린더」를 올릴 수 있다.
 
 ## 설치와 사용
 
@@ -40,6 +40,17 @@ Android 10 이상에서 동작한다.
 - 앱에 로그인해 있어야 한다. 7일 넘게 앱을 열지 않아 로그인이 풀리면 위젯도 다시 로그인하라고 알린다.
 - 잠근 폴더의 노트는 나오지 않는다. 폰이 어두운 테마면 위젯도 어둡다.
 
+## 홈 화면 위젯 「캘린더」
+
+한 달 달력이다. 「오늘」과 따로 올리고, 둘 다 올려도 된다 (`CalendarWidget.java`, 읽기는 `CalendarMonth.java`).
+
+- 칸마다 그날의 일정(캘린더의 색 막대)과 남은 할 일(네모)이 보인다. 다 못 적으면 "+2" 처럼 남은 개수를 적는다.
+  위젯이 작아 글이 두 줄도 안 들어가면 점으로만 알린다.
+- **날짜를 누르면 앱의 캘린더가 그날로 열린다.** 그날 할 일을 체크하고 일정을 더하는 것은 거기서 한다.
+- ‹ › 로 달을 넘기고 「오늘」로 돌아온다. 넘겨 둔 달은 날이 바뀌면 이번 달로 돌아온다.
+- 다시 읽는 때, 연결이 없을 때, 로그인, 잠근 폴더, 어두운 테마는 「오늘」과 같다. 연결이 없으면 10분 뒤에도 다시 해 본다.
+  구글이 답하지 않으면 "일정을 못 읽음"이라고 적고 할 일은 그대로 보인다.
+
 ## 할 일 알림
 
 `@내일 14:00` 처럼 시각을 적은 할 일을 그 시각에 알린다([docs/TODOS.md](../docs/TODOS.md)). 알릴 것이 처음 생겼을 때 알림을 허락해 달라고 묻는다.
@@ -70,7 +81,7 @@ keytool -genkeypair -keystore cloudmemo.jks -alias cloudmemo -keyalg RSA -keysiz
 
 `test/smoke.cjs` 가 가상 폰에 앱을 깔고 실제로 써 본다: 로그인, 파일 내려받기, 바깥 링크, **서버를 끈 채로 앱을 껐다 켜서**
 노트 목록과 안 열어 본 노트의 사진 보기, 새 노트 쓰기, 다시 연결하면 서버에 올라가는지. 위젯은 할 일이 보이는지, 체크가 노트에
-적히는지, 한 줄 적기와 그 시각의 알림, 누르면 앱에서 열리는지, 연결이 끊겼을 때를 본다. 앱이 스스로 새 버전으로 바뀌는 것도 본다. GitHub Actions 의 "Android app" 은 서버에 올리기 전에 돈다 ([`docs/RELEASE.md`](../docs/RELEASE.md)).
+적히는지, 캘린더 위젯의 달 넘기기와 날짜 누르기, 한 줄 적기와 그 시각의 알림, 누르면 앱에서 열리는지, 연결이 끊겼을 때를 본다. 앱이 스스로 새 버전으로 바뀌는 것도 본다. GitHub Actions 의 "Android app" 은 서버에 올리기 전에 돈다 ([`docs/RELEASE.md`](../docs/RELEASE.md)).
 시험 빌드(`assembleDebug`)만 http 주소와 화면 조작 통로를 열고, 홈 화면 대신 위젯을 띄우는 `WidgetHostActivity` 를 갖는다.
 
 자동으로 보지 못하는 것: 파일 고르는 화면, 마이크 허락, 화면 키보드와 한글 입력, 실제 폰의 비행기 모드. 실제 폰에서 확인한다
@@ -79,7 +90,7 @@ keytool -genkeypair -keystore cloudmemo.jks -alias cloudmemo -keyalg RSA -keysiz
 ## 화면과 주고받는 것
 
 - 앱 → 화면: `window.cloudMemoHost.open("?today=1")`, `.save()`, `.busy()` (`web/src/components/memo/useAppLinks.ts`). Windows 앱과 같다.
-  위젯이 여는 것은 `?today=1`, `?new=1`, `?note=<id>` (`web/src/lib/appLinks.ts`).
+  위젯이 여는 것은 `?today=1`, `?new=1`, `?note=<id>`, `?day=<날짜>` (`web/src/lib/appLinks.ts`).
 - 앱이 화면에서 읽는 것: 로그인 표 하나 (`localStorage` 의 `cloud_memo_token`). 위젯이 쓰도록 앱 전용 저장소에 둔다. 백업되지 않는다.
 - 화면 → 앱: `window.cloudMemoAndroid.saveBegin/saveChunk/saveEnd` 로 내려받을 파일을 조각으로 넘긴다 (`web/src/lib/saveFile.ts`).
   앱 안의 화면은 blob 주소를 내려받지 못한다. 메모 앱 주소가 떠 있을 때만 받는다.

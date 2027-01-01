@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..", "..", "web", "out");
+const EVENTS = path.join(__dirname, "out", "events.json");
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain",
@@ -13,6 +14,12 @@ const TYPES = {
 http
   .createServer((request, response) => {
     const url = new URL(request.url, "http://localhost");
+    // 시험이 적어 둔 일정. 시험 서버에는 구글 캘린더가 없다.
+    if (url.pathname === "/api/calendar/events" && fs.existsSync(EVENTS)) {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(fs.readFileSync(EVENTS));
+      return;
+    }
     if (url.pathname.startsWith("/api/")) {
       const call = http.request(
         { host: "127.0.0.1", port: 8000, path: request.url, method: request.method, headers: request.headers },

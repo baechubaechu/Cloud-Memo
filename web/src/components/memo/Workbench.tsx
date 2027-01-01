@@ -1116,6 +1116,10 @@ export function MemoWorkbench({
     newNote: () => {
       void handleNewNote();
     },
+    openDay: (day) => {
+      calendar.setSelected(day);
+      openScreen("view:calendar");
+    },
     openLink: ({ target, from }) => {
       const folder = noteFolder(from);
       const found = resolveLink(target, linkCandidates, folder);

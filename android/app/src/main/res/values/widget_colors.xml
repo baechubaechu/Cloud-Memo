@@ -6,4 +6,8 @@
     <color name="widget_faint">#6B7280</color>
     <color name="widget_accent">#0F7B5C</color>
     <color name="widget_late">#B42318</color>
+    <color name="widget_line">#14101727</color>
+    <color name="widget_chip">#0F101727</color>
+    <color name="widget_sunday">#C92A2A</color>
+    <color name="widget_saturday">#2563EB</color>
 </resources>

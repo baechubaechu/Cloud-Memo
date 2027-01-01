@@ -24,6 +24,7 @@ function initialTabs(): NoteTabsState {
   const stored = readStoredTabs() ?? emptyTabs();
   if (new URLSearchParams(window.location.search).has("calendar")) return revealScreen(stored, "view:calendar");
   const link = parseMemoLink(window.location.search);
+  if (link.day) return revealScreen(stored, "view:calendar");
   return link.noteId || link.today ? revealNote(stored, link.noteId) : stored;
 }
 
