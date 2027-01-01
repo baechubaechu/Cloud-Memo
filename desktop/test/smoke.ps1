@@ -20,6 +20,10 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int w, int t, uint f);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+  [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint f, IntPtr e);
+  public static void Key(byte key, byte scan, uint f) { keybd_event(key, scan, f, IntPtr.Zero); System.Threading.Thread.Sleep(40); keybd_event(key, scan, f | 2, IntPtr.Zero); System.Threading.Thread.Sleep(60); }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayout(string id, uint f);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern IntPtr GetTopWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
@@ -101,6 +105,11 @@ $server = Start-Server; $cover = $null
 try {
   $shell = New-Object -ComObject Shell.Application
   $shell.MinimizeAll(); Start-Sleep 2
+
+  # 한글 입력기. 앱이 켜지기 전에 있어야 한다.
+  Set-WinUserLanguageList ko-KR -Force
+  Set-WinDefaultInputMethodOverride -InputTip "0412:{A028AE76-01B1-46C2-99C4-ACD9858AE02F}{B5FE1F02-D5F2-4445-9C03-C568F23C99A1}"
+  Start-Process ctfmon
 
   # 설치: 받은 파일은 이것 하나뿐이다.
   $download = Join-Path $Out "download"; New-Item -ItemType Directory -Force $download | Out-Null
@@ -202,6 +211,25 @@ try {
   Check "page is not reloaded" (-not (Seen "/ready-memo"))
   Check "both windows share the login" (Seen "/login-from-widget")
 
+  # 위젯을 눌렀다 메모 창으로 돌아와도 한글이 그 자리에서 조합된다. 페이지 안에서 포커스를 다시 옮기면 증상이 사라지므로 누르기만 한다.
+  function Composed { @(Get-Content $log | Where-Object { $_ -eq "/composing" }).Count }
+  function TypeHangul { $before = Composed; [W]::Key(0x52, 0x13, 0); [W]::Key(0x4B, 0x25, 0); WaitUntil { (Composed) -gt $before } 1 } # ㄱ, ㅏ
+  [void][W]::SetWindowPos($m, 0, 0, 0, 480, 500, 0x40); Start-Sleep 1
+  Click 200 300; [void][W]::PostMessage($m, 0x50, 0, [W]::LoadKeyboardLayout("00000412", 1)); Start-Sleep 1
+  $hangul = TypeHangul
+  for ($i = 0; $i -lt 4 -and -not $hangul; $i++) { [W]::Key(0x15, 0x72, 1); Start-Sleep -Milliseconds 300; $hangul = TypeHangul } # 한/영 키
+  Check "Korean input works" $hangul
+  $lost = 0
+  foreach ($i in 1..8) {
+    Click ($moved.R - 60) ($moved.B - 60); Start-Sleep -Milliseconds 300
+    if ([W]::GetForegroundWindow() -ne $h) { Write-Host "      widget was not clicked"; $lost++ }
+    Click 200 300; Start-Sleep -Milliseconds 300
+    if (-not (TypeHangul)) { $lost++ }
+  }
+  Write-Host "      lost $lost of 8"
+  Check "Korean input survives going to the widget and back" ($lost -eq 0)
+  Shot "6b-hangul"
+
   # 바깥 링크는 기본 브라우저로.
   $r = Rect $m; Click (($r.L + $r.R) / 2) ($r.T + 90)
   Check "outside links open in the browser" (WaitUntil { Seen "/outside" } 60)
@@ -282,7 +310,7 @@ try {
 
   # 지우기.
   Check "uninstall finishes" ((Start-Process $program -ArgumentList "--uninstall", "--quiet" -PassThru).WaitForExit(40000))
-  Check "uninstall removes everything" (WaitUntil { -not ((App) -or (Test-Path $menu) -or (Test-Path $uninstall) -or (Test-Path $program) -or (Test-Path $data) -or (RunKey).CloudMemo) } 30)
+  Check "uninstall removes everything" (WaitUntil { try { -not ((App) -or (Test-Path $menu) -or (Test-Path $uninstall) -or (Test-Path $program) -or (Test-Path $data) -or (RunKey).CloudMemo) } catch { $false } } 30)
 } finally {
   App | Stop-Process -Force
   Stop-Server
