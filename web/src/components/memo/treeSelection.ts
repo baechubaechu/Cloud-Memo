@@ -1,6 +1,7 @@
 // 사이드바에서 고른 여러 항목(노트와 폴더)을 다루는 순수 함수들.
 
 import type { Folder, NoteListItem } from "@/lib/api";
+import type { DragItem } from "./workbenchTypes";
 
 export type TreeSelection = { noteIds: string[]; folderIds: string[] };
 
@@ -43,6 +44,24 @@ export function movableInto(
     folderIds: top.folderIds.filter((id) => parents.get(id) !== targetId),
     noteIds: top.noteIds.filter((id) => placeOf.get(id) !== targetId),
   };
+}
+
+/** 끌고 있는 것을 고른 항목과 같은 모양으로. */
+export function draggedSelection(item: DragItem): TreeSelection {
+  if (item.kind === "multi") return item;
+  return item.kind === "note" ? { noteIds: [item.id], folderIds: [] } : { noteIds: [], folderIds: [item.id] };
+}
+
+/** "30개 중 2개는 옮기지 못했습니다. '회의', '장보기': 옮길 폴더에 같은 이름의 노트가 이미 있습니다." */
+export function describeMoveFailures(failed: Array<{ title: string; detail: string }>, total: number): string {
+  const byReason = new Map<string, string[]>();
+  for (const { title, detail } of failed) byReason.set(detail, [...(byReason.get(detail) ?? []), title]);
+  const reasons = Array.from(byReason, ([detail, titles]) => {
+    const names = titles.filter(Boolean).map((title) => `'${title}'`);
+    const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` 외 ${names.length - 3}개` : "");
+    return shown ? `${shown}: ${detail}` : detail;
+  });
+  return `${total > 1 ? `${total}개 중 ${failed.length}개는 ` : ""}옮기지 못했습니다. ${reasons.join(" ")}`;
 }
 
 /** "폴더 2개, 노트 5개" */

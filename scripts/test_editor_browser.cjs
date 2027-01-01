@@ -517,6 +517,32 @@ tests["목록 표시 뒤의 Backspace 는 스페이스를 치기 전으로 되�
   await ed.close();
 };
 
+tests["글이 없는 체크박스 뒤에도 커서가 보인다"] = async () => {
+  const ed = await open(await newNote("체크박스 커서", "첫 줄\n"));
+  const caret = () => ed.page.evaluate(() => {
+    const r = document.querySelector(".cm-cursor-primary").getBoundingClientRect();
+    return { x: r.x, y: r.y, height: r.height };
+  });
+  const same = (a, b, what) => {
+    for (const key of ["x", "y", "height"]) assert.ok(Math.abs(a[key] - b[key]) <= 1, `${what}: ${JSON.stringify([a, b])}`);
+  };
+  await ed.put("첫 줄\n");
+  await ed.type("[] ");
+  assert.equal(await ed.doc(), "첫 줄\n- [ ] ");
+  // 글이 있을 때 글 맨 앞에 놓은 커서와 자리도 높이도 같아야 한다.
+  const made = await caret();
+  assert.ok(made.height > 10, `커서 높이 ${made.height}`);
+  await ed.type("가");
+  await ed.keys("Home");
+  same(made, await caret(), "새로 만든 체크박스");
+  await ed.keys("End", "Enter", "Tab");
+  const next = await caret();
+  await ed.type("나");
+  await ed.keys("Home");
+  same(next, await caret(), "Enter 로 이어 만들고 들여쓴 체크박스");
+  await ed.close();
+};
+
 tests["제목의 접기 화살표는 제목 높이 어디를 눌러도 된다"] = async () => {
   const ed = await open(await newNote("화살표", "처음\n# 큰 제목\n본문\n## 중간\n글\n### 작은\n글\n#### 더 작은\n글"));
   for (const level of [4, 3, 2, 1]) {
