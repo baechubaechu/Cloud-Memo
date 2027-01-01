@@ -3,11 +3,11 @@
 // 표시는 ./WorkbenchSidebar 가 하고, 이 훅은 상태와 핸들러만 들고 있다.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import type { Folder, NoteListItem } from "@/lib/api";
+import { ApiError, type Folder, type NoteListItem } from "@/lib/api";
 import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
 import { api } from "@/lib/offlineApi";
 import type { ContextMenuTarget, DragItem, ListMode, SelectionAnchor } from "./workbenchTypes";
-import { describeSelection, movableInto, topLevelSelection, type TreeSelection } from "./treeSelection";
+import { describeMoveFailures, describeSelection, draggedSelection, movableInto, topLevelSelection, type TreeSelection } from "./treeSelection";
 import { DND_MIME_FOLDER, DND_MIME_NOTE, compareName } from "./utils";
 import { sortNotes, type NoteSort } from "./noteSort";
 import { visibleFolderIds } from "./workbenchHelpers";
@@ -39,8 +39,10 @@ type Options = {
   /** 활성 노트 제목을 편집 중인 값으로 바꾼 목록 (정렬·범위 선택용). */
   notesWithLiveTitle: NoteListItem[];
   noteSort: NoteSort;
-  /** 링크 갱신 알림을 띄우는 api.patchNote / api.patchFolder 래퍼. */
+  setNotes: Dispatch<SetStateAction<NoteListItem[]>>;
+  /** 링크 갱신 알림을 띄우는 api 래퍼. */
   patchNote: typeof api.patchNote;
+  moveNotes: typeof api.moveNotes;
   patchFolder: typeof api.patchFolder;
   refreshMeta: () => Promise<void>;
   reloadNotes: () => Promise<void>;
@@ -66,7 +68,9 @@ export function useSidebarTree(options: Options) {
     notes,
     notesWithLiveTitle,
     noteSort,
+    setNotes,
     patchNote,
+    moveNotes,
     patchFolder,
     refreshMeta,
     reloadNotes,
@@ -107,7 +111,7 @@ export function useSidebarTree(options: Options) {
   const [selectedFolderIds, setSelectedFolderIds] = useState<Set<string>>(new Set());
   const selectionAnchorRef = useRef<SelectionAnchor>(null);
   /** 고른 항목을 처리하는 동안 사이드바 아래에 보이는 진행 상황. */
-  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [bulkStatus, setBulkStatus] = useState<string | null>(null);
   const setSelection = useCallback((noteIds: Set<string>, folderIds: Set<string>) => {
     setSelectedNoteIds(noteIds);
     setSelectedFolderIds(folderIds);
@@ -309,20 +313,6 @@ export function useSidebarTree(options: Options) {
     await deleteNoteWithConfirm(n.id, n.title);
   }
 
-  async function handleMoveNoteToFolder(noteId: string, folderId: string | null) {
-    try {
-      const note = notes.find((n) => n.id === noteId);
-      if (note && (note.folder_id ?? null) === folderId) return;
-      await patchNote(token, noteId, { folder_id: folderId });
-      await reloadNotes();
-      if (folderId) {
-        expandFolder(folderId);
-      }
-    } catch (e) {
-      handleApiError(e);
-    }
-  }
-
   /**
    * 고른 항목을 한꺼번에 처리한다. 폴더는 서버가 하나씩 잠그고 고치므로 차례로, 노트는 몇 개씩만 동시에 보낸다.
    * 일부가 실패해도 나머지는 계속하고, 실패한 것은 고른 채로 남긴다.
@@ -334,9 +324,10 @@ export function useSidebarTree(options: Options) {
   ): Promise<{ doneNotes: Set<string>; doneFolders: Set<string> }> {
     const all = target.noteIds.length + target.folderIds.length;
     let done = 0;
+    const showProgress = (count: number) => setBulkStatus(`처리하는 중 ${count} / ${all}`);
     const counted = (work: (id: string) => Promise<unknown>) => (id: string) =>
-      work(id).finally(() => setBulkProgress({ done: (done += 1), total: all }));
-    setBulkProgress({ done, total: all });
+      work(id).finally(() => showProgress((done += 1)));
+    showProgress(0);
     let noteResults: PromiseSettledResult<unknown>[];
     let folderResults: PromiseSettledResult<unknown>[];
     try {
@@ -344,7 +335,7 @@ export function useSidebarTree(options: Options) {
       folderResults = await settleLimited(target.folderIds, 1, counted(onFolder));
       await Promise.all([refreshMeta(), reloadNotes()]);
     } finally {
-      setBulkProgress(null);
+      setBulkStatus(null);
     }
     const doneNotes = new Set(target.noteIds.filter((_, i) => noteResults[i].status === "fulfilled"));
     const doneFolders = new Set(target.folderIds.filter((_, i) => folderResults[i].status === "fulfilled"));
@@ -363,42 +354,47 @@ export function useSidebarTree(options: Options) {
     return { doneNotes, doneFolders };
   }
 
+  /** 노트와 폴더를 옮긴다. 노트는 먼저 화면에서 옮겨 보이고 서버에는 요청 하나로 보낸다. 폴더는 하나씩 보낸다. */
   async function handleMoveSelection(selection: TreeSelection, folderId: string | null) {
     const target = movableInto(selection, folderId, folderOptions, notes);
     if (!target || target.noteIds.length + target.folderIds.length === 0) return;
+    const cameFrom = new Map(notes.filter((n) => target.noteIds.includes(n.id)).map((n) => [n.id, n.folder_id]));
+    setNotes((prev) => prev.map((n) => (cameFrom.has(n.id) ? { ...n, folder_id: folderId } : n)));
+    if (folderId) expandFolder(folderId);
+    setBulkStatus(`${describeSelection(target)} 옮기는 중`);
+    const failed: Array<{ id: string; title: string; detail: string }> = [];
+    let problem: unknown = null;
     try {
-      await runOnSelection(
-        target,
-        (id) => patchNote(token, id, { folder_id: folderId }),
-        (id) => patchFolder(token, id, { parent_id: folderId }),
-      );
-      if (folderId) expandFolder(folderId);
-    } catch (e) {
-      handleApiError(e);
-    }
-  }
-
-  async function handleMoveFolderToParent(folderId: string, parentId: string | null) {
-    try {
-      const f = folderOptions.find((x) => x.id === folderId);
-      if (!f || (f.parent_id ?? null) === parentId) return;
-      // 자기 자신/자기 자손 폴더로 이동 방지
-      if (parentId) {
-        let cur: string | null = parentId;
-        while (cur) {
-          if (cur === folderId) return; // 사이클
-          const p = folderOptions.find((x) => x.id === cur);
-          cur = p?.parent_id ?? null;
+      if (target.noteIds.length > 0) {
+        try {
+          failed.push(...(await moveNotes(token, target.noteIds, folderId)).failed);
+        } catch (e) {
+          problem = e;
+          // 목록을 다시 받지 못해도 옮겨진 것처럼 남지 않게 되돌린다.
+          setNotes((prev) => prev.map((n) => (cameFrom.has(n.id) ? { ...n, folder_id: cameFrom.get(n.id) ?? null } : n)));
         }
       }
-      await patchFolder(token, folderId, { parent_id: parentId });
-      await refreshMeta();
-      if (parentId) {
-        expandFolder(parentId);
+      for (const id of problem ? [] : target.folderIds) {
+        try {
+          await patchFolder(token, id, { parent_id: folderId });
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.status === 401 || e.status === 423) {
+            problem = e;
+            break;
+          }
+          failed.push({ id, title: folderOptions.find((f) => f.id === id)?.name ?? "", detail: e.message });
+        }
       }
-    } catch (e) {
-      handleApiError(e);
+      await Promise.all([target.folderIds.length > 0 ? refreshMeta() : null, reloadNotes()]);
+    } finally {
+      setBulkStatus(null);
     }
+    // 목록을 다시 받으면 앞의 오류 표시가 지워지므로 그 뒤에 알린다.
+    if (problem) handleApiError(problem);
+    if (failed.length === 0) return;
+    const left = new Set(failed.map((item) => item.id));
+    setSelection(new Set(target.noteIds.filter((id) => left.has(id))), new Set(target.folderIds.filter((id) => left.has(id))));
+    setTitleWarning(describeMoveFailures(failed, target.noteIds.length + target.folderIds.length));
   }
 
   async function handleDeleteFolder(folderId: string) {
@@ -564,7 +560,7 @@ export function useSidebarTree(options: Options) {
 
   /**
    * 끌어 온 노트·노트 묶음·폴더를 targetFolderId 안으로 (null 이면 루트로) 옮긴다.
-   * dataTransfer 를 먼저 보고, 못 읽으면(일부 브라우저) dragstart 때 적어 둔 ref 를 쓴다.
+   * dragstart 때 적어 둔 ref 를 쓰고, 다른 창에서 끌어 와 없으면 dataTransfer 를 본다.
    */
   function dropOnto(ev: React.DragEvent, targetFolderId: string | null) {
     const ghost = draggedItemRef.current;
@@ -573,25 +569,9 @@ export function useSidebarTree(options: Options) {
     setDraggedItem(null);
     setFolderDropHoverId(null);
     setRootDropActive(false);
-    if (ghost?.kind === "multi") {
-      void handleMoveSelection(ghost, targetFolderId);
-      return;
-    }
-    if (payload.noteId) {
-      void handleMoveNoteToFolder(payload.noteId, targetFolderId);
-      return;
-    }
-    if (payload.folderId && payload.folderId !== targetFolderId) {
-      void handleMoveFolderToParent(payload.folderId, targetFolderId);
-      return;
-    }
-    if (ghost?.kind === "note") {
-      void handleMoveNoteToFolder(ghost.id, targetFolderId);
-      return;
-    }
-    if (ghost?.kind === "folder" && ghost.id !== targetFolderId) {
-      void handleMoveFolderToParent(ghost.id, targetFolderId);
-    }
+    const item = ghost ?? (payload.noteId ? { kind: "note" as const, id: payload.noteId }
+      : payload.folderId ? { kind: "folder" as const, id: payload.folderId } : null);
+    if (item) void handleMoveSelection(draggedSelection(item), targetFolderId);
   }
 
   const handleSelectNote = useCallback(
@@ -644,25 +624,10 @@ export function useSidebarTree(options: Options) {
   }, []);
 
   const canDropIntoFolder = useCallback(
-    (folderId: string, item: DragItem | null): boolean => {
+    (folderId: string | null, item: DragItem | null): boolean => {
       if (!item) return false;
-      if (item.kind === "note") {
-        return (notes.find((n) => n.id === item.id)?.folder_id ?? null) !== folderId;
-      }
-      if (item.kind === "multi") {
-        const moving = movableInto(item, folderId, folderOptions, notes);
-        return !!moving && moving.noteIds.length + moving.folderIds.length > 0;
-      }
-      if (item.id === folderId) return false;
-      const source = folderOptions.find((x) => x.id === item.id);
-      if (!source) return false;
-      let cur: string | null = folderId;
-      while (cur) {
-        if (cur === source.id) return false;
-        const p = folderOptions.find((x) => x.id === cur);
-        cur = p?.parent_id ?? null;
-      }
-      return true;
+      const moving = movableInto(draggedSelection(item), folderId, folderOptions, notes);
+      return !!moving && moving.noteIds.length + moving.folderIds.length > 0;
     },
     [folderOptions, notes],
   );
@@ -679,8 +644,6 @@ export function useSidebarTree(options: Options) {
     handleNoteContextDelete,
     deleteNoteWithConfirm,
     expandFolder,
-    handleMoveNoteToFolder,
-    handleMoveFolderToParent,
     handleDeleteFolder,
     handleArchiveFolder,
     handleArchiveSelection: (archived: boolean) => void handleArchiveSelection(archived),
@@ -709,7 +672,7 @@ export function useSidebarTree(options: Options) {
     selectedFolderIds,
     setSelection,
     toggleFolderSelected,
-    bulkProgress,
+    bulkStatus,
     folderOptions,
     allFoldersExpanded,
     toggleExpandAllFolders,

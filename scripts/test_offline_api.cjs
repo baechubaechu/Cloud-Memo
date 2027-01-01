@@ -78,6 +78,16 @@ function setup() {
       n.change_seq = ++counter;
       return n;
     },
+    moveNotes(ids, folder_id) {
+      const moved = [], failed = [];
+      for (const id of ids) {
+        const n = db.notes.get(id);
+        if (!n || n.deleted_at || taken(n.title, folder_id, id)) { failed.push({ id, title: n?.title ?? "", detail: "x" }); continue; }
+        Object.assign(n, { folder_id, change_seq: ++counter });
+        moved.push(id);
+      }
+      return { moved, failed, updated_link_note_count: 0 };
+    },
     setNoteTags(id, ids) { const n = live(id); n.tags = ids.map((t) => ({ id: t })); return n; },
     deleteNote(id) { const n = live(id); n.deleted_at = "x"; return n; },
     listFolders: () => [...db.folders.values()],
@@ -129,6 +139,24 @@ function setup() {
 }
 
 const tests = {
+  async "여러 노트 옮기기: 연결되면 한 번에, 끊기면 하나씩 쌓아 두고 다시 보낸다"() {
+    const s = setup();
+    for (const id of ["a", "b", "c"]) await s.store.putNote(await s.api.createNote("t", { id, title: id }));
+    const folder = (await s.api.createFolder("t", "12월")).id;
+    s.net.calls.length = 0;
+    assert.deepEqual(clone(await s.api.moveNotes("t", ["a", "b"], folder)).moved, ["a", "b"]);
+    assert.deepEqual(s.net.calls, ["moveNotes"]);
+    // 서버는 옮겼는데 답을 못 받은 때도 두 번 옮겨지거나 사라지지 않는다.
+    s.net.loseAnswers = true;
+    assert.deepEqual(clone(await s.api.moveNotes("t", ["a", "b", "c"], null)).moved, ["a", "b", "c"]);
+    assert.equal(s.outbox.size, 3);
+    assert.equal(s.notes.get("c").folder_id, null);
+    s.wait(20_000);
+    await s.reconnect();
+    assert.equal(s.outbox.size, 0);
+    for (const id of ["a", "b", "c"]) assert.equal(s.db.notes.get(id).folder_id, null);
+    assert.deepEqual(s.events, []);
+  },
   async "보관이 꺼져 있으면 서버 요청 그대로"() {
     const s = setup();
     s.store.active = false;

@@ -14,6 +14,8 @@ from app.services.vault import EncryptedJSON, EncryptedText, SealedMeta
 LOCKED_FOLDERS_INFO = "locked_folders"
 # Note.meta 안에 아카이브에 넣은 때를 둔다.
 ARCHIVED_AT_KEY = "archived_at"
+# Note.meta 안에 "아직 링크에 반영하지 않은 이름 변경" 의 원래 이름·위치를 둔다.
+PENDING_LINK_KEY = "pending_link_rename"
 
 
 def _in_locked_folder(row, folder_id) -> bool:

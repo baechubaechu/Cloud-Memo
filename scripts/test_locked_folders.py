@@ -93,6 +93,8 @@ def main() -> None:
             client.post("/api/notes", json={"title": "x", "folder_id": private}),
             client.post("/api/notes", json={"title": "x", "folder_id": inner}),
             client.patch(f"/api/notes/{visible['id']}", json={"folder_id": private}),
+            client.post("/api/notes/move", json={"note_ids": [visible["id"]], "folder_id": private}),
+            client.post("/api/notes/move", json={"note_ids": [visible["id"], n1["id"]], "folder_id": plain}),
             client.post("/api/folders", json={"name": "x", "parent_id": private}),
             client.patch(f"/api/folders/{plain}", json={"parent_id": private}),
             client.patch(f"/api/folders/{private}", json={"name": "x"}),
