@@ -5,6 +5,7 @@ Path scheme:
     POST   /notes                                -- create
     POST   /notes/daily                          -- create the note of a day, at most one per day
     GET    /notes/{id}                           -- detail
+    POST   /notes/move                           -- move many notes into one folder at once
     PATCH  /notes/{id}                           -- update (autosave + favorite + archive)
     DELETE /notes/{id}                           -- move to trash (?permanent=true: delete for good)
     POST   /notes/{id}/restore                   -- bring back from trash
@@ -25,7 +26,7 @@ from sqlalchemy.orm import Session, defer, selectinload
 
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import ARCHIVED_AT_KEY, Attachment, Folder, Note, NoteVersion, Tag
+from app.models import ARCHIVED_AT_KEY, PENDING_LINK_KEY, Attachment, Folder, Note, NoteVersion, Tag
 from app.schemas import (
     AttachmentOut,
     BacklinkOut,
@@ -36,6 +37,8 @@ from app.schemas import (
     NoteCreate,
     NoteDetail,
     NoteListItem,
+    NotesMove,
+    NotesMoveResult,
     NoteTagsBody,
     NoteUpdate,
     NoteVersionOut,
@@ -45,6 +48,7 @@ from app.services.locks import require_note_open
 from app.services.scope import user_of
 from app.services.search_query import note_matches, split_query
 from app.services.storage import resolve_storage_path
+from app.services.note_move import move_notes
 from app.services.note_ops import create_note_record
 from app.services.note_names import UNTITLED, choose_note_title, free_title, lock_note_names, name_key
 from app.services.sync import add_tombstone, merge_text_checked, remove_tombstone, touch_note
@@ -56,9 +60,6 @@ from app.services.template_variables import render_template
 from app.services.wikilinks import WIKILINK_RE, FolderRef, LinkIndex, NoteRef, encode_part, folder_path, rewrite_links
 
 router = APIRouter(prefix="/notes", tags=["notes"])
-
-# Note.meta 안에 "아직 링크에 반영하지 않은 이름 변경" 의 원래 이름·위치를 둔다.
-PENDING_LINK_KEY = "pending_link_rename"
 
 # 휴지통에 둔 노트는 이 기간이 지나면 완전히 지운다 (휴지통을 열거나 무언가를 지울 때 정리).
 TRASH_RETENTION = timedelta(days=30)
@@ -305,6 +306,11 @@ def carry_daily_todos(body: DailyCarryRequest, db: Db, me: CurrentUser):
     """지난 데일리 노트의 못 끝낸 할 일과 그날 돌아온 반복을 더한 본문. 아무것도 저장하지 않는다."""
     content, carried = fill_todos(db, me, body.date, body.content, carry=body.carry, today=local_now().date())
     return DailyCarryResult(content=content, carried=carried)
+
+
+@router.post("/move", response_model=NotesMoveResult)
+def move_many(body: NotesMove, db: Db, me: CurrentUser):
+    return move_notes(db, me.id, body.note_ids, body.folder_id)
 
 
 @router.get("/{note_id}", response_model=NoteDetail)
