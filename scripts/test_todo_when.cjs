@@ -10,7 +10,7 @@ const code = ts.transpileModule(fs.readFileSync(file, "utf8"), {
 }).outputText;
 const module_ = { exports: {} };
 new Function("exports", "module", "require", code)(module_.exports, module_, require);
-const { byUrgency, canPostpone, findWhen, postponed, replaceTodoText, todosOf } = module_.exports;
+const { byUrgency, canPostpone, findCount, findWhen, postponed, replaceTodoText, todosOf } = module_.exports;
 
 // 같은 파일을 test_todo_dates.py 가 서버 쪽에서 확인한다.
 for (const { text, label, kind, time, repeat } of JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/todo_dates.json"), "utf8"))) {
@@ -31,6 +31,9 @@ for (const [text, expected] of [
   ["신청 @~12/31", "신청 @~1/4"],
   ["신청 @2026-12-31까지", "신청 @~1/4"],
 ]) assert.equal(postponed(text, "2027-01-04"), expected);
+
+assert.deepEqual(findCount("Run  @매달 2번 9:00 밖에서"), { from: 5, to: 11, period: "월", times: 2, key: "run 밖에서" });
+for (const text of ["운동 @매주 월", "운동 @주8회", "운동 주3회"]) assert.equal(findCount(text), null, text);
 
 const note = "# 할 일\n- 장보기\r\n  * [ ] 장보기 @1/3\n- [ ] 장보기 목록";
 assert.equal(replaceTodoText(note, { line_index: 1, text: "장보기" }, "장보기 @1/4"), note.replace("- 장보기\r", "- 장보기 @1/4\r"));

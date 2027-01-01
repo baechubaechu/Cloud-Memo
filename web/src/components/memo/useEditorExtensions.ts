@@ -28,6 +28,7 @@ import {
 import { liveEditor } from "./live";
 import { openTab, type TabsUpdate } from "./noteTabs";
 import type { EditorSession } from "./useEditorSession";
+import { useTodoCounts } from "./useTodoCounts";
 import { wikilinkAutocompleteExtension } from "./wikilinkExtension";
 import { isSameNoteLink, linkCreationLocation, linkTargetWithoutSuffix, newLinkTarget, resolveLink, type LinkCandidate } from "./wikilinkPaths";
 
@@ -70,6 +71,7 @@ export function useEditorExtensions(options: Options) {
     handleApiError,
   } = options;
   const { activeNoteRef } = session;
+  const todoCounts = useTodoCounts(token, session);
   // Facet 컨텍스트의 insert/navigate 는 확장이 안정적이어야 하므로, 최신 구현은 ref 로 전달.
   const memoEditorInsertFileRef = useRef<(file: File) => void>(() => {});
   const memoEditorNavigateLinkRef = useRef<(title: string, newTab: boolean) => void>(() => {});
@@ -147,8 +149,9 @@ export function useEditorExtensions(options: Options) {
         loadFile: (id) => loadFile(token, activeNoteRef.current?.id, id),
         insertFile: (file) => memoEditorInsertFileRef.current(file),
         navigateLink: (title, newTab) => memoEditorNavigateLinkRef.current(title, newTab),
+        todoCounts: () => todoCounts.current,
       }),
-    [token],
+    [token, todoCounts],
   );
 
   // 위키링크 autocomplete 확장은 한 번만 구성한다. notes 가 바뀔 때마다 확장을

@@ -24,4 +24,9 @@ for case in json.loads((Path(__file__).parent / "fixtures/todo_dates.json").read
         moved = read_when(for_note_of(text, day, later), later)
         assert (moved.label, moved.kind, moved.start, moved.end, moved.time) == (when.label, when.kind, when.start, when.end, when.time), (case, days, moved)
         assert todo_key(for_note_of(text, day, later)) == todo_key(text, day), case
+# 2027-01-01 is a Friday: the week starts on Monday, the month on the 1st.
+week, month = (read_when(f"운동 {tag}", date(2027, 1, 1)).repeat for tag in ("@주3회", "@월2회"))
+done = {date(2026, 12, 27), date(2026, 12, 28), date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 2)}
+assert [week.done_by(done, date(*day)) for day in ((2026, 12, 27), (2027, 1, 1), (2027, 1, 3), (2027, 1, 4))] == [1, 3, 4, 0]
+assert [month.done_by(done, date(*day)) for day in ((2026, 12, 31), (2027, 1, 1), (2027, 1, 31), (2027, 2, 1))] == [3, 1, 2, 0]
 print("PASS: dates and repeats in todo lines")

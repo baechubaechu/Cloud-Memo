@@ -775,6 +775,35 @@ tests["링크에 마우스를 올리면 미리 보기가 뜬다"] = async () => 
   await ed.close();
 };
 
+tests["횟수로 적은 할 일"] = async () => {
+  const ed = await open(await newNote("횟수", "- [ ] 운동 @주3회\n- [x] 책 @월2회 9:00\n- [ ] 청소 @매주 월\n끝"));
+  const { page } = ed;
+  await ed.put("끝");
+  // 데일리 노트가 아니면 적은 글 그대로.
+  assert.match(await ed.shown(), /운동 @주3회\n/);
+  await page.route("**/api/calendar/counts?*", (route) => route.fulfill({ json: { daily: true, done: [{ key: "운동", week: 1, month: 5 }] } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByText("주 1/3회").waitFor();
+  assert.match(await ed.shown(), /운동 주 1\/3회\n.*책 월 1\/2회 9:00\n.*청소 @매주 월\n/);
+  // 앞 글자와 겹치지 않는다.
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll(".memo-count")].every((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().left >= el.getBoundingClientRect().left - 1;
+  })), "횟수가 앞 글자와 겹친다");
+  await page.locator(".memo-live-check button").first().click();
+  await page.getByText("주 2/3회").waitFor();
+  // 커서가 닿으면 적은 글이 보이고, 고치면 새 횟수로 센다.
+  await ed.put("@주3회");
+  assert.match(await ed.shown(), /운동 @주3회\n/);
+  await ed.keys("Backspace", "Backspace");
+  await ed.type("5회");
+  await ed.put("끝");
+  assert.match(await ed.shown(), /운동 주 2\/5회\n/);
+  assert.match(await ed.saved(), /^- \[x\] 운동 @주5회\n/);
+  await ed.close();
+};
+
 async function main() {
   const login = await fetch(`${API}/api/auth/login`, { method: "POST", body: new URLSearchParams({ username: "local", password: PASSWORD, grant_type: "password" }) });
   token = (await login.json()).access_token;

@@ -34,47 +34,78 @@ class DatedTodo:
     since: date
     # 이 할 일이 적힌 노트의 날들.
     days: set[date]
+    # 그 가운데 끝낸 날들.
+    done: set[date]
 
     @property
     def repeat(self) -> Repeat | None:
         return self.when.repeat
 
     def comes_on(self, day: date) -> bool:
-        """반복이 day 에 해당하는지."""
-        return self.repeat is not None and self.repeat.matches(day) and self.when.shows_on(day)
+        """반복이 day 에 해당하는지. 횟수를 채운 것은 다음 주나 달까지 해당하지 않는다."""
+        return self.repeat is not None and self.repeat.matches(day) and self.when.shows_on(day) and not self.filled(day)
+
+    def filled(self, day: date) -> bool:
+        return bool(self.repeat and self.repeat.times) and self.repeat.done_by(self.done, day) >= self.repeat.times
 
     def belongs_in(self, day: date) -> bool:
         """새로 만드는 day 의 노트에 넣을지. 해당하는 날을 놓친 반복은 끝낼 때까지 넣는다."""
-        if not self.when.shows_on(day):
+        if not self.when.shows_on(day) or self.filled(day):
             return False
         if self.repeat is None:
             return not self.item["checked"]
         return self.repeat.next(max(self.since, self.when.start or self.since)) <= day
 
 
+def _texts(db: Session, notes: list[tuple[date, Note]]) -> list[tuple[date, Note, str]]:
+    """할 일의 표시가 있을 수 있는 노트의 날, 노트, 본문. 날짜순."""
+    by_id = {note.id: (day, note) for day, note in notes}
+    if not by_id:
+        return []
+    texts = db.execute(select(Note.id, Note.content).where(Note.id.in_(by_id))).all()
+    return sorted(((*by_id[note_id], content) for note_id, content in texts if "@" in (content or "")), key=lambda row: row[0])
+
+
+def done_days(db: Session, user: User, start: date, end: date) -> dict[str, set[date]]:
+    """start~end 의 데일리 노트에서, 날짜나 반복을 적은 할 일(todo_key)을 끝낸 날들."""
+    found: dict[str, set[date]] = {}
+    for day, _, content in _texts(db, daily_notes(db, user, start, end) or []):
+        for item in checklist(content):
+            if item["checked"] and read_when(item["text"], day):
+                found.setdefault(todo_key(item["text"], day), set()).add(day)
+    return found
+
+
+def count_from(day: date) -> date:
+    """day 까지의 횟수를 세려면 읽어야 하는 첫날: 그 주와 그 달 가운데 이른 쪽."""
+    return min(day.replace(day=1), day - timedelta(days=day.weekday()))
+
+
 def dated_todos(db: Session, user: User, before: date, notes: list[tuple[date, Note]] | None = None) -> list[DatedTodo]:
     """before 앞의 노트들에 있는, 날짜나 반복을 적은 할 일. 지운 것은 뺀다."""
     if notes is None:
         notes = daily_notes(db, user, before - LOOK_BACK, before - DAY) or []
-    by_id = {note.id: (day, note) for day, note in notes if day < before}
-    if not by_id:
+    notes = [(day, note) for day, note in notes if day < before]
+    if not notes:
         return []
-    texts = db.execute(select(Note.id, Note.content).where(Note.id.in_(by_id))).all()
     found: dict[str, DatedTodo] = {}
-    for day, note, content in sorted(((*by_id[note_id], content) for note_id, content in texts if "@" in (content or "")), key=lambda row: row[0]):
-        for item in checklist(content or ""):
+    for day, note, content in _texts(db, notes):
+        for item in checklist(content):
             when = read_when(item["text"], day)
             if not when or not when.label:
                 continue
             key = todo_key(item["text"], day)
             last = found.get(key)
+            if last and item["checked"]:
+                last.done.add(day)
             if last and last.day == day and not last.item["checked"]:
                 continue  # 한 노트에 두 번 있으면 안 끝낸 줄을 본다.
             same = last and last.day < day and not last.item["checked"] and last.repeat and when.repeat and last.repeat.label == when.repeat.label
             since = day + DAY if item["checked"] else last.since if same else day
-            found[key] = DatedTodo(day, note, item, when, since, {day, *(last.days if last else ())})
+            found[key] = DatedTodo(day, note, item, when, since, {day, *(last.days if last else ())},
+                                   last.done if last else {day} if item["checked"] else set())
     placed = load_settings(db, user).daily_dated
-    noted = {day for day, _ in by_id.values()}
+    noted = {day for day, _ in notes}
     return [todo for key, todo in found.items() if not (key in placed and placed[key] > todo.day and placed[key] in noted)]
 
 
@@ -95,13 +126,15 @@ def dated_keys(content: str, day: date) -> list[str]:
     return [todo_key(item["text"], day) for item in checklist(content) if read_when(item["text"], day)]
 
 
-def describe(item: dict, day: date, today: date) -> dict:
-    """달력과 위젯에 줄 할 일 한 줄. day 는 적힌 노트의 날."""
+def describe(item: dict, day: date, today: date, done: dict[str, set[date]] | None = None) -> dict:
+    """달력과 위젯에 줄 할 일 한 줄. day 는 적힌 노트의 날, done 은 done_days 의 결과."""
     when = read_when(item["text"], day)
+    times = when.repeat.done_by((done or {}).get(todo_key(item["text"], day), ()), day) if when.repeat and when.repeat.times else 0
     dates = {"kind": when.kind, "start": when.start, "end": when.end} if when.kind else None
     return {
         **item, "label": when.label or item["text"], "plain": text_with_link_names(when.label or item["text"]), "when": dates, "time": when.time, "repeat": when.repeat and when.repeat.label,
-        "badge": None if item["checked"] else badge(when, today),
+        # 횟수는 끝낸 뒤에도 보인다: 체크하면 올라간다.
+        "badge": None if item["checked"] and not times else badge(when, today, times),
     }
 
 

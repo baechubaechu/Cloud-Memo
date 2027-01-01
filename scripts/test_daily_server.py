@@ -18,8 +18,8 @@ from app.models import Folder, Note, User  # noqa: E402
 from app.schemas import TemplateOut, TemplateSettings  # noqa: E402
 from app.services import daily_auto, vault  # noqa: E402
 from app.services.daily_auto import NeedsApp, create_due_notes, fill_todos, fill_variables  # noqa: E402
-from app.services.daily_notes import add_carried, add_todo  # noqa: E402
-from app.services.todo_schedule import due_items, reminders  # noqa: E402
+from app.services.daily_notes import add_carried, add_todo, checklist  # noqa: E402
+from app.services.todo_schedule import describe, done_days, due_items, reminders  # noqa: E402
 from app.services.templates import load_settings, save_settings  # noqa: E402
 from owner_key import owner_key  # noqa: E402
 
@@ -230,6 +230,26 @@ try:
     assert [(datetime.fromtimestamp(r["at"] / 1000, SEOUL).strftime("%d %H:%M"), r["label"], r["can_check"]) for r in rings] == [
         ("16 10:00", "회의", True), ("16 11:00", "편지", True), ("17 08:00", "복용", True), ("17 09:00", "병원", True),
         ("17 21:00", "청소", False), ("18 08:00", "복용", True), ("18 18:00", "제출", True)], rings
+    # A number of times: every day until it is filled, then again from the next Monday. 2031-07-07 is a Monday.
+    use(content="# 할 일")
+    note("2031-07-06 일", "- [x] 운동 @주2회 7:00\n- [x] 청소 @월2회", daily)
+    left, contents = {}, {}
+    for day, ticks in ((7, ["운동 @주2회 7:00"]), (8, []), (9, ["운동 @주2회 7:00", "청소 @월2회"]), (10, []), (14, [])):
+        [made] = run(datetime(2031, 7, day, 4, tzinfo=SEOUL))
+        left[day] = sorted(text for text in todos(made) if "2회" in text)
+        finish(made, *ticks)
+        contents[day] = made.content
+    both = ["운동 @주2회 7:00", "청소 @월2회"]
+    assert left == {7: both, 8: both, 9: both, 10: [], 14: both[:1]}, left
+    def rings_from(day):
+        return [datetime.fromtimestamp(r["at"] / 1000, SEOUL).day for r in reminders(
+            db, user, datetime(2031, 7, day, 5, tzinfo=SEOUL), datetime(2031, 7, day + 2, 5, tzinfo=SEOUL)) if r["label"] == "운동"]
+    assert rings_from(14) == [14, 15]
+    counted = done_days(db, user, date(2031, 7, 1), date(2031, 7, 31))
+    assert {key: sorted(day.day for day in days) for key, days in counted.items()} == {"운동": [6, 7, 9], "청소": [6, 9]}, counted
+    wed = checklist(contents[9])
+    shown = [describe(item, date(2031, 7, 9), date(2031, 7, 9), counted)["badge"]["text"] for item in wed if "2회" in item["text"]]
+    assert sorted(shown) == ["월 2/2회", "주 2/2회 07:00"], shown
     print("PASS: server-made daily notes: time, body note, carried todos, one per day, code left to the app")
 finally:
     db.rollback()

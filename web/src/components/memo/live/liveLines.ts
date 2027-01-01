@@ -14,7 +14,8 @@ import {
   parseQuoteLine,
 } from "../markdown";
 import { blocksOf } from "../markdownBlocks";
-import { findWhen } from "../todoWhen";
+import { memoEditorContextFacet } from "../editorContext";
+import { findCount, findWhen } from "../todoWhen";
 import { editingField } from "./editing";
 import { parseInline, STYLE_CLASS } from "./inlineSyntax";
 import { LiveAttachmentWidget } from "./liveAttachments";
@@ -99,6 +100,25 @@ class LabelWidget extends WidgetType {
   }
 }
 
+/** `@주3회` 자리에 보이는 "주 1/3회". */
+class CountWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: CountWidget): boolean {
+    return this.text === other.text;
+  }
+  toDOM(): HTMLElement {
+    const el = document.createElement("span");
+    el.className = "memo-when memo-count";
+    el.textContent = this.text;
+    return el;
+  }
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
 const HIDE = Decoration.replace({});
 const SYMBOL = Decoration.mark({ class: "memo-symbol" });
 const RULE = Decoration.replace({ widget: new RuleWidget() });
@@ -112,6 +132,16 @@ function lineClass(name: string): Decoration {
 /** 할 일의 날짜 표시(`@1/10`)에 색을 입힌다. 글자와 폭은 그대로다. */
 function whenMarks(text: string, from: number): Range<Decoration>[] {
   return findWhen(text).map((tag) => Decoration.mark({ class: "memo-when" }).range(from + tag.from, from + tag.to));
+}
+
+/** 횟수로 적은 할 일(`@주3회`)을 "주 1/3회" 로 보인다. 지난 날의 횟수에 이 줄의 체크를 더한다. 커서가 닿으면 원문이다. */
+function countMark(state: EditorState, text: string, from: number, checked: boolean, reveal: Reveal): Range<Decoration>[] {
+  const counts = state.facet(memoEditorContextFacet)?.todoCounts?.();
+  const tag = counts && findCount(text);
+  if (!tag || touches(reveal, from + tag.from, from + tag.to)) return [];
+  const done = (counts.get(tag.key)?.[tag.period] ?? 0) + (checked ? 1 : 0);
+  const widget = new CountWidget(`${tag.period} ${done}/${tag.times}회`);
+  return [Decoration.replace({ widget }).range(from + tag.from, from + tag.to)];
 }
 
 type Built = { all: DecorationSet; atoms: DecorationSet };
@@ -189,6 +219,7 @@ function decorateLine(
         out.push(Decoration.mark({ class: "memo-checklist-text-checked" }).range(start, line.to));
       }
       if (!check.checked) out.push(...whenMarks(check.text, start));
+      out.push(...countMark(state, check.text, start, check.checked, reveal));
     } else if (list) {
       out.push(
         Decoration.line({ class: "memo-list-line", attributes: { style: `--memo-list-indent: ${listIndent(list)}` } }).range(from),
@@ -198,6 +229,7 @@ function decorateLine(
           from + list.prefixLen,
         ),
         ...whenMarks(list.text, from + list.prefixLen),
+        ...countMark(state, list.text, from + list.prefixLen, false, reveal),
       );
     } else if (quote) {
       out.push(lineClass("memo-live-quote").range(from));

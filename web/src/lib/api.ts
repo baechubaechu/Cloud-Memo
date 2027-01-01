@@ -227,7 +227,7 @@ export type DayTodo = {
   when: { kind: "on" | "until" | "from" | "range"; start: string | null; end: string | null } | null;
   /** "14:00" */
   time: string | null;
-  /** "매주 월" */
+  /** "매주 월", "주 3회" */
   repeat: string | null;
   /** 옆에 작게 보일 남은 날, 며칠째, 반복, 시각. */
   badge: { text: string; tone: "late" | "soon" | "plain" } | null;
@@ -764,6 +764,14 @@ async function calendarDays(token: string, start: string, end: string) {
   return fetchJson(`/api/calendar/days?${new URLSearchParams({ start, end })}`, {}, token) as Promise<CalendarDays>;
 }
 
+/** 그 데일리 노트의 날 앞까지, 같은 주와 같은 달에 할 일마다 끝낸 횟수. 데일리 노트가 아니면 daily 가 false. */
+async function todoCounts(token: string, noteId: string) {
+  return fetchJson(`/api/calendar/counts?${new URLSearchParams({ note_id: noteId })}`, {}, token) as Promise<{
+    daily: boolean;
+    done: { key: string; week: number; month: number }[];
+  }>;
+}
+
 async function reminders(token: string) {
   return fetchJson("/api/calendar/reminders", {}, token) as Promise<{ reminders: Reminder[] }>;
 }
@@ -923,6 +931,7 @@ export const api = {
   listAgentWrites,
   undoAgentWrite,
   calendarDays,
+  todoCounts,
   calendarEvents,
   reminders,
   pushKey,

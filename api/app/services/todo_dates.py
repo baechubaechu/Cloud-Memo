@@ -8,6 +8,7 @@ web/src/components/memo/todoWhen.ts 와 같아야 하고, 두 시험이 그 파�
     @~1/10       그날까지. 그때까지 날마다 나온다.                    until
     @1/10~       그날부터 끝낼 때까지. 며칠째인지 센다.               from
     @1/10~1/20   그 기간에만.                                          range
+    @주3회       한 주(월요일부터)에 세 번. 채우면 다음 주까지 나오지 않는다. 하루에 한 번만 센다.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ import calendar
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Callable
+from typing import Callable, Iterable
 
 WEEKDAYS = "월화수목금토일"
 _NAME = r"[월화수목금토일](?:요일)?"
@@ -25,7 +26,7 @@ _DATE = (
 )
 _TIME = r"(?:(?:오전|오후)\s*)?(?:(?:[01]?\d|2[0-3]):[0-5]\d|(?:1?\d|2[0-3])시(?:\s*(?:[0-5]?\d분|반))?)"
 _REPEAT = (
-    rf"(?:매일|평일|주말|매주\s*{_NAME}(?:[,·/]?{_NAME})*|매(?:달|월)\s*(?:말일|\d{{1,2}}일(?:[,·/]\d{{1,2}}일)*)"
+    rf"(?:매일|평일|주말|매?[주월달]\s*\d{{1,2}}[회번]|매주\s*{_NAME}(?:[,·/]?{_NAME})*|매(?:달|월)\s*(?:말일|\d{{1,2}}일(?:[,·/]\d{{1,2}}일)*)"
     r"|매년\s*\d{1,2}(?:/|월\s*)\d{1,2}일?)"
 )
 _END = r"(?=$|[\s,.;:!?)\]])"
@@ -46,6 +47,14 @@ class Repeat:
     matches: Callable[[date], bool]
     # 거의 날마다 있는 것. 달력에 미리 늘어놓지 않는다.
     frequent: bool = False
+    # 횟수로 적은 것(@주3회, @월2회): "주" 나 "월" 과 채울 횟수.
+    period: str = ""
+    times: int = 0
+
+    def done_by(self, days: Iterable[date], day: date) -> int:
+        """day 가 든 주(월요일부터)나 달에, day 까지 끝낸 날의 수."""
+        first = day.replace(day=1) if self.period == "월" else day - timedelta(days=day.weekday())
+        return sum(first <= done <= day for done in days)
 
     def next(self, start: date) -> date:
         """start 이후(포함) 처음 해당하는 날."""
@@ -133,6 +142,11 @@ def _read_repeat(text: str) -> Repeat | None:
         return Repeat("평일", lambda day: day.weekday() < 5, True)
     if text == "주말":
         return Repeat("주말", lambda day: day.weekday() >= 5)
+    if counted := re.fullmatch(r"매?([주월달])\s*(\d+)[회번]", text):
+        period, times = "주" if counted[1] == "주" else "월", int(counted[2])
+        if not 1 <= times <= (7 if period == "주" else 31):
+            return None
+        return Repeat(f"{period} {times}회", lambda day: True, True, period, times)
     if text.startswith("매주"):
         days = {WEEKDAYS.index(c) for c in text[2:].replace("요일", "") if c in WEEKDAYS}
         return Repeat("매주 " + "·".join(WEEKDAYS[i] for i in sorted(days)), lambda day: day.weekday() in days, len(days) > 4)
@@ -255,11 +269,11 @@ def for_note_of(text: str, base: date, day: date) -> str:
     return text[:begin] + tag + rest
 
 
-def badge(when: When, today: date) -> dict | None:
-    """안 끝낸 할 일 옆에 작게 보일 글: 남은 날, 며칠째, 반복, 시각. tone 은 late, soon, plain."""
+def badge(when: When, today: date, done: int = 0) -> dict | None:
+    """할 일 옆에 작게 보일 글: 남은 날, 며칠째, 반복, 시각. tone 은 late, soon, plain. done 은 횟수로 적은 것을 이번에 한 횟수."""
     text, tone = "", "plain"
     if when.repeat:
-        text = when.repeat.label
+        text = f"{when.repeat.period} {done}/{when.repeat.times}회" if when.repeat.times else when.repeat.label
         if when.kind == "from" and today >= when.start:
             text += f" · {(today - when.start).days + 1}일째"
     elif when.start and today < when.start:

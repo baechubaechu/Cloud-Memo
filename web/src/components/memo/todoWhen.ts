@@ -10,7 +10,7 @@ const DATE =
   `|오늘|내일|모레|글피|(?:이번|다음)\\s*주\\s*${NAME}|[월화수목금토일]요일)`;
 const TIME = "(?:(?:오전|오후)\\s*)?(?:(?:[01]?\\d|2[0-3]):[0-5]\\d|(?:1?\\d|2[0-3])시(?:\\s*(?:[0-5]?\\d분|반))?)";
 const REPEAT =
-  `(?:매일|평일|주말|매주\\s*${NAME}(?:[,·/]?${NAME})*|매(?:달|월)\\s*(?:말일|\\d{1,2}일(?:[,·/]\\d{1,2}일)*)` +
+  `(?:매일|평일|주말|매?[주월달]\\s*\\d{1,2}[회번]|매주\\s*${NAME}(?:[,·/]?${NAME})*|매(?:달|월)\\s*(?:말일|\\d{1,2}일(?:[,·/]\\d{1,2}일)*)` +
   "|매년\\s*\\d{1,2}(?:/|월\\s*)\\d{1,2}일?)";
 const END = "(?=$|[\\s,.;:!?)\\]])";
 const TAG = new RegExp(
@@ -34,6 +34,14 @@ function exists(date: string | undefined): boolean {
   return !found || (Number(found[2]) >= 1 && Number(found[2]) <= (MONTH_DAYS[Number(found[1]) - 1] ?? 0));
 }
 
+const COUNT = /^@?매?([주월달])\s*(\d+)[회번]/;
+
+/** 일주일에 여덟 번처럼 채울 수 없는 횟수는 표시로 보지 않는다. */
+function fillable(repeat: string): boolean {
+  const found = repeat.match(COUNT);
+  return !found || (Number(found[2]) >= 1 && Number(found[2]) <= (found[1] === "주" ? 7 : 31));
+}
+
 /** 줄에서 표시들의 자리. 날짜, 반복, 시각은 처음 것 하나씩만 센다. */
 export function findWhen(text: string): Tag[] {
   if (!text.includes("@")) return [];
@@ -43,7 +51,7 @@ export function findWhen(text: string): Tag[] {
   let timed = false;
   for (const match of text.matchAll(TAG)) {
     const { repeat, until, start, end, on, suffix, alone, time } = match.groups!;
-    if (repeat ? repeated || (repeat.startsWith("매년") && !exists(repeat)) : alone ? timed : dated || ![until, start, end, on].every(exists)) continue;
+    if (repeat ? repeated || (repeat.startsWith("매년") && !exists(repeat)) || !fillable(repeat) : alone ? timed : dated || ![until, start, end, on].every(exists)) continue;
     const kind = repeat ? "repeat" : alone ? "time" : until || suffix === "까지" ? "until" : end ? "range" : start || suffix ? "from" : "on";
     const keepsTime: boolean = !!time && !timed;
     if (repeat) repeated = true;
@@ -58,6 +66,26 @@ export function findWhen(text: string): Tag[] {
     });
   }
   return tags;
+}
+
+/** 할 일마다 이번 주와 이번 달에 그 노트의 날 앞까지 한 횟수. */
+export type DoneCounts = ReadonlyMap<string, { 주: number; 월: number }>;
+
+/** 횟수로 적은 표시(`@주3회`)의 자리와 뜻. 시각은 자리에 넣지 않는다. key 는 서버의 todo_key 와 같다. */
+export function findCount(text: string): { from: number; to: number; period: "주" | "월"; times: number; key: string } | null {
+  const tags = findWhen(text);
+  const tag = tags.find(({ kind }) => kind === "repeat");
+  const found = tag && text.slice(tag.from, tag.to).match(COUNT);
+  if (!found) return null;
+  let label = text;
+  for (const { from, to } of [...tags].reverse()) label = `${label.slice(0, from)} ${label.slice(to)}`;
+  return {
+    from: tag.from,
+    to: tag.from + found[0].length,
+    period: found[1] === "주" ? "주" : "월",
+    times: Number(found[2]),
+    key: label.split(/\s+/).filter(Boolean).join(" ").toLowerCase(),
+  };
 }
 
 /** 미룰 수 있는 할 일인지. 반복과 기간은 옮길 날이 하나로 정해지지 않는다. */

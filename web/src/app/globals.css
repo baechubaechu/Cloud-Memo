@@ -178,6 +178,11 @@ body {
 .memo-when {
   color: rgb(var(--text-emerald-700, 4 120 87));
 }
+/* 끝낸 할 일의 취소선이 횟수(주 2/3회)에는 그어지지 않게. 줄의 내어쓰기(text-indent)를 물려받으면 앞 글자와 겹친다. */
+.memo-count {
+  display: inline-block;
+  text-indent: 0;
+}
 
 /* PDF로 내보내기 (notePrint.ts): 종이에는 #memo-print 만 찍는다. */
 @media screen {

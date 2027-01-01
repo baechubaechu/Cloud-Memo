@@ -6,6 +6,7 @@
 import { Facet } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
+import type { DoneCounts } from "./todoWhen";
 
 /** 단일 메모 에디터에 필요한 주입 의존성. */
 export type MemoEditorContext = {
@@ -14,6 +15,8 @@ export type MemoEditorContext = {
   loadFile: (attachmentId: string) => Promise<Blob | null>;
   insertFile: (file: File) => void;
   navigateLink: (title: string, newTab: boolean) => void;
+  /** 횟수로 적은 할 일을 앞서 한 횟수 (useTodoCounts). 데일리 노트가 아니거나 아직 모르면 null. */
+  todoCounts?: () => DoneCounts | null;
 };
 
 export const memoEditorContextFacet = Facet.define<MemoEditorContext | null, MemoEditorContext | null>({

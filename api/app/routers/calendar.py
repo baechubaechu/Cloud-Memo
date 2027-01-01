@@ -1,6 +1,7 @@
 """캘린더 — 날짜별 데일리 노트·할 일과 구글 캘린더 일정. 캘린더 화면과 바탕화면 위젯이 같이 쓴다.
 
     GET    /calendar/days?start&end          데일리 노트가 있는 날과 그 노트의 할 일
+    GET    /calendar/counts?note_id          그 데일리 노트의 주와 달에 할 일마다 끝낸 횟수 ("주 1/3회")
     GET    /calendar/reminders?back&ahead    시각을 적은 안 끝낸 할 일 (Windows 앱과 안드로이드 앱이 알린다)
     POST   /calendar/today                   오늘 노트에 할 일이나 글 한 줄 (폰 위젯의 한 줄 적기)
     GET    /calendar/events?start&end&tz     연결한 구글 캘린더의 일정 (반복 일정은 펼쳐서)
@@ -33,16 +34,17 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import User
+from app.models import Note, User
 from app.routers.oauth import public_base_url
 from app.services import google_account
 from app.services import google_calendar as google
 from app.services.daily_auto import NeedsApp, local_now, open_today
-from app.services.daily_notes import add_todo, checklist, daily_notes
+from app.services.daily_notes import add_todo, checklist, daily_notes, title_date
 from app.services.note_names import lock_note_names
 from app.services.note_ops import append_text
 from app.services.sync import touch_note
-from app.services.todo_schedule import describe, due_items, reminders
+from app.services.todo_schedule import count_from, describe, done_days, due_items, reminders
+from app.services.todo_dates import read_when
 from app.services.versions import maybe_snapshot_before_update
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
@@ -110,6 +112,19 @@ class CalendarDays(BaseModel):
     configured: bool
     days: List[CalendarDay]
     due: List[DueTodo]
+
+
+class DoneCount(BaseModel):
+    # 날짜와 반복 표시를 뺀 글 (todo_key).
+    key: str
+    week: int
+    month: int
+
+
+class TodoCounts(BaseModel):
+    # false 면 데일리 노트가 아니라 횟수를 세지 않는다.
+    daily: bool
+    done: List[DoneCount]
 
 
 class Reminder(BaseModel):
@@ -207,14 +222,34 @@ def days(db: Db, me: CurrentUser, start: date, end: date):
     if found is None:
         return {"configured": False, "days": [], "due": []}
     today = local_now().date()
+    counted = any(
+        (repeat := read_when(item["text"], day).repeat) and repeat.times
+        for day, note in found if day >= today for item in checklist(note.content or "")
+    )
+    done = done_days(db, me, count_from(today), end) if counted else {}
     rows = []
     for day, note in found:
-        todos = [describe(item, day, today) for item in checklist(note.content or "")]
+        todos = [describe(item, day, today, done) for item in checklist(note.content or "")]
         if day < today:
             # 이어진 할 일은 나중 노트에서 끝났을 수 있다. 지난 노트의 줄에 "3일 지남" 이라고 하지 않는다.
             todos = [{**todo, "badge": None} for todo in todos]
         rows.append({"date": day, "note": {"id": str(note.id), "title": note.title}, "todos": todos})
     return {"configured": True, "days": rows, "due": due_items(db, me, start, end, today)}
+
+
+@router.get("/counts", response_model=TodoCounts)
+def counts(db: Db, me: CurrentUser, note_id: UUID):
+    """그 데일리 노트의 날 앞까지, 같은 주와 같은 달에 끝낸 횟수. 노트 화면이 "주 1/3회" 를 보이는 데 쓴다."""
+    note = db.get(Note, note_id)
+    found = title_date(note.title) if note is not None and note.user_id == me.id and note.deleted_at is None else None
+    if not found or not any(row.id == note_id for _, row in daily_notes(db, me, found[0], found[0]) or []):
+        return {"daily": False, "done": []}
+    day = found[0]
+    week = day - timedelta(days=day.weekday())
+    return {"daily": True, "done": [
+        {"key": key, "week": sum(done >= week for done in days), "month": sum(done >= day.replace(day=1) for done in days)}
+        for key, days in done_days(db, me, count_from(day), day - timedelta(days=1)).items()
+    ]}
 
 
 MAX_REMINDERS = 200
