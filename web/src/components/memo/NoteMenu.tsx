@@ -38,7 +38,6 @@ type Props = {
 const PANELS: Array<{ kind: RightPanelKind; label: string; Icon: typeof IconList }> = [
   { kind: "outline", label: "목차", Icon: IconOutline },
   { kind: "files", label: "첨부 파일", Icon: IconPaperclip },
-  { kind: "todos", label: "모든 할 일", Icon: IconList },
   { kind: "backlinks", label: "백링크", Icon: IconLink },
   { kind: "graph", label: "노트 주변 그래프", Icon: IconGraph },
   { kind: "versions", label: "버전 기록", Icon: IconClock },

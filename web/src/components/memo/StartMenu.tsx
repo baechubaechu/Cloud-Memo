@@ -2,7 +2,7 @@
 
 // 빈 탭 가운데의 버튼 목록. 단축키 글자는 실제로 듣는 기기에서만 보인다.
 
-import { IconCalendarMonth, IconGraph, IconPlus, IconSearch } from "./Icons";
+import { IconCalendarMonth, IconChecklist, IconGraph, IconPlus, IconSearch } from "./Icons";
 import type { Screen } from "./noteTabs";
 import { newNoteShortcut } from "./workbenchHelpers";
 
@@ -18,6 +18,7 @@ export function StartMenu({ onNewNote, onOpenQuick, onOpenScreen }: Props) {
     { label: "파일로 이동하기", shortcut: "Ctrl+O", Icon: IconSearch, run: onOpenQuick },
     { label: "그래프 뷰", Icon: IconGraph, run: () => onOpenScreen("view:graph") },
     { label: "달력", Icon: IconCalendarMonth, run: () => onOpenScreen("view:calendar") },
+    { label: "할 일", Icon: IconChecklist, run: () => onOpenScreen("view:todos") },
   ];
   return (
     <div className="m-auto flex w-[260px] max-w-[calc(100%-32px)] flex-col gap-2 py-4">

@@ -15,7 +15,7 @@ import {
 } from "../markdown";
 import { blocksOf } from "../markdownBlocks";
 import { memoEditorContextFacet } from "../editorContext";
-import { findCount, findWhen } from "../todoWhen";
+import { findCount, findTime, findWhen, hasPlan, todoKey } from "../todoWhen";
 import { editingField } from "./editing";
 import { parseInline, STYLE_CLASS } from "./inlineSyntax";
 import { LiveAttachmentWidget } from "./liveAttachments";
@@ -100,7 +100,7 @@ class LabelWidget extends WidgetType {
   }
 }
 
-/** `@주3회` 자리에 보이는 "주 1/3회". */
+/** 횟수로 정한 할 일 뒤에 보이는 "주 1/3회". */
 class CountWidget extends WidgetType {
   constructor(readonly text: string) {
     super();
@@ -119,6 +119,35 @@ class CountWidget extends WidgetType {
   }
 }
 
+/** 데일리 노트에 적은 날짜나 반복 뒤의 단추. 여기서는 그냥 글이라, 누르면 예정된 할 일로 옮긴다. */
+class PlanWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: PlanWidget): boolean {
+    return this.text === other.text;
+  }
+  toDOM(view: EditorView): HTMLElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.tabIndex = -1;
+    button.className = "memo-plan";
+    button.title = "날짜와 반복은 할 일 화면에서 정합니다. 누르면 그리로 옮깁니다.";
+    button.textContent = "예정된 할 일로";
+    button.addEventListener("mousedown", (ev) => ev.preventDefault());
+    button.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      button.disabled = true;
+      window.setTimeout(() => (button.disabled = false), 3000);
+      view.state.facet(memoEditorContextFacet)?.planTodo?.(this.text);
+    });
+    return button;
+  }
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
 const HIDE = Decoration.replace({});
 const SYMBOL = Decoration.mark({ class: "memo-symbol" });
 const RULE = Decoration.replace({ widget: new RuleWidget() });
@@ -129,19 +158,26 @@ function lineClass(name: string): Decoration {
   return deco;
 }
 
-/** 할 일의 날짜 표시(`@1/10`)에 색을 입힌다. 글자와 폭은 그대로다. */
-function whenMarks(text: string, from: number): Range<Decoration>[] {
-  return findWhen(text).map((tag) => Decoration.mark({ class: "memo-when" }).range(from + tag.from, from + tag.to));
+/** 할 일의 시각(`@14:00`)에 색을 입힌다. 날짜와 반복은 뜻이 있는 예정된 할 일 노트에서만. 글자와 폭은 그대로다. */
+function whenMarks(state: EditorState, text: string, from: number): Range<Decoration>[] {
+  const planned = state.facet(memoEditorContextFacet)?.todoNote?.()?.kind === "planned";
+  return (planned ? findWhen : findTime)(text).map((tag) => Decoration.mark({ class: "memo-when" }).range(from + tag.from, from + tag.to));
 }
 
-/** 횟수로 적은 할 일(`@주3회`)을 "주 1/3회" 로 보인다. 지난 날의 횟수에 이 줄의 체크를 더한다. 커서가 닿으면 원문이다. */
+/** 횟수로 정한 할 일에 "주 1/3회" 를 보인다. 지난 날의 횟수에 이 줄의 체크를 더한다. 예전 노트에 남은 `@주3회` 는 그 자리에. */
 function countMark(state: EditorState, text: string, from: number, checked: boolean, reveal: Reveal): Range<Decoration>[] {
-  const counts = state.facet(memoEditorContextFacet)?.todoCounts?.();
-  const tag = counts && findCount(text);
-  if (!tag || touches(reveal, from + tag.from, from + tag.to)) return [];
-  const done = (counts.get(tag.key)?.[tag.period] ?? 0) + (checked ? 1 : 0);
-  const widget = new CountWidget(`${tag.period} ${done}/${tag.times}회`);
-  return [Decoration.replace({ widget }).range(from + tag.from, from + tag.to)];
+  const count = state.facet(memoEditorContextFacet)?.todoNote?.()?.counts.get(todoKey(text));
+  if (!count) return [];
+  const widget = new CountWidget(`${count.period} ${count.done + (checked ? 1 : 0)}/${count.times}회`);
+  const tag = findCount(text);
+  if (!tag) return [Decoration.widget({ widget, side: 1 }).range(from + text.length)];
+  return touches(reveal, from + tag.from, from + tag.to) ? [] : [Decoration.replace({ widget }).range(from + tag.from, from + tag.to)];
+}
+
+function planMark(state: EditorState, text: string, from: number): Range<Decoration>[] {
+  const context = state.facet(memoEditorContextFacet);
+  if (!context?.planTodo || state.readOnly || context.todoNote?.()?.kind !== "daily" || !hasPlan(text)) return [];
+  return [Decoration.widget({ widget: new PlanWidget(text.trim()), side: 2 }).range(from + text.length)];
 }
 
 type Built = { all: DecorationSet; atoms: DecorationSet };
@@ -218,7 +254,7 @@ function decorateLine(
       if (check.checked && line.to > start) {
         out.push(Decoration.mark({ class: "memo-checklist-text-checked" }).range(start, line.to));
       }
-      if (!check.checked) out.push(...whenMarks(check.text, start));
+      if (!check.checked) out.push(...whenMarks(state, check.text, start), ...planMark(state, check.text, start));
       out.push(...countMark(state, check.text, start, check.checked, reveal));
     } else if (list) {
       out.push(
@@ -228,7 +264,7 @@ function decorateLine(
           from,
           from + list.prefixLen,
         ),
-        ...whenMarks(list.text, from + list.prefixLen),
+        ...whenMarks(state, list.text, from + list.prefixLen),
         ...countMark(state, list.text, from + list.prefixLen, false, reveal),
       );
     } else if (quote) {

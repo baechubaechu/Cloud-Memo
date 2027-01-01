@@ -33,7 +33,7 @@ export function todayNoteTitle(): string {
 export const EMPTY_TODO_TEXT = "(빈 할 일)";
 
 /**
- * 노트 한 개의 본문에서 체크리스트 줄들을 뽑아 우측 "할 일" 패널이 보여줄
+ * 노트 한 개의 본문에서 체크리스트 줄들을 뽑아 할 일 화면이 보여줄
  * 항목 배열로 변환한다. 빈 텍스트는 placeholder 로 대체.
  */
 export function extractTodoItems(

@@ -58,7 +58,7 @@ export function ReminderDialog({ token, onClose }: { token: string; onClose: () 
           <button type="button" aria-label="할 일 알림 창 닫기" title="닫기" disabled={busy} onClick={onClose} className="grid h-8 w-8 place-items-center rounded hover:bg-black/5 touch:h-11 touch:w-11"><IconX /></button>
         </header>
         <div className="min-h-0 flex-1 space-y-3 overflow-auto p-4 text-[13px] leading-6">
-          <p><code className="rounded bg-black/5 px-1">@내일 14:00</code>처럼 시각을 적은 할 일을 그 시각에 알려 줍니다. 앱을 닫아 두어도 옵니다.</p>
+          <p><code className="rounded bg-black/5 px-1">@14:00</code>처럼 시각을 적은 할 일과, 할 일 화면에서 시각을 정한 것을 그 시각에 알려 줍니다. 앱을 닫아 두어도 옵니다.</p>
           {state === "install" ? (
             <>
               <p className="font-medium">아이폰과 아이패드에서는 홈 화면에 추가한 앱에서만 알림을 켤 수 있습니다.</p>

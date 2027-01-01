@@ -587,7 +587,7 @@ tests["읽기 화면에서는 글을 고칠 수 없고, 할 일 체크는 된다
 };
 
 tests["PDF로 내보내기는 긴 노트도 빠짐없이 그리고, 끝나면 치운다"] = async () => {
-  const text = `- [ ] 할 일 @1/10\n- 안쪽 점이다\n${Array.from({ length: 398 }, (_, i) => `${i + 1}번째 줄`).join("\n")}`;
+  const text = `- [ ] 할 일 @14:00\n- 안쪽 점이다\n${Array.from({ length: 398 }, (_, i) => `${i + 1}번째 줄`).join("\n")}`;
   const ed = await open(await newNote("인쇄", text));
   await ed.page.evaluate(() => { window.print = () => { window.printed = [document.title, document.querySelectorAll("#memo-print .cm-content > *").length]; }; });
   await fromMenu(ed.page, "PDF로 내보내기");
@@ -595,7 +595,7 @@ tests["PDF로 내보내기는 긴 노트도 빠짐없이 그리고, 끝나면 �
   const [name, lines] = await ed.page.evaluate(() => window.printed);
   assert.ok(name.includes("인쇄"), name);
   assert.equal(lines, 400);
-  assert.deepEqual(await ed.page.locator("#memo-print .memo-when").allTextContents(), ["@1/10"], "날짜 색이 다른 줄에 묻지 않는다");
+  assert.deepEqual(await ed.page.locator("#memo-print .memo-when").allTextContents(), ["@14:00"], "시각 색이 다른 줄에 묻지 않는다");
   await ed.page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   assert.equal(await ed.page.locator("#memo-print").count(), 0);
   await ed.close();
@@ -775,16 +775,20 @@ tests["링크에 마우스를 올리면 미리 보기가 뜬다"] = async () => 
   await ed.close();
 };
 
-tests["횟수로 적은 할 일"] = async () => {
-  const ed = await open(await newNote("횟수", "- [ ] 운동 @주3회\n- [x] 책 @월2회 9:00\n- [ ] 청소 @매주 월\n끝"));
+tests["데일리 노트의 할 일: 횟수와 시각만, 날짜는 옮기는 단추"] = async () => {
+  const ed = await open(await newNote("할 일", "- [ ] 운동\n- [x] 책 9:00\n- [ ] 약 @14:00\n- [ ] 청소 @매주 월\n끝"));
   const { page } = ed;
   await ed.put("끝");
-  // 데일리 노트가 아니면 적은 글 그대로.
-  assert.match(await ed.shown(), /운동 @주3회\n/);
-  await page.route("**/api/calendar/counts?*", (route) => route.fulfill({ json: { daily: true, done: [{ key: "운동", week: 1, month: 5 }] } }));
+  // 데일리 노트가 아니면 적은 글 그대로이고 단추도 없다.
+  assert.match(await ed.shown(), /운동\n/);
+  assert.equal(await page.locator(".memo-plan").count(), 0);
+  const count = (key, period, times, done) => ({ key, period, times, done });
+  await page.route("**/api/calendar/counts?*", (route) => route.fulfill({ json: { kind: "daily", counts: [count("운동", "주", 3, 1), count("책 9:00", "월", 2, 0)] } }));
+  await page.route("**/api/calendar/todos", (route) => route.fulfill({ json: { configured: true, note_id: null, todos: [] } }));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.getByText("주 1/3회").waitFor();
-  assert.match(await ed.shown(), /운동 주 1\/3회\n.*책 월 1\/2회 9:00\n.*청소 @매주 월\n/);
+  assert.match(await ed.shown(), /운동 ?주 1\/3회\n.*책 9:00 ?월 1\/2회\n.*약 @14:00\n.*청소 @매주 월.*예정된 할 일로\n/);
+  assert.deepEqual(await page.locator(".memo-when:not(.memo-count)").allTextContents(), ["@14:00"], "데일리 노트에서는 시각만 표시다");
   // 앞 글자와 겹치지 않는다.
   assert.ok(await page.evaluate(() => [...document.querySelectorAll(".memo-count")].every((el) => {
     const range = document.createRange();
@@ -793,14 +797,10 @@ tests["횟수로 적은 할 일"] = async () => {
   })), "횟수가 앞 글자와 겹친다");
   await page.locator(".memo-live-check button").first().click();
   await page.getByText("주 2/3회").waitFor();
-  // 커서가 닿으면 적은 글이 보이고, 고치면 새 횟수로 센다.
-  await ed.put("@주3회");
-  assert.match(await ed.shown(), /운동 @주3회\n/);
-  await ed.keys("Backspace", "Backspace");
-  await ed.type("5회");
-  await ed.put("끝");
-  assert.match(await ed.shown(), /운동 주 2\/5회\n/);
-  assert.match(await ed.saved(), /^- \[x\] 운동 @주5회\n/);
+  // 적던 글을 먼저 저장한 뒤에 보낸다.
+  const [sent] = await Promise.all([page.waitForRequest("**/api/calendar/todos"), page.locator(".memo-plan").click()]);
+  assert.equal(sent.postDataJSON().text, "청소 @매주 월");
+  assert.match(await ed.saved(), /^- \[x\] 운동\n/);
   await ed.close();
 };
 

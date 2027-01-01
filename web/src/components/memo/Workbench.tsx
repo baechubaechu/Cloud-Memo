@@ -87,6 +87,7 @@ import { useWebPush } from "./useWebPush";
 import { ReminderDialog } from "./ReminderDialog";
 import { hasOwnReminders, turnPushOff } from "@/lib/push";
 import { useNoteLoader } from "./useNoteLoader";
+import { TodosView, type TodosTab } from "./TodosView";
 import { useTodoPanel } from "./useTodoPanel";
 import { useCommandPalette } from "./useCommandPalette";
 import { TODAY_COMMAND, shortcutLabel } from "./templateShortcuts";
@@ -227,7 +228,7 @@ export function MemoWorkbench({
   const drawerOpen = compact && drawerRequested;
   const noteMenuOpen = noteMenuRequested && !!activeNoteId;
   const [usage, setUsage] = useState<StorageUsage | null>(null);
-  // 데스크탑 우측 토글 패널: 평소엔 닫혀있고 버튼으로 파일/버전/할 일 중 하나 표시
+  // 데스크탑 우측 토글 패널: 평소엔 닫혀있고 버튼으로 파일/버전 중 하나 표시
   const [rightPanel, setRightPanel] = useState<RightPanelKind | null>(null);
   // 노트가 바뀌면 그 위를 덮고 있던 것을 치워 본문이 바로 보이게 한다.
   useEffect(() => {
@@ -787,15 +788,18 @@ export function MemoWorkbench({
     handleApiError,
   });
 
-  // ---------- 할 일 패널 ----------
-  const { forgetTodoItems, todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel } = useTodoPanel({
+  // ---------- 할 일 화면 ----------
+  const [todosTab, setTodosTab] = useState<TodosTab>("planned");
+  const { planTodo, forgetTodoItems, todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel } = useTodoPanel({
     token,
     session,
-    rightPanel,
+    open: screen === "view:todos" && todosTab === "all",
     patchNote,
     lastSentRef,
     baseRef,
+    flushAutosave,
     reloadNotes,
+    setError,
     handleApiError,
   });
 
@@ -1190,6 +1194,10 @@ export function MemoWorkbench({
     handleNewNote,
     handleOpenTodayNote,
     openCalendar: () => openScreen("view:calendar"),
+    openTodos: (tab) => {
+      setTodosTab(tab);
+      openScreen("view:todos");
+    },
     openGraph: () => openScreen("view:graph"),
     openShortcuts: () => setShortcutDialog({ noteId: null }),
     openQuickOpen: () => setQuickOpen(true),
@@ -1262,6 +1270,7 @@ export function MemoWorkbench({
     createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
+    planTodo: (text) => void planTodo(text),
     reading,
     setError,
     handleApiError,
@@ -1528,7 +1537,7 @@ export function MemoWorkbench({
     />
   );
 
-  // ---------- 우측 토글 패널: 첨부 / 할 일 / 버전 ----------
+  // ---------- 우측 토글 패널: 첨부 / 버전 ----------
   const rightPanelCard =
     activeNote && !activeNote.deleted_at && rightPanel && !screen ? (
       <WorkbenchRightPanel
@@ -1543,10 +1552,6 @@ export function MemoWorkbench({
         token={token}
         handleUpload={handleUpload}
         handleDeleteAttachment={handleDeleteAttachment}
-        todoItems={todoItems}
-        todoLoading={todoLoading}
-        refreshTodoItems={refreshTodoItems}
-        toggleTodoFromPanel={toggleTodoFromPanel}
         openNoteAtLine={(id, line) => {
           if (panelOverlay) setRightPanel(null);
           return openNoteAtLine(id, line);
@@ -1732,6 +1737,20 @@ export function MemoWorkbench({
                   googleResult={googleResult}
                   onGoogleResultSeen={() => setGoogleResult(null)}
                   suspended={modalOpen || palette.open || drawerOpen}
+                />
+              ) : screen === "view:todos" ? (
+                <TodosView
+                  token={token}
+                  tab={todosTab}
+                  onTab={setTodosTab}
+                  all={{ todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel, openNoteAtLine }}
+                  signal={calendarSignal}
+                  onChanged={() => void reloadNotes()}
+                  onClose={() => void goToTabs(leaveScreen)}
+                  onOpenLink={(target, newTab, noteId) => void navigateToWikilink(target, newTab, noteId ? noteFolder(noteId) : null)}
+                  onSetUpToday={() => setTemplateDialog(true)}
+                  confirm={askConfirm}
+                  handleApiError={handleApiError}
                 />
               ) : screen === "view:graph" ? (
                 <GraphView

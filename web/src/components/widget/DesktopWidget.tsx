@@ -13,7 +13,7 @@ import { useReminders } from "../memo/useReminders";
 import { LinkedText } from "../memo/LinkedText";
 import { TodoLabel } from "../memo/TodoLabel";
 import { toggledTodoLine } from "../memo/todoLines";
-import { byUrgency, canPostpone, isLater, postponed, replaceTodoText, todosOf, type ShownTodo } from "../memo/todoWhen";
+import { byUrgency, canPostpone, hasPlan, todosOf, type ShownTodo } from "../memo/todoWhen";
 import { textWithLinkNames } from "../memo/wikilinkPaths";
 import { TransparencySlider } from "./TransparencySlider";
 import { WidgetCalendar } from "./WidgetCalendar";
@@ -56,14 +56,10 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
   const day = days?.get(today);
   const todos = byUrgency(todosOf(today, day, due), today);
   const ahead = addDays(today, AHEAD_DAYS);
-  // 오늘 노트에 적었지만 이레 뒤보다 나중인 것도 보여, 방금 적은 할 일이 사라진 것처럼 보이지 않게 한다.
-  const coming = [
-    // 기간으로 적은 것은 시작하는 날에 한 번만.
-    ...due.filter((todo) => todo.date > today && todo.date <= ahead && !todo.checked && (todo.when?.kind !== "range" || todo.when.start === todo.date)),
-    ...(day?.todos ?? [])
-      .filter((todo) => isLater(todo, today) && todo.when!.start! > ahead)
-      .map((todo) => ({ ...todo, date: todo.when!.start!, note_id: day!.note.id, note_date: today, upcoming: false })),
-  ].sort((a, b) => a.date.localeCompare(b.date));
+  const coming = due
+    // 기간으로 정한 것은 시작하는 날에 한 번만.
+    .filter((todo) => todo.date > today && todo.date <= ahead && !todo.checked && (todo.when?.kind !== "range" || todo.when.start === todo.date))
+    .sort((a, b) => a.date.localeCompare(b.date));
   const todayEvents = events.filter((event) => event.first_day <= today && today <= event.last_day);
   // 오늘 노트가 없으면 만들어 둔다. 만들면 서버의 변경 번호가 바뀌어 아래 폴링이 다시 읽는다.
   useDailyAuto({ token, ready: !!days && configured && !day, signal: today });
@@ -161,24 +157,15 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     setAnchor(today);
   }, [today]);
 
-  /** 노트의 본문을 바꿔 저장한다. 앱에서 같은 노트를 쓰고 있어도 서버가 합친다. */
-  const edit = (noteId: string, change: (content: string) => string | null): Promise<boolean> => {
+  /** 차례로 저장하고 다시 읽는다. save 가 false 면 그 사이 노트가 바뀌어 못 고친 것이다. */
+  const enqueue = (save: () => Promise<boolean>): Promise<boolean> => {
     const work = queueRef.current.then(async () => {
       setNotice(null);
       try {
-        const note = await api.getNote(token, noteId);
-        const content = change(note.content);
-        if (content === null) setNotice("그 사이 노트가 바뀌어 다시 읽었습니다.");
-        else if (content !== note.content) {
-          await api.patchNote(token, noteId, {
-            content,
-            base_revision: note.revision,
-            base_title: note.title,
-            base_content: note.content,
-          });
-        }
+        const saved = await save();
+        if (!saved) setNotice("그 사이 노트가 바뀌어 다시 읽었습니다.");
         await loadDays();
-        return content !== null;
+        return saved;
       } catch (error) {
         fail(error);
         if (!(error instanceof ApiError)) setNotice("연결이 끊겨 저장하지 못했습니다.");
@@ -189,6 +176,23 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     queueRef.current = work;
     return work;
   };
+
+  /** 노트의 본문을 바꿔 저장한다. 앱에서 같은 노트를 쓰고 있어도 서버가 합친다. */
+  const edit = (noteId: string, change: (content: string) => string | null) =>
+    enqueue(async () => {
+      const note = await api.getNote(token, noteId);
+      const content = change(note.content);
+      if (content === null) return false;
+      if (content !== note.content) {
+        await api.patchNote(token, noteId, {
+          content,
+          base_revision: note.revision,
+          base_title: note.title,
+          base_content: note.content,
+        });
+      }
+      return true;
+    });
 
   const toggle = (todo: ShownTodo) => {
     const flip = <T extends DayTodo>(item: T, noteId: string): T =>
@@ -206,7 +210,10 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
 
   const postpone = (todo: ShownTodo, to: string) => {
     setMoving(null);
-    void edit(todo.note_id, (content) => replaceTodoText(content, todo, postponed(todo.text, to)));
+    void enqueue(async () => {
+      await api.postponeTodo(token, { text: todo.text, to });
+      return true;
+    });
   };
 
   const submit = async (event: FormEvent) => {
@@ -214,7 +221,14 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
     const text = draft.trim();
     if (!text || !day) return;
     setDraft("");
-    if (!(await edit(day.note.id, (content) => addTodo(content, text)))) setDraft((current) => current || text);
+    // 날짜나 반복을 적으면 오늘 노트가 아니라 예정된 할 일에 넣는다.
+    const saved = hasPlan(text)
+      ? enqueue(async () => {
+          await api.addPlannedTodo(token, { text });
+          return true;
+        })
+      : edit(day.note.id, (content) => addTodo(content, text));
+    if (!(await saved)) setDraft((current) => current || text);
   };
 
   const now = dayToDate(today);

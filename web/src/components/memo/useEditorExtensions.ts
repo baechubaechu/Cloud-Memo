@@ -47,6 +47,8 @@ type Options = {
   /** 붙여넣거나 끌어 놓은 파일을 올리고 캐럿 위치에 넣는다. */
   uploadAndInsert: (file: File) => Promise<void>;
   slashMenuExtension: Extension;
+  /** 데일리 노트에 적은 날짜나 반복을 예정된 할 일로 옮긴다. */
+  planTodo: (text: string) => void;
   /** 읽기 화면인지 (editorReading.ts). */
   reading: boolean;
   setError: Dispatch<SetStateAction<string | null>>;
@@ -66,15 +68,19 @@ export function useEditorExtensions(options: Options) {
     createLinkedNote,
     uploadAndInsert,
     slashMenuExtension,
+    planTodo,
     reading,
     setError,
     handleApiError,
   } = options;
   const { activeNoteRef } = session;
-  const todoCounts = useTodoCounts(token, session);
+  const todoNote = useTodoCounts(token, session);
   // Facet 컨텍스트의 insert/navigate 는 확장이 안정적이어야 하므로, 최신 구현은 ref 로 전달.
   const memoEditorInsertFileRef = useRef<(file: File) => void>(() => {});
   const memoEditorNavigateLinkRef = useRef<(title: string, newTab: boolean) => void>(() => {});
+
+  const planTodoRef = useRef(planTodo);
+  planTodoRef.current = planTodo;
 
   const createLinkedNoteRef = useRef(createLinkedNote);
   createLinkedNoteRef.current = createLinkedNote;
@@ -149,9 +155,10 @@ export function useEditorExtensions(options: Options) {
         loadFile: (id) => loadFile(token, activeNoteRef.current?.id, id),
         insertFile: (file) => memoEditorInsertFileRef.current(file),
         navigateLink: (title, newTab) => memoEditorNavigateLinkRef.current(title, newTab),
-        todoCounts: () => todoCounts.current,
+        todoNote: () => todoNote.current,
+        planTodo: (text) => planTodoRef.current(text),
       }),
-    [token, todoCounts],
+    [token, todoNote],
   );
 
   // 위키링크 autocomplete 확장은 한 번만 구성한다. notes 가 바뀔 때마다 확장을

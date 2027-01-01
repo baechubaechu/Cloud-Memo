@@ -1,4 +1,4 @@
-// 우측 "할 일" 패널: 모든 노트의 체크리스트 줄을 모아 보여주고, 패널에서 체크를 바꾸면
+// 할 일 화면의 "모든 노트": 모든 노트의 체크리스트 줄을 모아 보여주고, 거기서 체크를 바꾸면
 // 그 노트에 저장한다 (열린 노트면 에디터·저장 기준점도 같이 맞춘다). Workbench 에서 분리.
 
 import { useCallback, useEffect, useState, type MutableRefObject } from "react";
@@ -8,20 +8,21 @@ import { NOTE_REQUESTS_AT_ONCE, settleLimited } from "@/lib/limitConcurrency";
 import { offlineStore } from "@/lib/offlineStore";
 import { toggledTodoLine } from "./todoLines";
 import type { EditorSession } from "./useEditorSession";
-import type { RightPanelKind } from "./WorkbenchRightPanel";
 import { EMPTY_TODO_TEXT, extractTodoItems } from "./workbenchHelpers";
 import type { TodoPanelItem } from "./workbenchTypes";
 
 type Options = {
   token: string;
   session: EditorSession;
-  /** 패널을 "할 일"로 열 때 한 번 훑는다. */
-  rightPanel: RightPanelKind | null;
+  /** 목록이 보이는지. 열 때 한 번 훑는다. */
+  open: boolean;
   /** 링크 갱신 알림을 띄우는 api.patchNote 래퍼. */
   patchNote: typeof api.patchNote;
   lastSentRef: MutableRefObject<{ title: string; content: string; overlayKey: string }>;
   baseRef: MutableRefObject<{ revision: number; title: string; content: string }>;
+  flushAutosave: () => Promise<void>;
   reloadNotes: () => Promise<void>;
+  setError: (message: string) => void;
   handleApiError: (e: unknown) => void;
 };
 
@@ -42,7 +43,7 @@ async function notesWithTodos(token: string): Promise<NoteDetail[]> {
 }
 
 export function useTodoPanel(options: Options) {
-  const { token, session, rightPanel, patchNote, lastSentRef, baseRef, reloadNotes, handleApiError } = options;
+  const { token, session, open, patchNote, lastSentRef, baseRef, flushAutosave, reloadNotes, setError, handleApiError } = options;
   const { activeNoteId, activeNote, setActiveNote, content, draftTitleRef, replaceEditorDoc, setSaveState } = session;
   const [todoItems, setTodoItems] = useState<TodoPanelItem[]>([]);
   const [todoLoading, setTodoLoading] = useState(false);
@@ -66,13 +67,13 @@ export function useTodoPanel(options: Options) {
   }, [activeNoteId, content, handleApiError, token]);
 
   useEffect(() => {
-    if (rightPanel !== "todos") return;
+    if (!open) return;
     void refreshTodoItems();
-    // 우측 패널을 "할 일"로 열 때 전체 노트를 한 번 훑는다. content 변경마다
+    // 목록을 열 때 전체 노트를 한 번 훑는다. content 변경마다
     // 전체 노트를 다시 가져오면 입력 중 과도한 API 호출이 생기므로 수동
-    // 새로고침과 패널 내 토글로 갱신한다.
+    // 새로고침과 목록 안의 토글로 갱신한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rightPanel]);
+  }, [open]);
 
   const toggleTodoFromPanel = useCallback(
     async (item: Pick<TodoPanelItem, "id" | "noteId" | "lineIndex" | "text">) => {
@@ -84,7 +85,7 @@ export function useTodoPanel(options: Options) {
         const nextLine = toggledTodoLine(lines[item.lineIndex] ?? "", item.text === EMPTY_TODO_TEXT ? "" : item.text);
         if (nextLine === null) {
           // 그 사이 노트가 바뀌었다. 줄 번호를 믿을 수 없으니 고치지 않고 다시 읽는다.
-          if (rightPanel === "todos") await refreshTodoItems();
+          if (open) await refreshTodoItems();
           return;
         }
         lines[item.lineIndex] = nextLine;
@@ -137,11 +138,35 @@ export function useTodoPanel(options: Options) {
         handleApiError(e);
       }
     },
-    [activeNote, activeNoteId, content, handleApiError, refreshTodoItems, reloadNotes, rightPanel, token],
+    [activeNote, activeNoteId, content, handleApiError, refreshTodoItems, reloadNotes, open, token],
   );
+
+  /** 열린 데일리 노트에 적은 날짜나 반복을 예정된 할 일로 옮긴다. 그 줄은 서버가 고친다. */
+  const planTodo = async (text: string) => {
+    if (!activeNote) return;
+    const noteId = activeNote.id;
+    try {
+      await flushAutosave();
+      await api.addPlannedTodo(token, { text, note_id: noteId });
+      const fresh = await api.getNote(token, noteId);
+      session.syncDraftFromDom();
+      const typed = session.draftContentRef.current !== lastSentRef.current.content || draftTitleRef.current !== lastSentRef.current.title;
+      // 그 사이 더 적었으면 다음 저장 때 서버가 합친다.
+      if (session.activeNoteIdRef.current === noteId && !typed) {
+        replaceEditorDoc(fresh.content);
+        setActiveNote(fresh);
+        lastSentRef.current = { ...lastSentRef.current, content: fresh.content };
+        baseRef.current = { revision: fresh.revision, title: fresh.title, content: fresh.content };
+      }
+      void reloadNotes();
+    } catch (e) {
+      if (e instanceof ApiError) handleApiError(e);
+      else setError("연결이 있어야 예정된 할 일로 옮길 수 있습니다.");
+    }
+  };
 
   /** 폴더를 잠글 때. 패널을 다시 열면 새로 찾는다. */
   const forgetTodoItems = () => setTodoItems([]);
 
-  return { forgetTodoItems, todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel };
+  return { planTodo, forgetTodoItems, todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel };
 }

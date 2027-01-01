@@ -31,6 +31,7 @@ export type AppCommandDeps = {
   openNewTab: () => void;
   closeCurrentTab: () => void;
   openCalendar: () => void;
+  openTodos: (tab: "planned" | "all") => void;
   openGraph: () => void;
   openShortcuts: () => void;
   openQuickOpen: () => void;
@@ -65,6 +66,7 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     handleNewNote,
     handleOpenTodayNote,
     openCalendar,
+    openTodos,
     openGraph,
     openShortcuts,
     openQuickOpen,
@@ -107,6 +109,13 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
       description: "월간 달력에서 데일리 노트, 할 일, 구글 일정 보기",
       keywords: "calendar schedule 캘린더 달력 일정 구글",
       run: openCalendar,
+    },
+    {
+      id: "todos",
+      title: "할 일 열기",
+      description: "날짜나 반복을 정한 할 일을 더하고 고치기",
+      keywords: "todo repeat schedule 할일 예정 반복 매주 매달 매년 날짜 일정",
+      run: () => openTodos("planned"),
     },
     {
       id: "graph",
@@ -164,11 +173,10 @@ export function buildAppCommands(deps: AppCommandDeps): AppCommand[] {
     {
       id: "todos-panel",
       title: "모든 할 일 보기",
-      description: "우측 패널에서 전체 체크리스트 모아보기",
+      description: "모든 노트의 체크리스트 모아보기",
       shortcut: "Todos",
       keywords: "todo checklist 할일 체크리스트",
-      disabled: !activeNoteId,
-      run: () => setRightPanel(rightPanel === "todos" ? null : "todos"),
+      run: () => openTodos("all"),
     },
     {
       id: "backlinks-panel",

@@ -1,6 +1,6 @@
 // 할 일에 적은 날짜·시각·반복(`@~1/10`, `@내일 14:00`, `@매주 월`)을 화면에서 다루는 계산 (React·DOM 없음).
 // 무슨 날인지 푸는 일은 서버가 한다 (api/app/services/todo_dates.py). 여기서는 어디까지가 표시인지만 알면 된다:
-// 노트에서 색을 입히고, 미룰 때 날짜를 갈아 끼운다. 두 정규식은 같아야 한다 (scripts/fixtures/todo_dates.json).
+// 노트에서 색을 입히고, 위젯에서 적은 것이 예정된 할 일인지 가린다. 두 정규식은 같아야 한다 (scripts/fixtures/todo_dates.json).
 
 import type { CalendarDay, DayTodo, DueTodo } from "@/lib/api";
 
@@ -68,24 +68,28 @@ export function findWhen(text: string): Tag[] {
   return tags;
 }
 
-/** 할 일마다 이번 주와 이번 달에 그 노트의 날 앞까지 한 횟수. */
-export type DoneCounts = ReadonlyMap<string, { 주: number; 월: number }>;
+/** 데일리 노트에서 뜻이 있는 것은 그날의 시각(`@14:00`)뿐이다. */
+export function findTime(text: string): Tag[] {
+  return findWhen(text).filter((tag) => tag.kind === "time");
+}
 
-/** 횟수로 적은 표시(`@주3회`)의 자리와 뜻. 시각은 자리에 넣지 않는다. key 는 서버의 todo_key 와 같다. */
-export function findCount(text: string): { from: number; to: number; period: "주" | "월"; times: number; key: string } | null {
-  const tags = findWhen(text);
-  const tag = tags.find(({ kind }) => kind === "repeat");
-  const found = tag && text.slice(tag.from, tag.to).match(COUNT);
-  if (!found) return null;
+/** 날짜나 반복을 적었는지. 데일리 노트에서는 그냥 글이고, 예정된 할 일로 옮길 수 있다. */
+export function hasPlan(text: string): boolean {
+  return findWhen(text).some((tag) => tag.kind !== "time");
+}
+
+/** 표시를 뺀 글. 같은 할 일인지 견준다. 서버의 todo_key 와 같다. */
+export function todoKey(text: string): string {
   let label = text;
-  for (const { from, to } of [...tags].reverse()) label = `${label.slice(0, from)} ${label.slice(to)}`;
-  return {
-    from: tag.from,
-    to: tag.from + found[0].length,
-    period: found[1] === "주" ? "주" : "월",
-    times: Number(found[2]),
-    key: label.split(/\s+/).filter(Boolean).join(" ").toLowerCase(),
-  };
+  for (const { from, to } of findWhen(text).reverse()) label = `${label.slice(0, from)} ${label.slice(to)}`;
+  return label.split(/\s+/).filter(Boolean).join(" ").toLowerCase();
+}
+
+/** 횟수로 적은 표시(`@주3회`)의 자리. 시각은 자리에 넣지 않는다. 예전 노트에 남아 있다. */
+export function findCount(text: string): { from: number; to: number } | null {
+  const tag = findWhen(text).find(({ kind }) => kind === "repeat");
+  const found = tag && text.slice(tag.from, tag.to).match(COUNT);
+  return found ? { from: tag.from, to: tag.from + found[0].length } : null;
 }
 
 /** 미룰 수 있는 할 일인지. 반복과 기간은 옮길 날이 하나로 정해지지 않는다. */
@@ -93,36 +97,12 @@ export function canPostpone(todo: DayTodo): boolean {
   return !todo.checked && !todo.repeat && (!todo.when || todo.when.kind === "on" || todo.when.kind === "until");
 }
 
-/** 할 일을 그날로 옮긴 글. 날짜가 없으면 뒤에 붙이고, 마감(`@~1/10`)이면 마감을 옮긴다. */
-export function postponed(text: string, day: string): string {
-  const [, month, date] = day.split("-").map(Number);
-  const tags = findWhen(text);
-  const old = tags.find((tag) => tag.kind === "on" || tag.kind === "until") ?? tags.find((tag) => tag.kind === "time");
-  const tag = `@${old?.kind === "until" ? "~" : ""}${month}/${date}${old?.time ? ` ${old.time}` : ""}`;
-  return old ? text.slice(0, old.from) + tag + text.slice(old.to) : `${text.trimEnd()} ${tag}`;
-}
-
-/** 본문에서 그 줄의 할 일 글을 바꾼다. 그 사이 다른 줄이 되었으면 null. */
-export function replaceTodoText(content: string, todo: Pick<DayTodo, "line_index" | "text">, text: string): string | null {
-  const lines = content.split("\n");
-  const line = lines[todo.line_index] ?? "";
-  const at = line.lastIndexOf(todo.text);
-  if (at < 0 || !/^\s*[-*]\s+(?:\[[ xX]\]\s+)?$/.test(line.slice(0, at)) || line.slice(at + todo.text.length).trim()) return null;
-  lines[todo.line_index] = line.slice(0, at) + text + line.slice(at + todo.text.length);
-  return lines.join("\n");
-}
-
 export type ShownTodo = DayTodo & { note_id: string; upcoming: boolean };
 
-/** 이 할 일이 아직 그날이 아닌지 (노트에는 있지만 나중에 할 일). */
-export function isLater(todo: DayTodo, day: string): boolean {
-  return !todo.checked && !!todo.when?.start && todo.when.start > day;
-}
-
-/** 그날의 할 일: 그날 노트에 있는 것 가운데 나중 것을 뺀 것과, 다른 노트에 적힌 그날의 것. */
+/** 그날의 할 일: 그날 노트에 있는 것과, 아직 노트에 없는 그날의 것. */
 export function todosOf(day: string, row: CalendarDay | undefined, due: readonly DueTodo[]): ShownTodo[] {
   return [
-    ...(row?.todos ?? []).filter((todo) => !isLater(todo, day)).map((todo) => ({ ...todo, note_id: row!.note.id, upcoming: false })),
+    ...(row?.todos ?? []).map((todo) => ({ ...todo, note_id: row!.note.id, upcoming: false })),
     ...due.filter((todo) => todo.date === day),
   ];
 }

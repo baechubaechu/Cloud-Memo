@@ -2,6 +2,8 @@
 
     GET    /calendar/days?start&end          데일리 노트가 있는 날과 그 노트의 할 일
     GET    /calendar/counts?note_id          그 데일리 노트의 주와 달에 할 일마다 끝낸 횟수 ("주 1/3회")
+    GET    /calendar/todos                   날짜나 반복을 정한 할 일 (할 일 화면)
+    POST/PATCH /calendar/todos               정하기·고치기 (지우기는 POST /todos/remove, 미루기는 POST /todos/postpone)
     GET    /calendar/reminders?back&ahead    시각을 적은 안 끝낸 할 일 (Windows 앱과 안드로이드 앱이 알린다)
     POST   /calendar/today                   오늘 노트에 할 일이나 글 한 줄 (폰 위젯의 한 줄 적기)
     GET    /calendar/events?start&end&tz     연결한 구글 캘린더의 일정 (반복 일정은 펼쳐서)
@@ -36,15 +38,16 @@ from app.database import get_db
 from app.deps import CurrentUser
 from app.models import Note, User
 from app.routers.oauth import public_base_url
-from app.services import google_account
+from app.services import google_account, todo_plan
 from app.services import google_calendar as google
 from app.services.daily_auto import NeedsApp, local_now, open_today
 from app.services.daily_notes import add_todo, checklist, daily_notes, title_date
 from app.services.note_names import lock_note_names
 from app.services.note_ops import append_text
 from app.services.sync import touch_note
-from app.services.todo_schedule import count_from, describe, done_days, due_items, reminders
-from app.services.todo_dates import read_when
+from app.services.templates import load_settings
+from app.services.todo_dates import has_plan
+from app.services.todo_schedule import LOOK_BACK, describe, due_items, plan_rows, planned_note, planned_todos, reminders
 from app.services.versions import maybe_snapshot_before_update
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
@@ -94,9 +97,8 @@ class DayTodo(BaseModel):
 class DueTodo(DayTodo):
     """그날 노트에는 없지만 그날의 할 일이나, 그날 돌아올 반복."""
     date: date
-    # 할 일이 적힌 노트와 그 노트의 날.
+    # 할 일이 적힌 노트.
     note_id: str
-    note_date: date
     # 아직 노트에 넣지 않은 반복. 체크할 수 없다.
     upcoming: bool
 
@@ -117,14 +119,45 @@ class CalendarDays(BaseModel):
 class DoneCount(BaseModel):
     # 날짜와 반복 표시를 뺀 글 (todo_key).
     key: str
-    week: int
-    month: int
+    period: Literal["주", "월"]
+    times: int
+    done: int
 
 
 class TodoCounts(BaseModel):
-    # false 면 데일리 노트가 아니라 횟수를 세지 않는다.
-    daily: bool
-    done: List[DoneCount]
+    # daily: 데일리 노트, planned: "예정된 할 일" 노트, other: 날짜와 횟수에 뜻이 없는 노트.
+    kind: Literal["daily", "planned", "other"]
+    counts: List[DoneCount]
+
+
+class PlannedTodo(DayTodo):
+    # 다음에 할 날. 이미 오늘 할 일이면 오늘, 마감은 마감 날.
+    next: date
+
+
+class PlannedTodos(BaseModel):
+    # false 면 아직 "오늘 노트" 템플릿을 정하지 않아 정할 수 없다.
+    configured: bool
+    # 정한 것이 적힌 노트. 아직 하나도 없으면 null.
+    note_id: Optional[str] = None
+    todos: List[PlannedTodo]
+
+
+class PlanText(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class PlanCreate(PlanText):
+    # 데일리 노트에 적은 줄을 옮길 때. "@내일" 을 그 노트의 날로 풀고, 그 노트에서는 날짜 표시를 뗀다.
+    note_id: Optional[UUID] = None
+
+
+class PlanEdit(PlanText):
+    new_text: str = Field(min_length=1, max_length=2000)
+
+
+class PlanPostpone(PlanText):
+    to: date
 
 
 class Reminder(BaseModel):
@@ -222,34 +255,92 @@ def days(db: Db, me: CurrentUser, start: date, end: date):
     if found is None:
         return {"configured": False, "days": [], "due": []}
     today = local_now().date()
-    counted = any(
-        (repeat := read_when(item["text"], day).repeat) and repeat.times
-        for day, note in found if day >= today for item in checklist(note.content or "")
-    )
-    done = done_days(db, me, count_from(today), end) if counted else {}
-    rows = []
-    for day, note in found:
-        todos = [describe(item, day, today, done) for item in checklist(note.content or "")]
-        if day < today:
-            # 이어진 할 일은 나중 노트에서 끝났을 수 있다. 지난 노트의 줄에 "3일 지남" 이라고 하지 않는다.
-            todos = [{**todo, "badge": None} for todo in todos]
-        rows.append({"date": day, "note": {"id": str(note.id), "title": note.title}, "todos": todos})
-    return {"configured": True, "days": rows, "due": due_items(db, me, start, end, today)}
+    last = max(end, today)
+    notes = daily_notes(db, me, min(start, today) - LOOK_BACK, last) or []
+    planned = planned_todos(db, me, last, notes)
+    rows = [
+        {"date": day, "note": {"id": str(note.id), "title": note.title},
+         "todos": [describe(item, day, today, planned) for item in checklist(note.content or "")]}
+        for day, note in found
+    ]
+    return {"configured": True, "days": rows, "due": due_items(planned, {day for day, _ in notes}, start, end, today)}
+
+
+def _daily_day(db: Session, me: User, note_id: UUID) -> Optional[date]:
+    """데일리 노트면 그날."""
+    note = db.get(Note, note_id)
+    found = title_date(note.title) if note is not None and note.user_id == me.id and note.deleted_at is None else None
+    daily = found and any(row.id == note_id for _, row in daily_notes(db, me, found[0], found[0]) or [])
+    return found[0] if daily else None
 
 
 @router.get("/counts", response_model=TodoCounts)
 def counts(db: Db, me: CurrentUser, note_id: UUID):
-    """그 데일리 노트의 날 앞까지, 같은 주와 같은 달에 끝낸 횟수. 노트 화면이 "주 1/3회" 를 보이는 데 쓴다."""
-    note = db.get(Note, note_id)
-    found = title_date(note.title) if note is not None and note.user_id == me.id and note.deleted_at is None else None
-    if not found or not any(row.id == note_id for _, row in daily_notes(db, me, found[0], found[0]) or []):
-        return {"daily": False, "done": []}
-    day = found[0]
-    week = day - timedelta(days=day.weekday())
-    return {"daily": True, "done": [
-        {"key": key, "week": sum(done >= week for done in days), "month": sum(done >= day.replace(day=1) for done in days)}
-        for key, days in done_days(db, me, count_from(day), day - timedelta(days=1)).items()
+    """그 데일리 노트의 날 앞까지, 같은 주나 달에 끝낸 횟수. 노트 화면이 "주 1/3회" 를 보이는 데 쓴다."""
+    day = _daily_day(db, me, note_id)
+    if day is None:
+        return {"kind": "planned" if load_settings(db, me).planned_note_id == note_id else "other", "counts": []}
+    before = day - timedelta(days=1)
+    return {"kind": "daily", "counts": [
+        {"key": todo.key, "period": todo.repeat.period, "times": todo.repeat.times,
+         "done": todo.repeat.done_by({done for done in todo.done if done <= before}, day)}
+        for todo in planned_todos(db, me, day).values() if todo.repeat and todo.repeat.times and todo.when.shows_on(day)
     ]}
+
+
+# ---------------- 날짜나 반복을 정한 할 일 ----------------
+
+
+def _plans(db: Session, me: User) -> dict:
+    settings = load_settings(db, me)
+    note = planned_note(db, me, settings)
+    today = local_now().date()
+    return {
+        "configured": any(t.daily for t in settings.templates),
+        "note_id": str(note.id) if note else None,
+        "todos": plan_rows(planned_todos(db, me, today + LOOK_BACK), today),
+    }
+
+
+@router.get("/todos", response_model=PlannedTodos)
+def list_plans(db: Db, me: CurrentUser):
+    return _plans(db, me)
+
+
+@router.post("/todos", response_model=PlannedTodos)
+def add_plan(body: PlanCreate, db: Db, me: CurrentUser):
+    lock_note_names(db, me.id)
+    today = local_now().date()
+    day = _daily_day(db, me, body.note_id) if body.note_id else None
+    todo_plan.add(db, me, body.text, today, day)
+    if day is not None and day < today:
+        todo_plan.strip_dates(db, db.get(Note, body.note_id), day, body.text)
+    db.commit()
+    return _plans(db, me)
+
+
+@router.patch("/todos", response_model=PlannedTodos)
+def edit_plan(body: PlanEdit, db: Db, me: CurrentUser):
+    lock_note_names(db, me.id)
+    todo_plan.edit(db, me, body.text, body.new_text, local_now().date())
+    db.commit()
+    return _plans(db, me)
+
+
+@router.post("/todos/remove", response_model=PlannedTodos)
+def remove_plan(body: PlanText, db: Db, me: CurrentUser):
+    lock_note_names(db, me.id)
+    todo_plan.remove(db, me, body.text, local_now().date())
+    db.commit()
+    return _plans(db, me)
+
+
+@router.post("/todos/postpone", response_model=PlannedTodos)
+def postpone_todo(body: PlanPostpone, db: Db, me: CurrentUser):
+    lock_note_names(db, me.id)
+    todo_plan.postpone(db, me, body.text, body.to, local_now().date())
+    db.commit()
+    return _plans(db, me)
 
 
 MAX_REMINDERS = 200
@@ -268,6 +359,12 @@ def add_to_today(body: TodayLine, db: Db, me: CurrentUser):
     if not text:
         raise HTTPException(status_code=400, detail="적을 글이 없습니다.")
     lock_note_names(db, me.id)
+    if body.kind == "todo" and has_plan(text):
+        today = local_now().date()
+        key = todo_plan.add(db, me, text, today)
+        note_id = planned_todos(db, me, today)[key].note.id
+        db.commit()
+        return {"note_id": str(note_id)}
     try:
         note = open_today(db, me, local_now())
     except NeedsApp:

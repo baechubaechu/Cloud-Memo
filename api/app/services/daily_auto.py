@@ -32,8 +32,9 @@ from app.services.locks import locked_folder_ids
 from app.services.note_names import choose_note_title, lock_note_names
 from app.services.note_ops import create_note_record
 from app.services.templates import load_settings, raw_settings, save_settings
-from app.services.todo_dates import read_when, todo_key
-from app.services.todo_schedule import LOOK_BACK as DATED_LOOK_BACK, dated_keys, todos_for
+from app.services.todo_dates import read_today, todo_key
+from app.services.todo_plan import drop_over, move_once, needs_move, note_made
+from app.services.todo_schedule import decided_by_plan, planned_todos
 from app.services.wikilinks import FolderRef, LinkIndex, NoteRef
 
 log = logging.getLogger(__name__)
@@ -147,32 +148,25 @@ def render_daily(db: Session, user: User, templates: TemplateSettings, template:
 
 
 def fill_todos(db: Session, user: User, day: date, content: str, *, carry: bool, today: date) -> tuple[str, Optional[CarriedTodos]]:
-    """day 의 노트 본문에, 날짜나 반복을 적은 할 일 가운데 그날 것과, carry 면 가장 가까운 지난 데일리 노트의 못 끝낸 할 일을 더한다."""
+    """day 의 노트 본문에, 예정된 할 일 가운데 그날 것과, carry 면 가장 가까운 지난 데일리 노트의 못 끝낸 할 일을 더한다."""
     note, texts = None, []
+    planned = planned_todos(db, user, day - timedelta(days=1))
     earlier = daily_notes(db, user, day - LOOK_BACK, day - timedelta(days=1))
     if earlier:
         written, note = earlier[-1]
         if carry:
-            # 날짜나 반복이 있는 것은 아래에서 따로 정한다. 아직 그날이 아니면 그날까지 나오지 않는다.
-            texts = [item["text"] for item in checklist(note.content or "") if not item["checked"] and not read_when(item["text"], written)]
-    content, added = add_carried(content, texts + todos_for(db, user, day, ahead=day > today))
+            # 정해 둔 것은 아래에서 따로 넣는다. 시각은 그날 것이라 떼고 옮긴다.
+            texts = [read_today(item["text"])[0] or item["text"] for item in checklist(note.content or "")
+                     if not item["checked"] and not decided_by_plan(planned, item["text"], written)]
+    texts += [todo.text for todo in planned.values() if (todo.starts_on(day) if day > today else todo.belongs_in(day))]
+    content, added = add_carried(content, texts)
     if note is None:
         return content, None
     # 지난 노트에서 마저 끝내면 오늘 노트에서도 체크할 것 (finish_carried). 오늘 다시 해야 하는 반복은 뺀다.
     in_note = {todo_key(item["text"]) for item in checklist(note.content or "") if not item["checked"]}
-    linked = [text for text in added if todo_key(text) in in_note and not _comes_on(text, day)]
+    again = {key for key, todo in planned.items() if todo.comes_on(day)}
+    linked = [text for text in added if todo_key(text) in in_note - again]
     return content, CarriedTodos(note_id=note.id, texts=linked) if linked else None
-
-
-def _comes_on(text: str, day: date) -> bool:
-    repeat = read_when(text, day).repeat
-    return repeat is not None and repeat.matches(day)
-
-
-def _with_dated(settings: TemplateSettings, day: date, content: str) -> dict[str, date]:
-    """새 노트에 들어간 날짜 있는 할 일을 더한 daily_dated."""
-    kept = {key: placed for key, placed in settings.daily_dated.items() if placed >= day - DATED_LOOK_BACK}
-    return {**kept, **{key: max(day, kept.get(key, day)) for key in dated_keys(content, day)}}
 
 
 # ---------- 만들기 ----------
@@ -190,11 +184,14 @@ def make_daily_note(
         return DailyNoteResult(created=False)
     title = choose_note_title(db, user.id, folder_id, title)
     note = create_note_record(db, user.id, title=title, content=content, folder_id=folder_id)
-    update = {"daily_dated": _with_dated(settings, day, content)}
+    planned = planned_todos(db, user, day - timedelta(days=1))
+    update = note_made(settings, planned, content, day)
     if is_today and (last is None or last <= day):
         carry = DailyCarry(**carried.model_dump(), to_note_id=note.id) if carried else None
         update |= {"daily_created_on": day, "daily_carried": carry}
     save_settings(user, settings.model_copy(update=update))
+    if is_today:
+        drop_over(db, user, planned, day)
     db.commit()
     return DailyNoteResult(created=True, note_id=note.id)
 
@@ -234,12 +231,25 @@ def _make_due_note(db: Session, user: User, now: datetime) -> uuid.UUID | None:
         db.rollback()
 
 
+def move_if_needed(db: Session, user: User, today: Optional[date] = None) -> None:
+    """예전에 데일리 노트에 적은 날짜와 반복을 옮긴다. 잠긴 폴더를 가리기 전에 부른다. 실패해도 그 요청은 막지 않는다."""
+    if not needs_move(user) or monotonic() < _move_resting.get(user.id, 0):
+        return
+    try:
+        move_once(db, user, today or local_now().date())
+    except Exception:
+        db.rollback()
+        _move_resting[user.id] = monotonic() + _RETRY_SECONDS
+        log.exception("moving the planned todos failed")
+
+
 def create_due_notes(db: Session, now: datetime) -> list[uuid.UUID]:
     """암호화하지 않은 계정의 오늘 노트. 암호화한 계정은 서버 혼자 열 수 없어 make_if_due 가 맡는다. now 는 DAILY_TIMEZONE 의 시각."""
     made = []
     with vault.using(None):
         for user_id in db.scalars(select(User.id).where(User.vault.is_(None))).all():
             user = db.get(User, user_id)
+            move_if_needed(db, user, now.date())
             if _due(load_settings(db, user), now) is None:
                 continue
             lock_note_names(db, user_id)
@@ -257,6 +267,7 @@ def create_due_notes(db: Session, now: datetime) -> list[uuid.UUID]:
 # 앱만 채울 수 있는 템플릿이면 요청마다 다시 해 보지 않고 이만큼 쉰다.
 _RETRY_SECONDS = 30
 _resting: dict[uuid.UUID, float] = {}
+_move_resting: dict[uuid.UUID, float] = {}
 
 
 def make_if_due(db: Session, user: User) -> None:
