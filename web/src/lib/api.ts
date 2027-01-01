@@ -629,6 +629,17 @@ async function patchNote(
   ) as Promise<NoteDetail>;
 }
 
+export type MoveResult = {
+  moved: string[];
+  failed: Array<{ id: string; title: string; detail: string }>;
+  updated_link_note_count?: number | null;
+};
+
+/** 여러 노트를 요청 하나로 옮긴다. folderId 가 null 이면 루트. */
+async function moveNotes(token: string, ids: string[], folderId: string | null) {
+  return fetchJson("/api/notes/move", jsonBody("POST", { note_ids: ids, folder_id: folderId }), token) as Promise<MoveResult>;
+}
+
 /** 노트를 휴지통으로 옮긴다. `permanent` 면 바로 완전히 지운다 (휴지통에 있는 노트는 이쪽만 가능). */
 async function deleteNote(token: string, id: string, opts: { permanent?: boolean } = {}) {
   const qs = opts.permanent ? "?permanent=true" : "";
@@ -908,6 +919,7 @@ export const api = {
   carryDailyTodos,
   getNote,
   patchNote,
+  moveNotes,
   deleteNote,
   restoreNote,
   emptyTrash,
