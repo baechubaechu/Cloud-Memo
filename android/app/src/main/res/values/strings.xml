@@ -11,6 +11,13 @@
     <string name="widget_preview_todo_1">☐  장보기</string>
     <string name="widget_preview_todo_2">☑  운동</string>
     <string name="widget_add">할 일 추가</string>
+    <string name="calendar_name">캘린더</string>
+    <string name="calendar_description">한 달 달력. 날짜마다 일정과 남은 할 일이 보이고, 날짜를 누르면 앱의 캘린더가 그날로 열립니다.</string>
+    <string name="calendar_previous">이전 달</string>
+    <string name="calendar_next">다음 달</string>
+    <string name="calendar_this">이번 달로</string>
+    <string name="calendar_today">오늘</string>
+    <string name="calendar_preview">1월</string>
     <string name="add_title">오늘 노트에 한 줄 적기</string>
     <string name="add_hint">예: 치과 전화 @내일 14:00</string>
     <string name="add_line">글로 적기</string>

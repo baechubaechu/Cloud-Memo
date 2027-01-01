@@ -73,6 +73,7 @@ public class TodayWidget extends AppWidgetProvider {
                     // 저장하지 못했다. 아래에서 다시 읽으면 체크가 그대로인 것이 보인다.
                 }
                 draw(context);
+                CalendarWidget.refresh(context);
                 Reminders.refresh(context, null); // 끝낸 것은 알리지 않게
             });
         } else {
@@ -85,13 +86,16 @@ public class TodayWidget extends AppWidgetProvider {
      * 그래도 10초 안에 끝났다고 알려야 안드로이드가 앱을 멈춘 것으로 보지 않는다. 서버가 느리면 8초에 먼저 알리고 일은 마저 한다.
      */
     private void inBackground(Runnable work) {
-        PendingResult result = goAsync();
+        finishing(goAsync(), WORK, work);
+    }
+
+    static void finishing(PendingResult result, ExecutorService worker, Runnable work) {
         AtomicBoolean told = new AtomicBoolean();
         Runnable tell = () -> {
             if (told.compareAndSet(false, true)) result.finish();
         };
         new Handler(Looper.getMainLooper()).postDelayed(tell, 8000);
-        WORK.execute(() -> {
+        worker.execute(() -> {
             try {
                 work.run();
             } finally {
@@ -100,9 +104,10 @@ public class TodayWidget extends AppWidgetProvider {
         });
     }
 
-    /** 앱 쪽에서 부른다 (로그인이 바뀌었을 때, 앱에서 나올 때). */
+    /** 앱 쪽에서 부른다 (로그인이 바뀌었을 때, 앱에서 나올 때). 캘린더 위젯도 같이 새로 읽는다. */
     static void refresh(Context context) {
         Context app = context.getApplicationContext();
+        CalendarWidget.refresh(app);
         if (ids(app).length > 0) WORK.execute(() -> draw(app));
     }
 
@@ -234,7 +239,7 @@ public class TodayWidget extends AppWidgetProvider {
         return row;
     }
 
-    /** 앱을 여는 누름. where: "today", "new", "note/<id>", "app". MainActivity.linkOf 가 읽는다. */
+    /** 앱을 여는 누름. where: "today", "new", "note/<id>", "day/<날짜>", "app". MainActivity.linkOf 가 읽는다. */
     static PendingIntent open(Context context, String where) {
         Intent intent = new Intent(context, MainActivity.class).setAction(Intent.ACTION_VIEW)
                 .setData(Uri.parse("cloudmemo:" + where)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

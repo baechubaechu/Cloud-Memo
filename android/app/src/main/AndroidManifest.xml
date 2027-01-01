@@ -52,6 +52,17 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/today_widget" />
         </receiver>
 
+        <!-- 홈 화면 위젯 「캘린더」. 읽는 때는 「오늘」과 같다. -->
+        <receiver
+            android:name=".CalendarWidget"
+            android:exported="false"
+            android:label="@string/calendar_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/calendar_widget" />
+        </receiver>
+
         <!-- 한 줄 적기: 홈 화면 위에 뜨는 입력 칸. -->
         <activity
             android:name=".AddActivity"

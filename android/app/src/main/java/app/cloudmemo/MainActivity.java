@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
         if ("today".equals(where)) return "?today=1";
         if ("new".equals(where)) return "?new=1";
         if (where != null && where.matches("note/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")) return "?note=" + where.substring(5);
+        if (where != null && where.matches("day/\\d{4}-\\d{2}-\\d{2}")) return "?day=" + where.substring(4);
         return "";
     }
 

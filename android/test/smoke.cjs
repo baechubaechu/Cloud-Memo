@@ -165,15 +165,15 @@ async function noProblemShown(name) {
   await until("안내가 없는 화면", () => !shown(), 15).then(() => check(name, true), (error) => check(name, false, String(error)));
 }
 let shots = 0;
-function shot(name) {
+function shot(name, width = 300) {
   shots += 1;
   const file = path.join(OUT, `${shots}-${name}.png`);
   fs.writeFileSync(file, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1 << 27 }));
   // 결과 파일을 못 받는 곳에서도 볼 수 있게 줄인 그림을 로그에 적는다.
   try {
     const code = "import sys,io,base64;from PIL import Image;im=Image.open(sys.argv[1]).convert('RGB');"
-      + "im=im.resize((300,im.height*300//im.width));o=io.BytesIO();im.save(o,'JPEG',quality=55);print(base64.b64encode(o.getvalue()).decode())";
-    console.log(`SHOT ${name} ${execFileSync("python3", ["-c", code, file], { encoding: "utf8" }).trim()}`);
+      + "w=int(sys.argv[2]);im=im.resize((w,im.height*w//im.width));o=io.BytesIO();im.save(o,'JPEG',quality=55);print(base64.b64encode(o.getvalue()).decode())";
+    console.log(`SHOT ${name} ${execFileSync("python3", ["-c", code, file, String(width)], { encoding: "utf8" }).trim()}`);
   } catch {
     console.log(`SHOT ${name} (줄이지 못함)`);
   }
@@ -188,6 +188,7 @@ const BIG = crypto.randomBytes(1_200_000);
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
+  fs.rmSync(path.join(OUT, "events.json"), { force: true });
   record();
   const tag = `P${Date.now() % 1e6}`;
 
@@ -491,6 +492,72 @@ async function main() {
     const xml = ui();
     return !xml.includes('text="연결 안 됨"') && xml.includes(`${tag}우유`);
   }, 40));
+
+  // 홈 화면 위젯 「캘린더」. 날짜는 폰의 오늘이 든 달로 만든다.
+  const phoneDay = new Date(`${day}T12:00:00Z`);
+  const shifted = (months, date) => new Date(Date.UTC(phoneDay.getUTCFullYear(), phoneDay.getUTCMonth() + months, date, 12)).toISOString().slice(0, 10);
+  const titleOf = (date) => `${Number(date.slice(0, 4))}년 ${Number(date.slice(5, 7))}월`;
+  const labelOf = (date) => `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일`;
+  const event = (title, color, first, last, time) => ({
+    id: title, source_id: "t", title, color, location: "", first_day: first, last_day: last, all_day: !time,
+    start: time ? `${first}T${time}:00+00:00` : first, end: time ? `${last}T${time}:00+00:00` : last,
+  });
+  const EVENTS = path.join(OUT, "events.json");
+  const nextDay = shifted(1, 10);
+  fs.writeFileSync(EVENTS, JSON.stringify({ errors: [], events: [
+    event("회의", "#2563eb", shifted(0, 12), shifted(0, 12), "10:00"), event("점심", "#db2777", shifted(0, 12), shifted(0, 12), "12:00"),
+    event("병원", "#0891b2", shifted(0, 12), shifted(0, 12), "15:00"), event("영화", "#ea580c", shifted(0, 12), shifted(0, 12), "19:00"),
+    event("제주 여행", "#7c3aed", shifted(0, 20), shifted(0, 23)), event("생일", "#ea580c", nextDay, nextDay),
+  ] }));
+  const openNow = (await noteNow()).split("\n").filter((line) => line.startsWith("- [ ] ")).length;
+  const showCalendar = (height) => adb("shell", "am", "start", "-W", "-n", `${PACKAGE}/app.cloudmemo.WidgetHostActivity`,
+    "--ez", "calendar", "true", "--ei", "height", String(height));
+  const seen = (what, text, missing) => until(what, () => {
+    const xml = ui();
+    return xml.includes(text) && !(missing && xml.includes(missing)) ? xml : null;
+  }, 40);
+  showCalendar(430);
+  await verdict("캘린더 위젯에 이번 달과 여러 날 일정이 보임", seen("이번 달", `content-desc="${labelOf(shifted(0, 22))}`).then((xml) => {
+    if (!xml.includes(`text="${titleOf(day)}"`)) throw new Error("달 이름이 없음");
+    return seen("일정", 'text="제주 여행"');
+  }));
+  const grid = ui();
+  const todayLabel = grid.match(new RegExp(`content-desc="(${labelOf(day)}, 오늘[^"]*)"`))?.[1] ?? "";
+  check("오늘 칸에 남은 할 일을 셈", openNow > 0 && todayLabel.includes(`남은 할 일 ${openNow}개`), `${openNow} ${todayLabel}`);
+  check("칸에 다 못 적은 일정은 개수로", /text="\+\d+"/.test(grid), "");
+  shot("calendar", 600);
+  await tap("content-desc", "다음 달");
+  await verdict("다음 달로 넘어감", seen("다음 달", `text="${titleOf(nextDay)}"`).then(() => seen("다음 달 일정", 'text="생일"')));
+  check("이번 달로 가는 단추가 나옴", ui().includes('content-desc="이번 달로"'));
+  shot("calendar-next", 600);
+  const cellOf = ui().match(new RegExp(`content-desc="(${labelOf(nextDay)}[^"]*)"`))?.[1];
+  await tap("content-desc", cellOf);
+  await verdict("날짜를 누르면 앱의 캘린더가 그날로 열림", until("캘린더", async () => focused().includes("MainActivity")
+    && (await page(`return document.querySelector('[data-day="${nextDay}"]')?.getAttribute("aria-pressed") === "true"`)), 30));
+  await sleep(3000); // 화면이 폰에 그려질 틈
+  check("캘린더가 그대로 떠 있음", await page(`return document.querySelector('[data-day="${nextDay}"]')?.getAttribute("aria-pressed") === "true"`));
+  shot("calendar-app");
+  showCalendar(430);
+  await tap("content-desc", "이번 달로");
+  await verdict("이번 달로 돌아옴", seen("이번 달", `text="${titleOf(day)}"`, 'content-desc="이번 달로"'));
+  adb("shell", "cmd", "uimode", "night", "yes");
+  await sleep(2500);
+  shot("calendar-dark", 600);
+  adb("shell", "cmd", "uimode", "night", "no");
+  await sleep(1500);
+  showCalendar(260);
+  await verdict("작으면 글 대신 점을 찍음", seen("작은 달력", "일정 1개", 'text="제주 여행"'));
+  shot("calendar-small", 600);
+  showCalendar(430);
+  await seen("다시 큰 달력", 'text="제주 여행"');
+  serverDown();
+  await sleep(3000);
+  await tap("content-desc", "새로 고침");
+  await verdict("연결이 없으면 캘린더 위젯이 마지막 내용을 둠", seen("연결 안 됨 표시", 'text="연결 안 됨"').then((xml) => {
+    if (!xml.includes('text="제주 여행"')) throw new Error("일정이 사라짐");
+  }));
+  await serverUp();
+  fs.rmSync(EVENTS);
   launch();
   await sleep(1500);
 

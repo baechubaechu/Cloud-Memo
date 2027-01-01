@@ -34,16 +34,18 @@ public class WidgetHostActivity extends Activity {
             host.startListening();
         }
         AppWidgetManager manager = AppWidgetManager.getInstance(this);
-        int id = getPreferences(MODE_PRIVATE).getInt("widget", -1);
+        boolean calendar = getIntent().getBooleanExtra("calendar", false);
+        String kept = calendar ? "calendar" : "widget";
+        int id = getPreferences(MODE_PRIVATE).getInt(kept, -1);
         if (id < 0 || manager.getAppWidgetInfo(id) == null) {
             id = host.allocateAppWidgetId();
-            if (!manager.bindAppWidgetIdIfAllowed(id, new ComponentName(this, TodayWidget.class))) {
+            if (!manager.bindAppWidgetIdIfAllowed(id, new ComponentName(this, calendar ? CalendarWidget.class : TodayWidget.class))) {
                 TextView refused = new TextView(this);
                 refused.setText("widget bind refused");
                 root.addView(refused);
                 return;
             }
-            getPreferences(MODE_PRIVATE).edit().putInt("widget", id).apply();
+            getPreferences(MODE_PRIVATE).edit().putInt(kept, id).apply();
         }
         float density = getResources().getDisplayMetrics().density;
         int width = getIntent().getIntExtra("width", 340);

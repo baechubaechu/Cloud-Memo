@@ -39,7 +39,10 @@ assert.equal(addTodo("## Todos\n- [ ] a\n  설명\n", "b"), "## Todos\n- [ ] a\n
 
 // 앱 주소. 정해 둔 화면 밖으로는 보내지 않는다.
 const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
-assert.deepEqual(parseMemoLink(`?note=${id}`), { noteId: id, today: false, newNote: false, link: null });
+assert.deepEqual(parseMemoLink(`?note=${id}`), { noteId: id, today: false, newNote: false, day: null, link: null });
+assert.equal(parseMemoLink("?day=2027-01-05").day, "2027-01-05");
+for (const bad of ["2027-02-30", "2027-13-01", "2027-1-5", "x"]) assert.equal(parseMemoLink(`?day=${bad}`).day, null);
+assert.equal(afterLoginPath(loginPath("memo", "?day=2027-01-05").slice("/login".length)), "/memo?day=2027-01-05");
 assert.equal(parseMemoLink("?new=1").newNote, true);
 assert.equal(afterLoginPath("?new=1"), "/memo?new=1");
 assert.equal(parseMemoLink("?note=//evil.example").noteId, null);

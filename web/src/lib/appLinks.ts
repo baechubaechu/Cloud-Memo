@@ -2,12 +2,20 @@
 //   /memo?note=<노트 id>   그 노트를 연다
 //   /memo?today=1          오늘 노트를 연다 (없으면 만든다)
 //   /memo?new=1            새 노트를 만든다 (안드로이드 홈 화면 위젯)
+//   /memo?day=2027-01-05    캘린더를 그날로 연다 (안드로이드 캘린더 위젯)
 //   /memo?link=<대상>&from=<노트 id>   그 노트에 적힌 [[대상]] 링크를 누른 것과 같다
 // 로그인이 풀려 있으면 로그인 화면이 같은 뒷부분을 들고 있다가 넘겨준다.
 
 /** 노트에 적힌 [[target]] 링크. 이름만 적힌 링크는 적힌 노트의 폴더부터 찾는다. */
 export type WrittenLink = { target: string; from: string };
-export type MemoLink = { noteId: string | null; today: boolean; newNote: boolean; link: WrittenLink | null };
+export type MemoLink = { noteId: string | null; today: boolean; newNote: boolean; day: string | null; link: WrittenLink | null };
+
+/** 달력에 있는 날만. 2월 30일 같은 것은 받지 않는다. */
+function realDay(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value) ? value : null;
+}
 
 const NOTE_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -22,6 +30,7 @@ export function parseMemoLink(search: string): MemoLink {
     noteId: id("note"),
     today: params.get("today") === "1",
     newNote: params.get("new") === "1",
+    day: realDay(params.get("day")),
     link: target && from ? { target, from } : null,
   };
 }
@@ -38,6 +47,7 @@ export function loginPath(from: "widget" | "memo", search = ""): string {
   const link = parseMemoLink(search);
   if (link.noteId) return `/login?note=${link.noteId}`;
   if (link.today) return "/login?today=1";
+  if (link.day) return `/login?day=${link.day}`;
   if (link.link) return writtenLink(link.link).replace("/memo", "/login");
   return link.newNote ? "/login?new=1" : "/login";
 }
@@ -48,6 +58,7 @@ export function afterLoginPath(search: string): string {
   const link = parseMemoLink(search);
   if (link.noteId) return noteLink(link.noteId);
   if (link.today) return TODAY_LINK;
+  if (link.day) return `/memo?day=${link.day}`;
   if (link.link) return writtenLink(link.link);
   return link.newNote ? "/memo?new=1" : "/memo";
 }

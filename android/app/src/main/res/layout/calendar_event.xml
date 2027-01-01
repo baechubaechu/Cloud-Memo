@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 일정 한 줄. 막대의 색은 캘린더의 색. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="14dp"
+    android:gravity="center_vertical"
+    android:importantForAccessibility="noHideDescendants"
+    android:orientation="horizontal"
+    android:paddingBottom="1dp">
+
+    <ImageView
+        android:id="@+id/calendar_bar"
+        android:layout_width="2dp"
+        android:layout_height="13dp" />
+
+    <TextView
+        android:id="@+id/calendar_text"
+        android:layout_width="0dp"
+        android:layout_height="13dp"
+        android:layout_weight="1"
+        android:background="@color/widget_chip"
+        android:ellipsize="none"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:paddingStart="2dp"
+        android:singleLine="true"
+        android:textColor="@color/widget_ink"
+        android:textSize="10dp" />
+</LinearLayout>
