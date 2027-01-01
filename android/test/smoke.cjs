@@ -534,6 +534,8 @@ async function main() {
   await tap("content-desc", cellOf);
   await verdict("날짜를 누르면 앱의 캘린더가 그날로 열림", until("캘린더", async () => focused().includes("MainActivity")
     && (await page(`return document.querySelector('[data-day="${nextDay}"]')?.getAttribute("aria-pressed") === "true"`)), 30));
+  await sleep(3000); // 화면이 폰에 그려질 틈
+  check("캘린더가 그대로 떠 있음", await page(`return document.querySelector('[data-day="${nextDay}"]')?.getAttribute("aria-pressed") === "true"`));
   shot("calendar-app");
   showCalendar(430);
   await tap("content-desc", "이번 달로");
