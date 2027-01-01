@@ -119,16 +119,6 @@ export function IconFile(p: IconProps) {
   );
 }
 
-export function IconFiles(p: IconProps) {
-  return (
-    <Base {...p}>
-      <path d="M15 3h-4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V8l-5-5Z" />
-      <path d="M15 3v5h5" />
-      <path d="M5 8v11a2 2 0 0 0 2 2h8" />
-    </Base>
-  );
-}
-
 export function IconStar(p: IconProps & { filled?: boolean }) {
   const { filled, ...rest } = p;
   return (

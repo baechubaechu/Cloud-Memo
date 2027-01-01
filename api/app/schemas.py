@@ -210,24 +210,6 @@ class NoteUpdate(BaseModel):
     overlay_strokes: Optional[List[dict]] = None
 
 
-class NotesMove(BaseModel):
-    note_ids: List[uuid.UUID] = Field(min_length=1, max_length=5000)
-    # None 이면 루트.
-    folder_id: Optional[uuid.UUID]
-
-
-class MoveFailure(BaseModel):
-    id: uuid.UUID
-    title: str
-    detail: str
-
-
-class NotesMoveResult(BaseModel):
-    moved: List[uuid.UUID]
-    failed: List[MoveFailure]
-    updated_link_note_count: Optional[int] = None
-
-
 class AttachmentOut(BaseModel):
     id: uuid.UUID
     original_filename: str

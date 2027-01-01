@@ -62,14 +62,6 @@ class CheckboxWidget extends WidgetType {
     if (box) this.paint(box);
     return !!box;
   }
-  /** 글이 아직 없으면 커서를 여기서 잰다. 줄 높이를 지키려고 감싼 자리의 높이가 0이라, 네모에 맞춰 글자 높이(19px)로 준다. */
-  coordsAt(dom: HTMLElement, pos: number): { left: number; right: number; top: number; bottom: number } | null {
-    const box = dom.querySelector("button")?.getBoundingClientRect();
-    if (!box) return null;
-    const wrap = dom.getBoundingClientRect();
-    const x = pos > 0 ? wrap.right : wrap.left;
-    return { left: x, right: x, top: box.top - 2, bottom: box.bottom + 1 };
-  }
   ignoreEvent(): boolean {
     return true;
   }

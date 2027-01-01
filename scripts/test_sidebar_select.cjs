@@ -132,7 +132,7 @@ async function main() {
       if (key) await page.keyboard.up(key);
     }
     /** 끌기 시작하면 맨 위에 "루트로 이동" 칸이 생겨 줄이 밀리므로, 놓을 자리는 그 뒤에 잰다. */
-    async function drag(from, to, look) {
+    async function drag(from, to) {
       const at = await box(from);
       await page.mouse.move(at.x + 60, mid(at));
       await page.mouse.down();
@@ -140,12 +140,9 @@ async function main() {
       await page.waitForTimeout(200);
       const goal = await box(to);
       await page.mouse.move(goal.x + 60, mid(goal), { steps: 6 });
-      await page.mouse.move(goal.x + 64, mid(goal), { steps: 2 });
-      await page.waitForTimeout(100);
-      if (look) await look();
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/move.png` });
       await page.mouse.up();
     }
-    const hint = () => page.locator("[data-drag-hint]").evaluate((el) => (el.style.visibility === "visible" ? [...el.children].map((c) => c.textContent) : null));
     const same = async (ids, message) => assert.deepEqual((await picked()).sort(), [...ids].sort(), message);
 
     // 본문에 커서를 둔 채로 시작해도 Delete 가 본문이 아니라 고른 것에 간다.
@@ -186,8 +183,7 @@ async function main() {
     await same([]);
 
     // 고르지 않은 항목은 끌면 그것만 옮겨진다.
-    await drag(n[8], a, async () => assert.deepEqual(await hint(), ["n08", '"A" 폴더에 넣기']));
-    assert.equal(await page.locator("[data-drag-hint]").count(), 0, "놓으면 안내가 사라진다");
+    await drag(n[8], a);
     await page.waitForTimeout(800);
     assert.equal((await noteOf(n[8])).folder_id, a, "하나 끌기는 그대로");
     await row(a).click();
@@ -197,49 +193,20 @@ async function main() {
     await sweep(b, n[19]);
     assert.equal((await picked()).length, 21);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/picked.png` });
-    await drag(n[3], b, async () => assert.deepEqual(await hint(), ["폴더 2개, 노트 19개"], "놓을 수 없는 곳"));
+    await drag(n[3], b);
     await page.waitForTimeout(500);
     assert.equal((await noteOf(n[3])).folder_id, top, "고른 폴더 안으로는 못 간다");
     most = 0;
     const started = Date.now();
-    const sent = [];
-    page.on("request", (r) => { if (r.method() !== "GET" && /\/api\/notes\//.test(r.url())) sent.push(`${r.method()} ${new URL(r.url()).pathname}`); });
-    await drag(n[3], a, async () => {
-      assert.deepEqual(await hint(), ["폴더 2개, 노트 19개", '"A" 폴더에 넣기']);
-      if (SHOTS) await page.screenshot({ path: `${SHOTS}/move.png` });
-    });
+    await drag(n[3], a);
     await page.waitForFunction((id) => !document.querySelector(`[data-tree-id="${id}"]`).closest("ul").parentElement.closest("li").querySelector(".opacity-40"), n[0]);
     for (let i = 0; i < 40 && (await folderOf(c)).parent_id !== a; i += 1) await page.waitForTimeout(250);
     for (const id of n.slice(0, 20)) assert.equal((await noteOf(id)).folder_id, a);
     assert.equal((await folderOf(b)).parent_id, a);
     assert.equal((await folderOf(c)).parent_id, a);
-    assert.deepEqual(sent, ["POST /api/notes/move"], "노트는 요청 하나로 옮긴다");
     if (SHOTS) console.log('옮기는 데', Date.now() - started, 'ms');
     assert.ok(most <= 4, `동시에 보낸 요청 ${most}개`);
     await page.waitForTimeout(800);
-
-    // 이미 들어 있는 폴더 위에 놓으면 그대로다 (바깥 폴더나 루트로 나가지 않는다).
-    await page.keyboard.press("Escape");
-    await drag(n[5], a);
-    await page.waitForTimeout(500);
-    assert.equal((await noteOf(n[5])).folder_id, a);
-
-    // 같은 이름이 있어 못 옮긴 것만 제자리에 남고, 어느 노트인지 알려 준다.
-    await page.setViewportSize({ width: 1200, height: 1500 }); // A 를 펼친 채로 n22 까지 보이게
-    const clash = await note("n21", a);
-    const clash2 = await note("n22", a);
-    await row(clash2).waitFor({ timeout: 10000 });
-    await page.waitForTimeout(400);
-    await sweep(n[20], n[22]);
-    await drag(n[20], a);
-    await page.getByText("3개 중 2개는 옮기지 못했습니다. 'n21', 'n22': 옮길 폴더에 같은 이름의 노트가 이미 있습니다.").waitFor();
-    assert.deepEqual(await Promise.all([20, 21, 22].map(async (i) => (await noteOf(n[i])).folder_id)), [a, top, top]);
-    if (SHOTS) await page.screenshot({ path: `${SHOTS}/clash.png` });
-    await same([n[21], n[22]], "못 옮긴 것은 고른 채로 남는다");
-    for (const id of [clash, clash2]) await api(`/notes/${id}?permanent=true`, { method: "DELETE" });
-    await row(clash2).waitFor({ state: "detached", timeout: 10000 });
-    await page.setViewportSize({ width: 1200, height: 800 });
-    await page.waitForTimeout(400);
 
     // 아카이브: 폴더는 폴더째, 노트는 하나씩.
     await page.keyboard.press("Escape");

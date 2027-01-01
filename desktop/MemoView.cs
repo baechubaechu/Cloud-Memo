@@ -21,7 +21,7 @@ internal sealed class MemoView : Panel
 
     private readonly Settings _settings;
     private readonly bool _isWidget;
-    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly PageView _web = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly Label _status = new()
     {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "메모 앱에 연결하는 중…",
@@ -201,4 +201,17 @@ internal sealed class MemoView : Panel
         if (disposing) _retry.Dispose();
         base.Dispose(disposing);
     }
+}
+
+/// <summary>
+/// 창이 앞으로 나오는 처리가 다 끝난 뒤에 화면으로 포커스를 넘긴다. WebView2 는 그 도중에 넘기는데, 메모 창과 위젯처럼
+/// 한 프로그램의 두 화면을 오가면 입력기가 화면과 끊겨 한글 상태에서도 영어가 써진다 (WebView2Feedback #5799).
+/// </summary>
+internal sealed class PageView : WebView2
+{
+    protected override void OnGotFocus(EventArgs e) => BeginInvoke(new Action(() =>
+    {
+        // 화면을 직접 누른 것이면 포커스는 이미 그 안에 있다.
+        if (!IsDisposed && Native.GetFocus() == Handle) base.OnGotFocus(e);
+    }));
 }

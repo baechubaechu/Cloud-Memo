@@ -121,11 +121,6 @@ export function MemoWorkbench({
     if (updated.conflict_copy_title) setConflictCopyTitle(updated.conflict_copy_title);
     return updated;
   }, []);
-  const moveNotes = useCallback(async (...args: Parameters<typeof api.moveNotes>) => {
-    const result = await api.moveNotes(...args);
-    if (result.updated_link_note_count != null) setLinkNotice({ count: result.updated_link_note_count });
-    return result;
-  }, []);
   const patchFolder = useCallback(async (...args: Parameters<typeof api.patchFolder>) => {
     const updated = await api.patchFolder(...args);
     if (updated.updated_link_note_count != null) {
@@ -650,7 +645,7 @@ export function MemoWorkbench({
     selectedFolderIds,
     setSelection,
     toggleFolderSelected,
-    bulkStatus,
+    bulkProgress,
     folderOptions,
     allFoldersExpanded,
     toggleExpandAllFolders,
@@ -681,9 +676,7 @@ export function MemoWorkbench({
     notes,
     notesWithLiveTitle,
     noteSort,
-    setNotes,
     patchNote,
-    moveNotes,
     patchFolder,
     refreshMeta,
     reloadNotes,
@@ -1396,7 +1389,7 @@ export function MemoWorkbench({
       selectedFolderIds={selectedFolderIds}
       setSelection={setSelection}
       toggleFolderSelected={toggleFolderSelected}
-      bulkStatus={bulkStatus}
+      bulkProgress={bulkProgress}
       handleSelectNote={handleSelectNote}
       loadNote={sidebarHandlers.loadNote}
       openMatch={sidebarHandlers.openMatch}
