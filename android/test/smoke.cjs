@@ -437,7 +437,7 @@ async function main() {
   showWidget();
   const timed = await until("시각이 붙은 할 일", () => {
     const xml = ui();
-    return xml.includes(`text="${tag}call"`) && xml.includes(`text="오늘 ${ring}"`) ? xml : null;
+    return xml.includes(`text="${tag}call"`) && xml.includes(`text="${ring}"`) ? xml : null;
   }, 30).catch((error) => String(error));
   check("위젯에 시각과 함께 보임", timed.includes(`text="${tag}call"`), timed.slice(0, 200));
   shot("widget-timed");
