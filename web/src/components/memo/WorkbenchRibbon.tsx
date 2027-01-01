@@ -2,7 +2,7 @@
 // 템플릿 관리, AI 연결, 단축키, 계정, 로그아웃. props 만 받는 표시용. Workbench 에서 분리.
 
 import type { ReactElement } from "react";
-import { IconArchive, IconBell, IconCalendar, IconCalendarMonth, IconFile, IconGraph, IconKeyboard, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash, IconUser } from "./Icons";
+import { IconArchive, IconBell, IconCalendar, IconCalendarMonth, IconChecklist, IconFile, IconGraph, IconKeyboard, IconLink, IconList, IconLogOut, IconPlus, IconSearch, IconSidebarToggle, IconStar, IconTrash, IconUser } from "./Icons";
 import { ThemeButton } from "./ThemeButton";
 import type { Screen } from "./noteTabs";
 import type { ListMode } from "./workbenchTypes";
@@ -118,6 +118,16 @@ export function WorkbenchRibbon(props: Props): ReactElement {
         className={`${BUTTON} ${screen === "view:calendar" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
       >
         <IconCalendarMonth size={16} /><span className={LABEL}>캘린더</span>
+      </button>
+      <button
+        type="button"
+        title="할 일"
+        aria-label="할 일"
+        aria-current={screen === "view:todos" ? "page" : undefined}
+        onClick={() => onOpenScreen("view:todos")}
+        className={`${BUTTON} ${screen === "view:todos" ? "bg-black/10 text-ink-900" : "hover:bg-black/5 hover:text-ink-900"}`}
+      >
+        <IconChecklist size={16} /><span className={LABEL}>할 일</span>
       </button>
       <button
         type="button"

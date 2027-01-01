@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "api"))
 
-from app.services.todo_dates import badge, for_note_of, read_when, todo_key  # noqa: E402
+from app.services.todo_dates import badge, has_plan, read_plan, read_today, read_when, todo_key, write_when  # noqa: E402
 
 for case in json.loads((Path(__file__).parent / "fixtures/todo_dates.json").read_text(encoding="utf-8")):
     day, text = date.fromisoformat(case["day"]), case["text"]
@@ -16,14 +16,17 @@ for case in json.loads((Path(__file__).parent / "fixtures/todo_dates.json").read
     assert got == {**{"kind": "", "start": None, "end": None, "time": None, "repeat": None, "due": None}, **{k: case[k] for k in got if k in case}}, (case, got)
     if "badge" in case:
         assert badge(when, day)["text"] == case["badge"], (case, badge(when, day))
-    tomorrow = for_note_of(text, day, day + timedelta(days=1))
-    assert tomorrow == case.get("next", text), (case, tomorrow)
-    # Moved from note to note, even with a long gap, it keeps meaning the same days.
-    for days in (1, 5, 40, 100, 400):
-        later = day + timedelta(days=days)
-        moved = read_when(for_note_of(text, day, later), later)
-        assert (moved.label, moved.kind, moved.start, moved.end, moved.time) == (when.label, when.kind, when.start, when.end, when.time), (case, days, moved)
-        assert todo_key(for_note_of(text, day, later)) == todo_key(text, day), case
+    # Written into the planned note, it means the same days whenever it is read.
+    assert has_plan(text) == case.get("plan", bool(when)), case
+    if when:
+        when = read_plan(text, day)
+        for days in (0, 100, 400):
+            moved = read_when(write_when(when), day + timedelta(days=days))
+            assert (moved.label, moved.kind, moved.start, moved.end, moved.time) == (when.label, when.kind, when.start, when.end, when.time), (case, days, moved)
+            assert (moved.repeat and moved.repeat.label) == (when.repeat and when.repeat.label), (case, moved)
+        assert todo_key(write_when(when)) == todo_key(when.label), case
+# A daily note only knows the time of the day.
+assert read_today("전화 @2시 반 하기") == ("전화 하기", "14:30") and read_today("월세 @매달 1일 9:00") == ("월세 @매달 1일 9:00", None)
 # 2027-01-01 is a Friday: the week starts on Monday, the month on the 1st.
 week, month = (read_when(f"운동 {tag}", date(2027, 1, 1)).repeat for tag in ("@주3회", "@월2회"))
 done = {date(2026, 12, 27), date(2026, 12, 28), date(2026, 12, 31), date(2027, 1, 1), date(2027, 1, 2)}

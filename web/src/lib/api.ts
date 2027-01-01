@@ -234,7 +234,14 @@ export type DayTodo = {
 };
 
 /** date 의 노트에는 없지만 그날의 할 일. 적힌 노트는 note_id. upcoming 이면 앞으로 돌아올 반복이라 체크할 수 없다. */
-export type DueTodo = DayTodo & { date: string; note_id: string; note_date: string; upcoming: boolean };
+export type DueTodo = DayTodo & { date: string; note_id: string; upcoming: boolean };
+
+/** 날짜나 반복을 정한 할 일. text 는 "예정된 할 일" 노트에 적힌 글, next 는 다음에 할 날(이미 오늘 할 일이면 오늘). */
+export type PlannedTodo = DayTodo & { next: string };
+/** configured 가 false 면 "오늘 노트" 템플릿이 아직 없어 정할 수 없다. */
+export type PlannedTodos = { configured: boolean; note_id: string | null; todos: PlannedTodo[] };
+/** 데일리 노트의 날 앞까지, 횟수로 정한 할 일을 이번 주나 달에 한 횟수. */
+export type TodoCounts = { kind: "daily" | "planned" | "other"; counts: { key: string; period: "주" | "월"; times: number; done: number }[] };
 
 /** 시각을 적은 안 끝낸 할 일. at 은 1970년부터의 밀리초. */
 export type Reminder = { at: number; time: string; label: string; note_id: string; line_index: number; text: string; can_check: boolean };
@@ -775,13 +782,25 @@ async function calendarDays(token: string, start: string, end: string) {
   return fetchJson(`/api/calendar/days?${new URLSearchParams({ start, end })}`, {}, token) as Promise<CalendarDays>;
 }
 
-/** 그 데일리 노트의 날 앞까지, 같은 주와 같은 달에 할 일마다 끝낸 횟수. 데일리 노트가 아니면 daily 가 false. */
 async function todoCounts(token: string, noteId: string) {
-  return fetchJson(`/api/calendar/counts?${new URLSearchParams({ note_id: noteId })}`, {}, token) as Promise<{
-    daily: boolean;
-    done: { key: string; week: number; month: number }[];
-  }>;
+  return fetchJson(`/api/calendar/counts?${new URLSearchParams({ note_id: noteId })}`, {}, token) as Promise<TodoCounts>;
 }
+
+async function plannedTodos(token: string) {
+  return fetchJson("/api/calendar/todos", {}, token) as Promise<PlannedTodos>;
+}
+
+function planRequest(path: string, method: string) {
+  return async <T extends object>(token: string, body: T) =>
+    fetchJson(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, token) as Promise<PlannedTodos>;
+}
+
+/** note_id 를 주면 그 데일리 노트에 적힌 줄을 옮긴다. */
+const addPlannedTodo = (token: string, body: { text: string; note_id?: string }) => planRequest("/api/calendar/todos", "POST")(token, body);
+const editPlannedTodo = (token: string, body: { text: string; new_text: string }) => planRequest("/api/calendar/todos", "PATCH")(token, body);
+const removePlannedTodo = (token: string, body: { text: string }) => planRequest("/api/calendar/todos/remove", "POST")(token, body);
+/** 오늘 할 일을 to 로 미룬다. */
+const postponeTodo = (token: string, body: { text: string; to: string }) => planRequest("/api/calendar/todos/postpone", "POST")(token, body);
 
 async function reminders(token: string) {
   return fetchJson("/api/calendar/reminders", {}, token) as Promise<{ reminders: Reminder[] }>;
@@ -943,6 +962,11 @@ export const api = {
   listAgentWrites,
   undoAgentWrite,
   calendarDays,
+  plannedTodos,
+  addPlannedTodo,
+  editPlannedTodo,
+  removePlannedTodo,
+  postponeTodo,
   todoCounts,
   calendarEvents,
   reminders,

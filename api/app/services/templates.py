@@ -18,6 +18,7 @@ def raw_settings(user: User) -> dict:
 
 
 def load_settings(db: Session, user: User) -> TemplateSettings:
+    db.flush()  # 같은 작업에서 막 바꾼 설정을 되돌리지 않게
     db.refresh(user, attribute_names=["meta"])
     return TemplateSettings.model_validate(raw_settings(user))
 

@@ -59,12 +59,16 @@ def commit_settings(db, me, settings, saved=None):
     return settings
 
 
-@router.get("", response_model=TemplateSettings, response_model_exclude={"daily_dated"})
+# 서버만 쓰는 값.
+INTERNAL = {"daily_dated", "planned_note_id", "planned", "planned_moved"}
+
+
+@router.get("", response_model=TemplateSettings, response_model_exclude=INTERNAL)
 def list_templates(db: Db, me: CurrentUser):
     return load_settings(db, me)
 
 
-@router.post("", response_model=TemplateSettings, response_model_exclude={"daily_dated"})
+@router.post("", response_model=TemplateSettings, response_model_exclude=INTERNAL)
 def create_template(body: TemplateBody, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
     settings = load_settings(db, me)
@@ -79,7 +83,7 @@ def create_template(body: TemplateBody, db: Db, me: CurrentUser):
     return commit_settings(db, me, settings, template)
 
 
-@router.put("/{template_id}", response_model=TemplateSettings, response_model_exclude={"daily_dated"})
+@router.put("/{template_id}", response_model=TemplateSettings, response_model_exclude=INTERNAL)
 def update_template(template_id: uuid.UUID, body: TemplateBody, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
     settings = load_settings(db, me)
@@ -95,7 +99,7 @@ def update_template(template_id: uuid.UUID, body: TemplateBody, db: Db, me: Curr
     return commit_settings(db, me, settings, template)
 
 
-@router.delete("/{template_id}", response_model=TemplateSettings, response_model_exclude={"daily_dated"})
+@router.delete("/{template_id}", response_model=TemplateSettings, response_model_exclude=INTERNAL)
 def delete_template(template_id: uuid.UUID, db: Db, me: CurrentUser):
     lock_note_names(db, me.id)
     settings = load_settings(db, me)

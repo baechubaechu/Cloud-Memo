@@ -276,6 +276,17 @@ export function IconLink(p: IconProps) {
   );
 }
 
+export function IconChecklist(p: IconProps) {
+  return (
+    <Base {...p}>
+      <path d="m3 6 1.5 1.5L7 5" />
+      <path d="m3 16 1.5 1.5L7 15" />
+      <path d="M11 6.5h10" />
+      <path d="M11 16.5h10" />
+    </Base>
+  );
+}
+
 export function IconList(p: IconProps) {
   return (
     <Base {...p}>

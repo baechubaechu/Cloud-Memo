@@ -1,4 +1,6 @@
-"""할 일 줄에 적은 날짜, 시각, 반복(`@~1/10`, `@내일 14:00`, `@매주 월`)을 읽는다. DB 를 모르는 계산만 있다.
+"""할 일에 적은 날짜, 시각, 반복(`@~1/10`, `@내일 14:00`, `@매주 월`)을 읽는다. DB 를 모르는 계산만 있다.
+
+날짜와 반복은 "예정된 할 일" 노트에서만 뜻이 있다 (todo_schedule.py). 데일리 노트에서는 그날의 시각(`@14:00`)만 읽는다.
 
 문법과 결과의 보기는 scripts/fixtures/todo_dates.json. 어디까지가 표시인지는 화면의
 web/src/components/memo/todoWhen.ts 와 같아야 하고, 두 시험이 그 파일을 같이 읽는다.
@@ -14,7 +16,7 @@ from __future__ import annotations
 
 import calendar
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Callable, Iterable
 
@@ -186,8 +188,6 @@ def _read_dates(match: re.Match, base: date) -> tuple[str, date | None, date | N
 @dataclass
 class _Found:
     spans: list[tuple[int, int]]
-    # 날짜를 정한 표시의 자리 (시각은 빼고).
-    dated: tuple[int, int] | None = None
     kind: str = ""
     start: date | None = None
     end: date | None = None
@@ -198,7 +198,7 @@ class _Found:
 def _scan(text: str, base: date) -> _Found:
     """날짜, 반복, 시각을 처음 것 하나씩 읽는다. 나머지는 글로 둔다."""
     found = _Found([])
-    alone = None
+    alone = False
     for match in _TAG.finditer(text):
         if match["repeat"]:
             repeat = None if found.repeat else _read_repeat(match["repeat"])
@@ -208,14 +208,13 @@ def _scan(text: str, base: date) -> _Found:
         elif match["alone"]:
             if found.time:
                 continue
-            alone = match
+            alone = True
             found.time = _read_time(match["alone"])
         else:
             dates = None if found.kind else _read_dates(match, base)
             if dates is None:
                 continue
             found.kind, found.start, found.end = dates
-            found.dated = (match.start(), match.start("time") if match["time"] else match.end())
         end = match.end()
         if match["time"]:
             if found.time:
@@ -225,7 +224,7 @@ def _scan(text: str, base: date) -> _Found:
         found.spans.append((match.start(), end))
     if alone and not found.kind and not found.repeat:
         # 시각만 적으면 그 노트의 날이다.
-        found.kind, found.start, found.dated = "on", base, (alone.start(), alone.start())
+        found.kind, found.start = "on", base
     return found
 
 
@@ -242,31 +241,47 @@ def todo_key(text: str, base: date | None = None) -> str:
     return " ".join(read_when(text, base or date(2000, 1, 1)).label.split()).lower()
 
 
+def read_today(text: str) -> tuple[str, str | None]:
+    """데일리 노트의 할 일: 시각(`@14:00`)을 뺀 글과 시각. 날짜와 반복은 글로 둔다."""
+    for match in _TAG.finditer(text):
+        if match["alone"]:
+            return " ".join(f"{text[:match.start()]} {text[match.end():]}".split()), _read_time(match["alone"])
+    return text, None
+
+
+def has_plan(text: str) -> bool:
+    """시각만이 아니라 날짜나 반복을 적었는지."""
+    return bool(read_when(read_today(text)[0], date(2000, 1, 1)))
+
+
+def read_plan(text: str, base: date) -> When:
+    """정할 할 일. 날짜를 여러 번 적었으면 처음 것만 쓰고 나머지는 버린다. 남겨 두면 다시 읽을 때 달라진다."""
+    when = read_when(text, base)
+    label = when.label
+    while (rest := read_when(label, base).label) != label:
+        label = rest
+    return replace(when, label=label)
+
+
 # ---------- 쓰기 ----------
 
-def for_note_of(text: str, base: date, day: date) -> str:
-    """base 의 노트에 적힌 할 일을 day 의 노트로 옮길 글. "@내일" 처럼 옮기면 뜻이 달라지는 날짜만 고쳐 적는다."""
-    old, new = _scan(text, base), _scan(text, day)
-    if old.dated is None or (old.start, old.end) == (new.start, new.end):
-        return text
+def write_when(when: When) -> str:
+    """"예정된 할 일" 노트에 적을 글. 언제 읽어도 같은 날이게 해까지 적는다."""
+    tags = []
+    if when.kind == "on":
+        tags.append(f"@{when.start}")
+    elif when.kind == "until":
+        tags.append(f"@~{when.end}")
+    elif when.kind:
+        tags.append(f"@{when.start}~{when.end or ''}")
+    if when.repeat:
+        tags.append(f"@{when.repeat.label}")
+    return " ".join([when.label, *tags, *([when.time] if when.time else [])])
 
-    def write(value: date | None, earliest: date) -> str:
-        if value is None:
-            return ""
-        short = _yearless(value.month, value.day, earliest) == value
-        return f"{value.month}/{value.day}" if short else value.isoformat()
 
-    recent = day - _RECENT
-    start = write(old.start, recent)
-    end = write(old.end, old.start or recent)
-    tag = f"@{start}" if old.kind == "on" else f"@{start}~{end}"
-    begin, stop = old.dated
-    rest = text[stop:]
-    if begin == stop:  # 시각만 적은 것: 앞에 날짜를 더한다
-        rest = f" {text[stop + 1:]}"
-    elif rest and not rest[0].isspace() and text[stop - 1].isspace():
-        rest = f" {rest}"
-    return text[:begin] + tag + rest
+def write_today(label: str, time: str | None) -> str:
+    """데일리 노트에 적을 글."""
+    return f"{label} @{time}" if time else label
 
 
 def badge(when: When, today: date, done: int = 0) -> dict | None:

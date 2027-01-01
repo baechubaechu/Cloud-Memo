@@ -5,7 +5,7 @@
 //
 // 결과는 원문을 바꾸지 않는 세 가지 범위다. 본문(liveLines)과 표 칸(renderInline)이 같은 결과로 그린다.
 import { parseAttachmentLine, type AttachmentMarker } from "../markdown";
-import { findWhen } from "../todoWhen";
+import { findTime } from "../todoWhen";
 import { wikilinkDisplayLabel } from "../wikilinkPaths";
 
 export type InlineStyle = "strong" | "em" | "strike" | "mark" | "code" | "link" | "wikilink" | "underline" | "sub" | "sup" | "small" | "when";
@@ -181,13 +181,13 @@ export type DrawAttachment = (source: string, alone: boolean) => Node;
 type InlineOptions = { cell?: boolean; when?: boolean; attachment?: DrawAttachment };
 
 /** 표 칸처럼 편집 중이 아닌 글을 그린다. 글자는 모두 글자 노드로 넣으므로 원문의 HTML 이 실행되지 않는다.
- * cell 이면 표 칸의 규칙(`\|`, `<br>`, `<b>` 같은 태그)도 읽고, when 이면 할 일의 날짜 표시(`@1/10`)에 색을 입힌다. */
+ * cell 이면 표 칸의 규칙(`\|`, `<br>`, `<b>` 같은 태그)도 읽고, when 이면 할 일의 시각(`@14:00`)에 색을 입힌다. */
 export function renderInline(text: string, { cell = false, when = false, attachment }: InlineOptions = {}): DocumentFragment {
   const { tokens: found, attachments } = parseInline(text, cell);
   // 서식이 없는 줄은 같은 목록을 나눠 쓰므로 그대로 두고 베껴서 더한다.
   const tokens = [...found];
   if (when) {
-    for (const { from, to } of findWhen(text)) {
+    for (const { from, to } of findTime(text)) {
       if (!tokens.some((t) => t.from < to && t.to > from && (t.href || t.target || t.styles.includes("code")))) {
         tokens.push({ from, to, hidden: [], styles: ["when"] });
       }

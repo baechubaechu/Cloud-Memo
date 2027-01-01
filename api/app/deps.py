@@ -42,6 +42,7 @@ def get_current_user(
         # 암호화를 켜기 전에 로그인한 기기. 비밀번호를 다시 받아야 노트를 열 수 있다.
         raise HTTPException(status_code=401, detail="Token no longer valid")
     vault.use(key)
+    daily_auto.move_if_needed(db, row)
     if key is not None:
         daily_auto.make_if_due(db, row)
     # 잠금을 풀지 않은 요청에는 이 세션의 어떤 조회에도 잠긴 폴더의 내용이 나오지 않는다.

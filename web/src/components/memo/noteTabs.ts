@@ -13,7 +13,7 @@ export type NoteTab = {
  * 노트가 아닌 화면과 그 탭 이름. 기록에는 노트 id 와 똑같이 들어가 앞뒤로 오간다.
  * 본문 자리에 뜨는 화면을 새로 만들면 여기에 더한다. 그래야 탭이 "새 탭" 이 아니라 그 이름으로 보인다.
  */
-export const SCREENS = { "view:calendar": "캘린더", "view:graph": "그래프 뷰" } as const;
+export const SCREENS = { "view:calendar": "캘린더", "view:todos": "할 일", "view:graph": "그래프 뷰" } as const;
 export type Screen = keyof typeof SCREENS;
 
 export function isScreen(entry: string | null): entry is Screen {

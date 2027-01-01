@@ -119,17 +119,22 @@ me = session()
 tag = uuid.uuid4().hex[:6]
 today = datetime.now(SEOUL)
 tomorrow, later = today + timedelta(days=1), today + timedelta(days=2)
-day = lambda moment: f"{moment.month}/{moment.day}"
+day = lambda moment: moment.strftime("%Y-%m-%d")
 clock = lambda moment: moment.strftime("%m-%d %H:%M")
 at = lambda moment, hour: clock(moment.replace(hour=hour, minute=0))
 phone, other = Phone(), Phone("fcm.googleapis.com")
 folder = me.post("/folders", json={"name": f"알림 {tag}"}).raise_for_status().json()["id"]
 settings = me.post("/templates", json={"name": f"알림 {tag}", "title": "", "content": "", "daily": True, "daily_auto": False, "target_folder_id": folder}).raise_for_status().json()
 template = next(row["id"] for row in settings["templates"] if row["name"] == f"알림 {tag}")
-note = None
+note = diary = None
 try:
-    note = me.post("/notes", json={"title": today.strftime("%Y-%m-%d"), "folder_id": folder,
-                                   "content": f"- [ ] 치과 {tag} @{day(tomorrow)} 14:00\n- [ ] 날짜만 @{day(tomorrow)}\n- [x] 끝낸 일 @{day(later)} 09:00\n"}).raise_for_status().json()
+    me.post("/calendar/todos", json={"text": f"치과 {tag} @{day(tomorrow)} 14:00"}).raise_for_status()
+    plans = me.post("/calendar/todos", json={"text": f"날짜만 {tag} @{day(tomorrow)}"}).raise_for_status().json()
+    # The note that holds every planned todo (docs/TODOS.md).
+    note = me.get(f"/notes/{plans['note_id']}").raise_for_status().json()
+    assert note["folder_id"] == folder
+    # A date in a daily note is only text.
+    diary = me.post("/notes", json={"title": today.strftime("%Y-%m-%d"), "folder_id": folder, "content": f"- [ ] 글일 뿐 @{day(tomorrow)} 15:00\n"}).raise_for_status().json()
 
     # Only push servers, only real keys, only when signed in.
     assert me.put("/push/device", json={**phone.body(), "endpoint": "https://127.0.0.1/x"}).status_code == 400
@@ -224,8 +229,9 @@ finally:
     for endpoint in (phone.endpoint, other.endpoint):
         me.post("/push/device/remove", json={"endpoint": endpoint})
     me.delete(f"/templates/{template}")
-    if note:
-        me.delete(f"/notes/{note['id']}/permanent")
+    for row in (note, diary):
+        if row:
+            me.delete(f"/notes/{row['id']}/permanent")
     me.delete(f"/folders/{folder}")
     server.shutdown()
 

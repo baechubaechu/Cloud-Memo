@@ -1,4 +1,4 @@
-// 데스크톱 옵시디언 풍 레이아웃 우측 토글 패널 (목차 / 첨부 / 버전 / 할 일 / 백링크 / 그래프).
+// 데스크톱 옵시디언 풍 레이아웃 우측 토글 패널 (목차 / 첨부 / 버전 / 백링크 / 그래프).
 // MemoWorkbench 가 활성 노트와 패널 키 (`rightPanel`) 가 있을 때만 이 컴포넌트를
 // 그린다. 컴포넌트 내부에서는 항상 활성 노트 + 패널이 있다고 가정한다.
 
@@ -6,12 +6,11 @@ import { useDeferredValue, useMemo, type ReactElement, type ReactNode } from "re
 import { IconX } from "./Icons";
 import { AuthenticatedImagePreview } from "./AuthenticatedImagePreview";
 import { noteOutline } from "./outline";
-import { textWithLinkNames } from "./wikilinkPaths";
 import { REASON_LABEL, formatBytes } from "./utils";
 import type { Attachment, NoteDetail, NoteVersion } from "@/lib/api";
-import type { BacklinkItem, TodoPanelItem } from "./workbenchTypes";
+import type { BacklinkItem } from "./workbenchTypes";
 
-export type RightPanelKind = "files" | "todos" | "versions" | "backlinks" | "outline" | "graph";
+export type RightPanelKind = "files" | "versions" | "backlinks" | "outline" | "graph";
 
 export type WorkbenchRightPanelProps = {
   activeNote: NoteDetail;
@@ -24,10 +23,6 @@ export type WorkbenchRightPanelProps = {
   token: string;
   handleUpload: (files: FileList | null) => Promise<void> | void;
   handleDeleteAttachment: (attachment: Attachment) => Promise<void> | void;
-  todoItems: TodoPanelItem[];
-  todoLoading: boolean;
-  refreshTodoItems: () => Promise<void> | void;
-  toggleTodoFromPanel: (item: TodoPanelItem) => Promise<void> | void;
   /** 노트를 열고 해당 줄(0부터)로 캐럿을 옮긴다. */
   openNoteAtLine: (noteId: string, lineIndex: number) => Promise<void> | void;
   versions: NoteVersion[];
@@ -52,10 +47,6 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
     token,
     handleUpload,
     handleDeleteAttachment,
-    todoItems,
-    todoLoading,
-    refreshTodoItems,
-    toggleTodoFromPanel,
     openNoteAtLine,
     versions,
     handleRestoreVersion,
@@ -99,15 +90,6 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
         </button>
         <button
           type="button"
-          onClick={() => setRightPanel("todos")}
-          className={`whitespace-nowrap rounded px-1.5 py-0.5 ${
-            rightPanel === "todos" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
-          }`}
-        >
-          할 일
-        </button>
-        <button
-          type="button"
           onClick={() => setRightPanel("backlinks")}
           className={`whitespace-nowrap rounded px-1.5 py-0.5 ${
             rightPanel === "backlinks" ? "bg-black/10 text-ink-900" : "text-ink-900/55 hover:bg-black/5"
@@ -146,14 +128,6 @@ export function WorkbenchRightPanel(props: WorkbenchRightPanelProps): ReactEleme
             token={token}
             handleUpload={handleUpload}
             handleDeleteAttachment={handleDeleteAttachment}
-          />
-        ) : rightPanel === "todos" ? (
-          <TodosPanel
-            todoItems={todoItems}
-            todoLoading={todoLoading}
-            refreshTodoItems={refreshTodoItems}
-            toggleTodoFromPanel={toggleTodoFromPanel}
-            openNoteAtLine={openNoteAtLine}
           />
         ) : rightPanel === "backlinks" ? (
           <BacklinksPanel
@@ -260,102 +234,6 @@ function FilesPanel(props: {
             </button>
           </div>
         ))
-      )}
-    </div>
-  );
-}
-
-// ---------- 할 일 ----------
-
-function TodosPanel(props: {
-  todoItems: TodoPanelItem[];
-  todoLoading: boolean;
-  refreshTodoItems: () => Promise<void> | void;
-  toggleTodoFromPanel: (item: TodoPanelItem) => Promise<void> | void;
-  openNoteAtLine: (noteId: string, lineIndex: number) => Promise<void> | void;
-}): ReactElement {
-  const { todoItems, todoLoading, refreshTodoItems, toggleTodoFromPanel, openNoteAtLine } = props;
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <p className="text-[12px] font-semibold text-ink-900">모든 할 일</p>
-          <p className="text-[11px] text-ink-900/45">
-            미완료 {todoItems.filter((x) => !x.checked).length}개 · 완료{" "}
-            {todoItems.filter((x) => x.checked).length}개
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            void refreshTodoItems();
-          }}
-          className="rounded border border-ink-900/10 bg-white px-2 py-1 text-[11px] touch:min-h-11 touch:px-3 touch:text-[13px] text-ink-900/60 hover:bg-black/5"
-        >
-          새로고침
-        </button>
-      </div>
-      {todoLoading ? (
-        <p className="rounded border border-ink-900/10 bg-white px-3 py-4 text-center text-[12px] text-ink-900/45">
-          할 일을 불러오는 중…
-        </p>
-      ) : todoItems.length === 0 ? (
-        <p className="rounded border border-ink-900/10 bg-white px-3 py-4 text-center text-[12px] text-ink-900/45">
-          아직 체크리스트가 없습니다. 본문의 줄 앞에 <span className="font-mono">[]</span> 를 적고 스페이스를 눌러 보세요.
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {todoItems
-            .slice()
-            .sort(
-              (a, b) =>
-                Number(a.checked) - Number(b.checked) || a.noteTitle.localeCompare(b.noteTitle),
-            )
-            .map((item) => (
-              <article
-                key={item.id}
-                className={`rounded border border-ink-900/10 bg-white p-2 ${
-                  item.checked ? "opacity-60" : ""
-                }`}
-              >
-                <div className="flex items-start gap-2">
-                  <button
-                    type="button"
-                    aria-label={item.checked ? "할 일 미완료로 바꾸기" : "할 일 완료로 바꾸기"}
-                    aria-pressed={item.checked}
-                    onClick={() => {
-                      void toggleTodoFromPanel(item);
-                    }}
-                    className={`relative mt-0.5 grid h-4 w-4 shrink-0 touch:h-5 touch:w-5 touch:after:absolute touch:after:-inset-3 touch:after:content-[''] place-items-center rounded border text-[11px] leading-none ${
-                      item.checked
-                        ? "border-check bg-check text-white"
-                        : "border-ink-900/25 bg-white text-transparent hover:border-check"
-                    }`}
-                  >
-                    ✓
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void openNoteAtLine(item.noteId, item.lineIndex);
-                    }}
-                    className="min-w-0 flex-1 text-left"
-                  >
-                    <p
-                      className={`break-words text-[13px] ${
-                        item.checked ? "line-through text-ink-900/45" : "text-ink-900"
-                      }`}
-                    >
-                      {textWithLinkNames(item.text)}
-                    </p>
-                    <p className="mt-1 truncate text-[11px] text-ink-900/40">
-                      {item.noteTitle} · {item.lineIndex + 1}번째 줄
-                    </p>
-                  </button>
-                </div>
-              </article>
-            ))}
-        </div>
       )}
     </div>
   );
