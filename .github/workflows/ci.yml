@@ -147,7 +147,10 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - name: Speech model (docs/TRANSCRIBE.md)
-        run: node web/fetch-stt.mjs
+        # The same Docker stage as the server's build, so a download that breaks is seen here first.
+        run: |
+          docker build --target stt -t memo-stt web
+          docker run --rm -v "$PWD/web/public/stt:/to" memo-stt cp -r /stt/out/. /to
       - run: bash scripts/dev-linux.sh up
       - name: Editor tests in a real browser
         run: node scripts/test_editor_browser.cjs
