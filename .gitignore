@@ -14,6 +14,8 @@ frontend/*.tsbuildinfo
 web/.next/
 web/out/
 web/*.tsbuildinfo
+# 음성 인식 모델 (web/fetch-stt.mjs 가 받음)
+web/public/stt/
 # PWA build artifacts (next-pwa 가 빌드시 생성)
 web/public/sw.js
 web/public/worker-*.js

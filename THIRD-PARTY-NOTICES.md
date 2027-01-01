@@ -13,6 +13,19 @@
 ### Inter (SIL OFL 1.1) / JetBrains Mono (SIL OFL 1.1)
 - 빌드할 때 Google Fonts 에서 받아 앱에 포함 (`next/font`).
 
+## 음성 인식
+
+### TinyASR (Apache-2.0)
+- 사이트: https://github.com/dkaraush/tinyasr
+- 사용 방식: 엔진(WebAssembly)과 한국어·문단 모델을 수정 없이 배포에 포함. 라이선스 원문은 `/stt/<커밋>/LICENSE`
+
+### Silero VAD (MIT)
+- 사이트: https://github.com/snakers4/silero-vad
+- 사용 방식: TinyASR 이 배포하는 모델 파일을 수정 없이 포함
+
+### FLEURS (CC BY 4.0)
+- Google 의 FLEURS 데이터에서 한국어 문장 하나를 webm 으로 바꿔 시험에만 사용 (`scripts/fixtures/korean_speech.webm`)
+
 ## 자바스크립트/타입스크립트 의존성 (web/)
 
 | 패키지 | 라이선스 |

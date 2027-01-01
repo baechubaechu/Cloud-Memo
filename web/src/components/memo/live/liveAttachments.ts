@@ -57,7 +57,7 @@ export class LiveAttachmentWidget extends WidgetType {
       }),
     );
     wrap.addEventListener("mousedown", (ev) => {
-      if (ev.button !== 0 || view.state.readOnly || (ev.target as HTMLElement).closest("audio, a")) return;
+      if (ev.button !== 0 || view.state.readOnly || (ev.target as HTMLElement).closest("audio, a, button")) return;
       ev.preventDefault();
       view.dispatch({ selection: { anchor: range().to } });
       view.focus();

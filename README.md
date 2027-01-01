@@ -156,6 +156,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\change-password.ps1   # Windo
 | 그래프 | ✅ 모든 노트를 탭에서, 지금 노트 주변은 우측 패널에서 |
 | 템플릿 / 오늘 노트 | ✅ Templater 문법, 폴더별 자동 적용 — [`docs/TEMPLATES.md`](./docs/TEMPLATES.md) |
 | 단축키 설정 | ✅ 명령·노트·템플릿 — [`docs/SHORTCUTS.md`](./docs/SHORTCUTS.md) |
+| 녹음을 글로 바꾸기 | ✅ 한국어, 기기 안에서 — [`docs/TRANSCRIBE.md`](./docs/TRANSCRIBE.md) |
 | 캘린더 | ✅ 데일리 노트, 할 일, 구글 일정 — [`docs/CALENDAR.md`](./docs/CALENDAR.md) |
 | Windows 앱과 바탕화면 위젯 | ✅ [`desktop/`](./desktop/README.md) |
 | 앱 자동 업데이트 | ✅ Windows 앱과 안드로이드 앱이 서버에서 새 버전을 받아 스스로 바뀐다 — [`docs/APP_UPDATES.md`](./docs/APP_UPDATES.md) |

@@ -146,6 +146,8 @@ jobs:
       - run: bash scripts/dev-linux.sh setup
       - run: npx playwright install --with-deps chromium
         working-directory: web
+      - name: Speech model (docs/TRANSCRIBE.md)
+        run: node web/fetch-stt.mjs
       - run: bash scripts/dev-linux.sh up
       - name: Editor tests in a real browser
         run: node scripts/test_editor_browser.cjs
@@ -157,3 +159,5 @@ jobs:
         run: node scripts/test_swipe_browser.cjs
       - name: Inviting someone, encryption, switching accounts on one device, deleting an account
         run: node scripts/test_accounts_browser.cjs
+      - name: Turning a recording into text
+        run: node scripts/test_transcribe_browser.cjs

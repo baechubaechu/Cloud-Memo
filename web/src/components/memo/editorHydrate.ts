@@ -2,6 +2,7 @@ import { EditorView } from "@codemirror/view";
 import { saveFile } from "@/lib/saveFile";
 import type { AttachmentImageAlign, AttachmentMarker } from "./markdown";
 import { getMemoEditorContext } from "./editorContext";
+import { transcribeButton } from "./transcribe/transcribe";
 
 const __blobCache = new Map<string, string>();
 
@@ -188,7 +189,7 @@ export function renderAttachment(view: EditorView, marker: AttachmentMarker, act
   } else if (kind === "audio") {
     const wrap = document.createElement("span");
     wrap.className =
-      "memo-attachment-audio-wrap inline-flex items-center gap-2 rounded-md bg-ink-900/5 px-2 py-1 text-[12px] text-ink-900/70";
+      "memo-attachment-audio-wrap inline-flex max-w-full items-center gap-2 rounded-md bg-ink-900/5 px-2 py-1 text-[12px] text-ink-900/70";
     const icon = document.createElement("span");
     icon.textContent = "\u{1F3A4}";
     const audio = document.createElement("audio");
@@ -199,11 +200,13 @@ export function renderAttachment(view: EditorView, marker: AttachmentMarker, act
     audio.style.verticalAlign = "middle";
     const cap = document.createElement("span");
     cap.textContent = label || "음성";
+    // 이름이 길어 줄이 넘어가면 줄 높이가 바뀌어 손그림이 어긋난다.
+    cap.className = "min-w-0 truncate";
     void getBlobUrlFor(view, "audio", id).then((u) => {
       if (u) audio.src = u;
       else wrap.append(missingNotice("음성을"));
     });
-    wrap.append(icon, audio, cap);
+    wrap.append(icon, audio, transcribeButton(view, id), cap);
     return wrap;
   } else {
     const a = document.createElement("a");

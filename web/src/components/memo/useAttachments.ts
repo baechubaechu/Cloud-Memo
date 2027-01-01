@@ -5,6 +5,8 @@ import { useEffect, type Dispatch, type SetStateAction } from "react";
 import type { Attachment } from "@/lib/api";
 import { api, getNoteOrCopy } from "@/lib/offlineApi";
 import { buildAttachmentMarker, insertMarkerAtCursor } from "./editorInsert";
+import { hasModel } from "./transcribe/files";
+import { transcribe } from "./transcribe/transcribe";
 import { useAudioRecorder } from "./useAudioRecorder";
 import type { EditorSession } from "./useEditorSession";
 
@@ -40,7 +42,7 @@ export function useAttachments(options: Options) {
   // 주의: loadNote 를 부르면 setContent 로 서버의 (마커 없는) 옛 본문이
   // 화면을 덮어써서 방금 삽입한 마커가 즉시 사라진다. 그래서 메타데이터(첨부 목록)
   // 만 갱신하고 title/content state 는 절대 건드리지 않는다.
-  async function uploadAndInsert(file: File, at?: number) {
+  async function uploadAndInsert(file: File, at?: number): Promise<string | undefined> {
     if (!activeNoteId) return;
     try {
       const att = await api.uploadAttachment(token, activeNoteId, file);
@@ -53,14 +55,19 @@ export function useAttachments(options: Options) {
         /* 메타 갱신 실패는 치명적이지 않음 */
       }
       void refreshUsage();
+      return att.id;
     } catch (e) {
       handleApiError(e);
     }
   }
 
-  // 음성 녹음 — 끝나면 업로드해서 캐럿 위치에 넣는다.
+  // 음성 녹음 — 끝나면 업로드해서 캐럿 위치에 넣는다. 「글로 바꾸기」를 한 번이라도 쓴 기기에서는 글도 바로 넣는다.
+  // 처음에는 모델(약 40MB)을 받아야 하므로 단추를 누를 때까지 기다린다.
   const audioRecorder = useAudioRecorder({
-    onRecorded: (file) => uploadAndInsert(file),
+    onRecorded: async (file) => {
+      const id = await uploadAndInsert(file);
+      if (id && editorViewRef.current && (await hasModel())) transcribe(editorViewRef.current, id);
+    },
     onUnsupported: setError,
     onError: handleApiError,
   });

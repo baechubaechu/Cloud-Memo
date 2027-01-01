@@ -45,7 +45,7 @@ type Options = {
   /** 링크에서 노트를 만든다. 폴더에 정한 템플릿이 실패했으면 failure 에 이유가 온다. */
   createLinkedNote: (title: string, folderId: string | null) => Promise<{ note: NoteDetail; failure: string | null }>;
   /** 붙여넣거나 끌어 놓은 파일을 올리고 캐럿 위치에 넣는다. */
-  uploadAndInsert: (file: File) => Promise<void>;
+  uploadAndInsert: (file: File) => Promise<unknown>;
   slashMenuExtension: Extension;
   /** 읽기 화면인지 (editorReading.ts). */
   reading: boolean;

@@ -29,6 +29,6 @@ export const readingExtension: Extension = [
   EditorView.theme({
     ".cm-content": { outline: "none" },
     ".cm-cursorLayer": HIDDEN,
-    ".memo-image-toolbar, .memo-image-remove, .memo-image-resize-handle, .memo-block-edit": HIDDEN,
+    ".memo-image-toolbar, .memo-image-remove, .memo-image-resize-handle, .memo-block-edit, .memo-transcribe": HIDDEN,
   }),
 ];

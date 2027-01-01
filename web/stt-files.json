@@ -1,0 +1,11 @@
+{
+  "commit": "82df8aaa266baacd80f54f80459028dd24e55b31",
+  "files": {
+    "ko.tzf.gz": { "path": "models/ko.tzf.gz", "size": 37771646, "sha256": "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0" },
+    "silero_vad.onnx.gz": { "path": "models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13" },
+    "tinypar.tpar.gz": { "path": "models/tinypar.tpar.gz", "size": 714848, "sha256": "e8b35212b43fd673de7fd86ced813fe44a2b126132a52b1c394d227e04917f4c" },
+    "tinyasr.wasm": { "path": "web/tinyasr.wasm", "size": 885977, "sha256": "feaf674f85b66ff80243397f3c10f103d5eef92ffae277490601ea45af2eb0e7" },
+    "tinyasr-relaxed.wasm": { "path": "web/tinyasr-relaxed.wasm", "size": 881201, "sha256": "02f5b68c069a71596817992adfdfeb1657e979b39fdb9463c48ecbef7acf1e1d" },
+    "LICENSE": { "path": "LICENSE", "size": 11358, "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30" }
+  }
+}
