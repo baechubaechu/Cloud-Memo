@@ -45,6 +45,12 @@ final class Downloads {
         activity.runOnUiThread(() -> activity.showTheme("dark".equals(theme)));
     }
 
+    /** 화면이 녹음하거나 글로 바꾸는 중이다 (web/src/lib/keepAwake.ts). */
+    @JavascriptInterface
+    public void keepAwake(boolean on, boolean recording) {
+        if (trusted || !on) activity.runOnUiThread(() -> activity.keepAwake(on, recording));
+    }
+
     @JavascriptInterface
     public synchronized String saveBegin(String name, String type) {
         if (!trusted || open.size() >= MAX_OPEN) return "";

@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     initial_user_password: str = Field(default=INSECURE_INITIAL_PASSWORD, alias="INITIAL_USER_PASSWORD")
 
     max_upload_mb: int = Field(default=25, alias="MAX_UPLOAD_MB")
+    # 녹음과 오디오는 강의 하나가 통째로 들어가게 더 크게 받는다.
+    max_audio_mb: int = Field(default=200, alias="MAX_AUDIO_MB")
 
     # 초대받은 사람 한 명이 올릴 수 있는 첨부의 합. 주인은 한도가 없다.
     member_upload_mb: int = Field(default=500, alias="MEMBER_UPLOAD_MB")

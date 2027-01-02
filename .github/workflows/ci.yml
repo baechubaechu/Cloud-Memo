@@ -110,6 +110,8 @@ jobs:
       # The .cjs tests load TypeScript from web/node_modules.
       - run: npm ci
         working-directory: web
+      # test_audio_split.cjs makes and checks sound files with it.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - name: API and offline tests on an empty database
         run: bash scripts/test-live.sh
         env:

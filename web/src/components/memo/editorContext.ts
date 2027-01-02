@@ -14,6 +14,9 @@ export type MemoEditorContext = {
   /** 첨부 원본. 기기에 둔 것이 있으면 그것을 쓴다. 불러오지 못하면 null. */
   loadFile: (attachmentId: string) => Promise<Blob | null>;
   insertFile: (file: File) => void;
+  noteId?: () => string | undefined;
+  /** 첨부의 크기(바이트). 모르면 undefined. */
+  fileSize?: (attachmentId: string) => number | undefined;
   navigateLink: (title: string, newTab: boolean) => void;
   /** 열린 노트가 데일리 노트인지와, 횟수로 정한 할 일을 앞서 한 횟수 (useTodoCounts). 아직 모르면 null. */
   todoNote?: () => TodoNote | null;

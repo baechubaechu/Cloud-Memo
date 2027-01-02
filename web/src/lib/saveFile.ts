@@ -8,6 +8,8 @@ type AndroidHost = {
   saveEnd: (id: string, ok: boolean) => boolean;
   /** 상태 표시줄을 화면과 같은 밝기로 맞춘다 (./theme.ts). 옛 버전의 앱에는 없다. */
   setTheme?: (theme: "light" | "dark") => void;
+  /** 화면을 켜 두고, 녹음 중이면 화면이 꺼져도 잇는다 (./keepAwake.ts). 옛 버전의 앱에는 없다. */
+  keepAwake?: (on: boolean, recording: boolean) => void;
 };
 
 declare global {

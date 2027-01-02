@@ -674,13 +674,18 @@ async function deleteFile(id: string): Promise<void> {
 
 // ---------- kv ----------
 
-async function setKv(key: string, value: unknown): Promise<void> {
-  await putSealed(KV, key, value);
+async function setKv(key: string, value: unknown): Promise<boolean> {
+  return putSealed(KV, key, value);
 }
 
 /** 이름이 prefix 로 시작하는 것을 모두 지운다. */
 async function deleteKv(prefix: string): Promise<void> {
   await run<undefined>(KV, "readwrite", (s) => s.delete(IDBKeyRange.bound(prefix, `${prefix}\uffff`)), undefined);
+}
+
+/** 이름이 prefix 로 시작하는 것들의 이름. */
+async function kvKeys(prefix: string): Promise<string[]> {
+  return (await run<IDBValidKey[]>(KV, "readonly", (s) => s.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`)), [])).map(String);
 }
 
 async function getKv<T>(key: string): Promise<T | undefined> {
@@ -739,4 +744,5 @@ export const offlineStore = {
   setKv,
   getKv,
   deleteKv,
+  kvKeys,
 };

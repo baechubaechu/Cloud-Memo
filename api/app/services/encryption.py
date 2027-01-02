@@ -23,7 +23,7 @@ from app.models import AgentToken, OAuthCode, OAuthToken, User
 from app.security import MIN_PASSWORD, bump_token_version
 from app.services import vault
 from app.services.scope import USER_INFO
-from app.services.storage import read_stored, renamed, resolve_storage_path, write_stored
+from app.services.storage import open_stored, renamed, resolve_storage_path, write_stored
 from app.services.templates import KEY as TEMPLATES_KEY
 
 log = logging.getLogger(__name__)
@@ -175,7 +175,7 @@ def _convert(db: Session, user: User, old: Optional[bytes], new: Optional[bytes]
                 if source is None or not source.is_file():
                     continue
                 paths[name], target = renamed(row[name], row["id"], None if new else row["original_filename"])
-                write_stored(target, read_stored(source, old), new)
+                write_stored(target, open_stored(source, old).read(), new)
                 written.append(target)
                 if target != source:
                     replaced.append(source)

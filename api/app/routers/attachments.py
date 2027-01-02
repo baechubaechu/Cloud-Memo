@@ -7,7 +7,7 @@ from typing import Annotated, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,7 @@ from app.services.storage import (
     AttachmentKind,
     build_attachment_path,
     build_thumbnail_path,
-    read_stored,
+    open_stored,
     resolve_storage_path,
     write_stored,
     write_thumbnail_jpeg,
@@ -83,21 +83,30 @@ def upload_attachment(
     kind = _kind_from_mime(content_type)
 
     # 동기 핸들러(스레드풀)에서 돌려 썸네일 생성 중에도 다른 요청이 막히지 않게 한다.
-    body = file.file.read()
-    max_b = settings.max_upload_mb * 1024 * 1024
-    if len(body) > max_b:
-        raise HTTPException(status_code=413, detail="File too large")
-    check_upload_room(db, me, len(body))
+    size = file.file.seek(0, 2)
+    max_mb = max(settings.max_upload_mb, settings.max_audio_mb) if kind == "audio" else settings.max_upload_mb
+    if size > max_mb * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"파일이 너무 큽니다. 녹음과 오디오는 {settings.max_audio_mb}MB, 다른 파일은 {settings.max_upload_mb}MB까지 올릴 수 있습니다.")
+    check_upload_room(db, me, size)
 
     key = vault.current_key()
     storage_key, abs_path, att_id = build_attachment_path(n.id, None if key else file.filename or "attachment", kind, id)
-    write_stored(abs_path, body, key)
-    checksum = vault.blind(key, hashlib.sha256(body).hexdigest())
+    # 긴 녹음은 수백 MB 일 수 있어 조금씩 옮겨 적는다.
+    digest = hashlib.sha256()
+
+    def pieces():
+        file.file.seek(0)
+        while piece := file.file.read(vault.PIECE):
+            digest.update(piece)
+            yield piece
+
+    write_stored(abs_path, pieces(), key)
+    checksum = vault.blind(key, digest.hexdigest())
 
     thumbnail_key = None
     if kind == "image":
         thumbnail_key, thumb_abs = build_thumbnail_path(n.id, att_id)
-        if not write_thumbnail_jpeg(body, thumb_abs, key):
+        if not write_thumbnail_jpeg(file.file, thumb_abs, key):
             thumbnail_key = None  # Pillow not available — skip silently
 
     # 같은 노트의 본문 저장과 겹치면 서로 상대가 잡은 행을 기다리다 한쪽이 실패한다. 노트 저장과 같은 잠금으로 줄을 세운다.
@@ -111,7 +120,7 @@ def upload_attachment(
         thumbnail_path=thumbnail_key,
         kind=kind,
         mime_type=content_type,
-        size_bytes=len(body),
+        size_bytes=size,
         checksum_sha256=checksum,
         meta={},
     )
@@ -148,22 +157,23 @@ _RANGE = re.compile(r"bytes=(\d*)-(\d*)")
 
 
 def _send_file(request: Request, path: FilePath, filename: str, media_type: str) -> Response:
-    """암호화한 파일은 통째로 풀어서 보낸다 (한 파일은 MAX_UPLOAD_MB 까지다). 녹음을 중간부터 들을 수 있게 Range 도 받는다."""
+    """암호화한 파일은 조금씩 풀면서 보낸다. 녹음을 중간부터 들을 수 있게 Range 도 받는다."""
     key = vault.current_key()
     if key is None:
         return FileResponse(path, filename=filename, media_type=media_type)
-    data = read_stored(path, key)
+    stored = open_stored(path, key)
+    size = stored.size
     headers = {"Accept-Ranges": "bytes", "Content-Disposition": f"attachment; filename*=utf-8''{quote(filename)}"}
     asked = _RANGE.fullmatch(request.headers.get("range", "").strip())
     if asked is None or not any(asked.groups()):
-        return Response(data, media_type=media_type, headers=headers)
+        return StreamingResponse(stored.read(), media_type=media_type, headers={**headers, "Content-Length": str(size)})
     first, last = asked.groups()
-    size = len(data)
     start = int(first) if first else max(0, size - int(last))
     end = min(int(last), size - 1) if first and last else size - 1
     if start > end:
         return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
-    return Response(data[start:end + 1], status_code=206, media_type=media_type, headers={**headers, "Content-Range": f"bytes {start}-{end}/{size}"})
+    headers |= {"Content-Range": f"bytes {start}-{end}/{size}", "Content-Length": str(end + 1 - start)}
+    return StreamingResponse(stored.read(start, end + 1), status_code=206, media_type=media_type, headers=headers)
 
 
 @router.get("/attachments/{attachment_id}/download")

@@ -20,11 +20,13 @@ import json
 import secrets
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Iterator, Optional
+from pathlib import Path
+from typing import Any, BinaryIO, Iterable, Iterator, Optional
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
@@ -178,14 +180,73 @@ def open_meta(key: Optional[bytes], meta: Optional[dict]) -> Optional[dict]:
     return {k: open_json(key, v) if k in SEALED_META_KEYS else v for k, v in meta.items()}
 
 
-def seal_bytes(key: Optional[bytes], data: bytes) -> bytes:
-    return data if key is None else FILE_MARK + _encrypt(key, data)
+# 긴 녹음은 수백 MB 라 통째로 메모리에 올리지 않는다. 적는 모양은 FILE_MARK + nonce + AES-GCM 암호문 + 태그.
+PIECE = 1024 * 1024
 
 
-def open_bytes(key: Optional[bytes], data: bytes) -> bytes:
-    if key is None or not data.startswith(FILE_MARK):
-        return data
-    return _decrypt(key, data[len(FILE_MARK):])
+def _pieces(source: BinaryIO, size: int) -> Iterator[bytes]:
+    while size > 0:
+        piece = source.read(min(PIECE, size))
+        if not piece:
+            return
+        size -= len(piece)
+        yield piece
+
+
+def seal_stream(key: Optional[bytes], pieces: Iterable[bytes], target: BinaryIO) -> None:
+    if key is None:
+        for piece in pieces:
+            target.write(piece)
+        return
+    nonce = secrets.token_bytes(NONCE_BYTES)
+    target.write(FILE_MARK + nonce)
+    sealer = Cipher(algorithms.AES(key), modes.GCM(nonce)).encryptor()
+    for piece in pieces:
+        target.write(sealer.update(piece))
+    target.write(sealer.finalize() + sealer.tag)
+
+
+class SealedFile:
+    """적어 둔 파일을 조금씩 읽는다. 열 때 끝까지 한 번 읽어, 열쇠가 맞고 바뀌지 않았는지부터 확인한다."""
+
+    def __init__(self, key: Optional[bytes], path: Path) -> None:
+        self._path = path
+        self._key: Optional[bytes] = None
+        self.size = path.stat().st_size
+        if key is None:
+            return
+        with path.open("rb") as source:
+            if source.read(len(FILE_MARK)) != FILE_MARK:
+                return
+            self._key = key
+            self.size -= FILE_OVERHEAD
+            self._nonce = source.read(NONCE_BYTES)
+            if self.size < 0:
+                raise VaultError("wrong key")
+            opener = Cipher(algorithms.AES(key), modes.GCM(self._nonce)).decryptor()
+            for piece in _pieces(source, self.size):
+                opener.update(piece)
+            try:
+                opener.finalize_with_tag(source.read())
+            except (InvalidTag, ValueError) as error:
+                raise VaultError("wrong key") from error
+
+    def read(self, start: int = 0, end: Optional[int] = None) -> Iterator[bytes]:
+        """start 부터 end 앞까지."""
+        end = self.size if end is None else end
+        with self._path.open("rb") as source:
+            if self._key is None:
+                source.seek(start)
+                yield from _pieces(source, end - start)
+                return
+            # GCM 의 본문은 2 부터 세는 CTR 이라 16바이트 단위로 아무 데서나 풀 수 있다.
+            block, skip = divmod(start, 16)
+            source.seek(len(FILE_MARK) + NONCE_BYTES + block * 16)
+            opener = Cipher(algorithms.AES(self._key), modes.CTR(self._nonce + (block + 2).to_bytes(4, "big"))).decryptor()
+            for piece in _pieces(source, end - block * 16):
+                plain = opener.update(piece)
+                yield plain[skip:]
+                skip = 0
 
 
 def blind(key: Optional[bytes], value: str) -> str:

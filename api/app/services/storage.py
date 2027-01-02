@@ -17,7 +17,7 @@ from __future__ import annotations
 import io
 import uuid
 from pathlib import Path
-from typing import Literal, Optional, Tuple
+from typing import BinaryIO, Iterable, Literal, Optional, Tuple, Union
 
 from app.config import settings
 from app.services import vault
@@ -60,16 +60,21 @@ def renamed(rel_key: str, att_id: uuid.UUID, original_name: Optional[str]) -> Tu
     return target.relative_to(upload_root().resolve()).as_posix(), target
 
 
-def write_stored(path: Path, data: bytes, key: Optional[bytes]) -> None:
+def write_stored(path: Path, data: Union[bytes, Iterable[bytes]], key: Optional[bytes]) -> None:
     """임시 이름으로 다 쓴 뒤에 바꾼다. 쓰다 멈춘 파일이 온전한 것처럼 남지 않는다."""
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
-    part.write_bytes(vault.seal_bytes(key, data))
-    part.replace(path)
+    try:
+        with part.open("wb") as target:
+            vault.seal_stream(key, [data] if isinstance(data, bytes) else data, target)
+        part.replace(path)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
-def read_stored(path: Path, key: Optional[bytes]) -> bytes:
-    return vault.open_bytes(key, path.read_bytes())
+def open_stored(path: Path, key: Optional[bytes]) -> vault.SealedFile:
+    return vault.SealedFile(key, path)
 
 
 def stored_size(path: Path, key: Optional[bytes]) -> int:
@@ -107,14 +112,16 @@ def resolve_storage_path(rel_key: str) -> Path:
     return candidate
 
 
-def write_thumbnail_jpeg(image_bytes: bytes, target: Path, key: Optional[bytes], max_side: int = 480) -> bool:
+def write_thumbnail_jpeg(image: Union[bytes, BinaryIO], target: Path, key: Optional[bytes], max_side: int = 480) -> bool:
     """Best-effort thumbnail. Returns False if Pillow is not installed."""
     try:
         from PIL import Image  # type: ignore
     except Exception:
         return False
     try:
-        with Image.open(io.BytesIO(image_bytes)) as im:
+        if not isinstance(image, bytes):
+            image.seek(0)
+        with Image.open(io.BytesIO(image) if isinstance(image, bytes) else image) as im:
             im.thumbnail((max_side, max_side))
             if im.mode in ("RGBA", "P"):
                 im = im.convert("RGB")

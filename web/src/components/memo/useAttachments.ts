@@ -1,12 +1,15 @@
 // 첨부: 업로드해서 캐럿 위치에 마커 넣기, 편집 영역에 파일 떨어뜨리기, 첨부 패널 업로드·삭제,
 // 음성 녹음. Workbench 에서 분리.
 
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { Attachment } from "@/lib/api";
 import { api, getNoteOrCopy } from "@/lib/offlineApi";
+import { saveFile } from "@/lib/saveFile";
+import { rememberAttachment } from "./editorHydrate";
 import { buildAttachmentMarker, insertMarkerAtCursor } from "./editorInsert";
 import { hasModel } from "./transcribe/files";
-import { transcribe } from "./transcribe/transcribe";
+import { recoverRecordings } from "./recordingBackup";
+import { forget, transcribe } from "./transcribe/transcribe";
 import { useAudioRecorder } from "./useAudioRecorder";
 import type { EditorSession } from "./useEditorSession";
 
@@ -16,13 +19,14 @@ type Options = {
   /** 첨부 패널에서 올리거나 지운 뒤 노트를 다시 읽는다. */
   loadNote: (id: string) => Promise<void>;
   refreshUsage: () => Promise<void>;
+  reloadNotes: () => Promise<unknown>;
   askConfirm: (opts: { title: string; message: string; confirmLabel?: string }) => Promise<boolean>;
   handleApiError: (e: unknown) => void;
   setError: Dispatch<SetStateAction<string | null>>;
 };
 
 export function useAttachments(options: Options) {
-  const { token, session, loadNote, refreshUsage, askConfirm, handleApiError, setError } = options;
+  const { token, session, loadNote, refreshUsage, reloadNotes, askConfirm, handleApiError, setError } = options;
   const { activeNoteId, setActiveNote, editorViewRef, replaceEditorDoc } = session;
 
   async function handleUpload(files: FileList | null) {
@@ -46,6 +50,7 @@ export function useAttachments(options: Options) {
     if (!activeNoteId) return;
     try {
       const att = await api.uploadAttachment(token, activeNoteId, file);
+      rememberAttachment(att.id, file);
       insertMarkerAtCursor(editorViewRef.current, buildAttachmentMarker({ ...att }), at);
       // 첨부 패널이 새 항목을 보이게끔 활성 노트 메타만 다시 가져온다.
       try {
@@ -66,11 +71,26 @@ export function useAttachments(options: Options) {
   const audioRecorder = useAudioRecorder({
     onRecorded: async (file) => {
       const id = await uploadAndInsert(file);
-      if (id && editorViewRef.current && (await hasModel())) transcribe(editorViewRef.current, id);
+      if (id && editorViewRef.current && (await hasModel())) transcribe(editorViewRef.current, id, file);
+      return !!id;
     },
+    onLost: (file) => void saveFile(file, file.name).catch(handleApiError),
+    noteId: () => activeNoteId ?? undefined,
     onUnsupported: setError,
     onError: handleApiError,
   });
+
+  // 녹음하다 앱이 꺼졌으면 적어 둔 데까지 새 노트로 되살린다.
+  const onRecovered = useRef<(titles: string[]) => void>(() => undefined);
+  onRecovered.current = (titles) => {
+    void reloadNotes();
+    setError(`앱이 꺼지면서 끊긴 녹음을 '${titles.join("', '")}' 노트로 되살렸습니다.`);
+  };
+  useEffect(() => {
+    void recoverRecordings(token)
+      .then((titles) => titles.length > 0 && onRecovered.current(titles))
+      .catch(() => undefined);
+  }, [token]);
 
   async function handleDeleteAttachment(att: Attachment) {
     const ok = await askConfirm({
@@ -80,6 +100,7 @@ export function useAttachments(options: Options) {
     if (!ok) return;
     try {
       await api.deleteAttachment(token, att.id);
+      void forget(att.id);
       // 본문에 남은 마커 줄도 같이 지운다 (안 지우면 깨진 자리표시만 남는다).
       const view = editorViewRef.current;
       if (view) {
