@@ -87,7 +87,8 @@ function Widget { [W]::FindWindow([NullString]::Value, "Cloud Memo 위젯") }
 function Memo { [W]::FindWindow([NullString]::Value, "Cloud Memo") }
 function Seen($path) { (Get-Content $log) -contains $path }
 function App { Get-Process CloudMemo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $program } }
-function Quit { $e = [Threading.EventWaitHandle]::OpenExisting("Local\CloudMemo.Quit"); [void]$e.Set(); $e.Dispose(); WaitUntil { -not (App) } 20 }
+# 막 켜진 앱은 끝내라는 신호를 아직 만들지 않았을 수 있다.
+function Quit { $script:quitSignal = $null; [void](WaitUntil { [Threading.EventWaitHandle]::TryOpenExisting("Local\CloudMemo.Quit", [ref]$script:quitSignal) } 20); $e = $script:quitSignal; [void]$e.Set(); $e.Dispose(); WaitUntil { -not (App) } 20 }
 function RunKey { Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" }
 # node 가 실제 서버를 자식 프로세스로 띄우는 환경이 있어, 포트를 쥔 쪽을 끝낸다.
 function Stop-Server { Get-NetTCPConnection -LocalPort 8099 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force } }
