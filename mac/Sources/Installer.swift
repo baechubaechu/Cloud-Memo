@@ -93,7 +93,7 @@ enum Installer {
         // 경로는 글자 그대로 넘긴다. 셸이 풀어 읽지 않는다.
         let script = """
         pids=$1 app=$2 log=$3; shift 3; n=0
-        [ -n "$log" ] && exec >>"$log" 2>&1
+        [ -n "$log" ] && mkdir -p "${log%/*}" 2>/dev/null && : >>"$log" && exec >>"$log" 2>&1
         for pid in $pids; do while kill -0 "$pid" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; done
         for try in 1 2 3 4 5; do
           sleep 0.5

@@ -117,7 +117,9 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     private func showOwn(_ title: String, _ text: String, _ link: String) {
         note?.close()
         note = NotePanel(title: title, text: text) { [weak self] in self?.open(link) }
-        NSSound(named: "Glass")?.play()
+        // 소리는 화면과 다른 줄에서 낸다. 소리 장치에 따라 맥이 마이크를 써도 되는지 물으며 기다리게 할 때가 있어서,
+        // 그동안 앱이 멈추지 않게 한다 (인텔 시험 맥에서 그랬다).
+        DispatchQueue.global(qos: .userInitiated).async { NSSound(named: "Glass")?.play() }
     }
 
     private static func clock(_ at: Date) -> String {
