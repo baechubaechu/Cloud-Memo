@@ -85,16 +85,27 @@ enum Installer {
     }
 
     /// 적힌 프로그램들이 끝난 뒤에 앱을 켠다. 오래 끝나지 않으면 기다리지 않는다.
+    /// 막 끝난 앱을 바로 켜면 맥이 아직 켜져 있는 줄 알고 켜지 않을 때가 있다 (macOS 26 에서 업데이트 뒤에 그랬다).
+    /// 그래서 조금 쉬고, 새로 켜라고 하고(-n), 안 켜졌으면 몇 번 더 해 본다. 두 번 켜지면 나중 것이 스스로 끝난다.
     static func start(_ app: URL, after pids: [Int32], arguments: [String] = []) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         // 경로는 글자 그대로 넘긴다. 셸이 풀어 읽지 않는다.
         let script = """
-        pids=$1 app=$2; shift 2; n=0
+        pids=$1 app=$2 log=$3; shift 3; n=0
+        [ -n "$log" ] && exec >>"$log" 2>&1
         for pid in $pids; do while kill -0 "$pid" 2>/dev/null && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; done
-        exec /usr/bin/open "$app" --args "$@"
+        for try in 1 2 3 4 5; do
+          sleep 0.5
+          /usr/bin/open -n "$app" --args "$@" && sleep 2 && /usr/bin/pgrep -f "$app/Contents/MacOS/" >/dev/null && exit 0
+          echo "start: try $try did not start $app"
+        done
         """
-        process.arguments = ["-c", script, "sh", pids.map(String.init).joined(separator: " "), app.path] + arguments
+        var log = ""
+        #if TESTING
+        log = TestHook.folder.appendingPathComponent("start.txt").path
+        #endif
+        process.arguments = ["-c", script, "sh", pids.map(String.init).joined(separator: " "), app.path, log] + arguments
         try? process.run()
     }
 }

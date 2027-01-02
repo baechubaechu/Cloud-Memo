@@ -186,6 +186,9 @@ function clean() {
     check("dark is remembered for the widget only", now.widgetDark === true && now.dark === false);
     check("the page asks for the transparency", await until(() => seen("/told-transparency:0"), 10));
 
+    // 고치는 동안에는 줄여 돌린다: SMOKE_ONLY=update 면 설치한 뒤 바로 새 버전으로 간다.
+    const all = process.env.SMOKE_ONLY !== "update";
+    if (all) {
     // 3. 위젯: 투명도, 다른 창 위에 두기, 끌어 옮기기, 노트 열기.
     await page("widget", "document.querySelectorAll('button')[1].click()");
     check("the page changes the transparency", await until(async () => Math.abs((await windowOf("Cloud Memo 위젯")).alpha - 0.5) < 0.01, 5));
@@ -251,6 +254,7 @@ function clean() {
     check("widget remembers its place and transparency", !!again && again.x === moved.x && again.y === moved.y && Math.abs(again.alpha - 0.7) < 0.01);
     check("starts quietly at login", !(await windowOf("Cloud Memo")));
     check("does not remind twice", said("reminder\t").join("\n").split("지난 회의").length === 2);
+    }
 
     // 7. 새 버전. 서명이 맞지 않는 파일은 쓰지 않고, 맞는 파일은 창을 안 쓰는 동안 스스로 바꾼다.
     const signature = fs.readFileSync(path.join(OUT, "auto/signature"), "utf8").trim();
@@ -270,6 +274,7 @@ function clean() {
       && (await until(async () => !!(await windowOf("Cloud Memo 위젯")), 30)) && !(await windowOf("Cloud Memo")));
     await wait(3000);
     check("does not update again", pids().length === 1 && said("started\t99.0.0").length === 1);
+    for (const line of lines(path.join(HOOK, "start.txt"))) console.log(`      ${line}`);
 
     // 8. 옛 버전을 받아 열어도 되돌리지 않고, 설치된 앱의 창을 띄운다.
     const current = pids()[0];

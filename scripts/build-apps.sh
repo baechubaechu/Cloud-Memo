@@ -65,7 +65,7 @@ if want windows; then
 fi
 if want mac; then
   # The workflow leaves the commit it built from. Sign only a file that was built from the mac/ that is here now.
-  value() { grep "^$1=" "$apps/mac.txt" | cut -d= -f2-; }
+  value() { grep "^$1=" "$apps/mac.txt" | cut -d= -f2- || true; }   # the line is not there once the file is signed
   built=$(value commit)
   if [ -n "$built" ]; then
     git diff --quiet "$built" -- mac ':!mac/test' ':!mac/*.md' \
