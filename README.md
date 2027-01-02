@@ -93,6 +93,7 @@ docker compose up -d --build
 | `CORS_ORIGINS` | 허용 origin 콤마 목록. 와일드카드 금지 | localhost |
 | `NEXT_PUBLIC_API_URL` | 개발(next dev) 전용 — API 가 다른 포트일 때. 배포는 같은 주소의 `/api` 를 쓰므로 비워 둠 | (비움) |
 | `MAX_UPLOAD_MB` | 첨부파일 1개 최대 크기 | `25` |
+| `MAX_AUDIO_MB` | 녹음과 오디오 파일 1개 최대 크기 | `200` |
 | `DOMAIN` | Caddy가 잡을 호스트명. 진짜 도메인이면 자동 HTTPS | `localhost` |
 
 ## 운영/유틸 스크립트
