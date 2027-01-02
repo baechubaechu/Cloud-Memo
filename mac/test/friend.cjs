@@ -84,7 +84,7 @@ async function addTodo(value) {
     assert.equal(download.suggestedFilename(), "Cloud Memo.zip");
     zips[name] = path.join(OUT, `${name}.zip`);
     await download.saveAs(zips[name]);
-    await page.getByText("그래도 열기").waitFor();
+    await page.getByText("그래도 열기").first().waitFor();
     if (name === "webkit") { await page.screenshot({ path: path.join(OUT, "2-after-download.jpg"), quality: 60 }); shot("2-after-download", path.join(OUT, "2-after-download.jpg")); }
     await browser.close();
     ok(`${name}: the invite offers the Mac app and downloads it (${fs.statSync(zips[name]).size} bytes)`);

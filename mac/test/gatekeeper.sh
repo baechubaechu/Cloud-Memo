@@ -4,7 +4,7 @@
 set -u
 out=$(cd "$1" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
-pass='Gate-keeper-0102'
+pass='gatekeeper1234'
 shot() { screencapture -x -t jpg "$out/$1.jpg"; sips -Z 1400 -s formatOptions 45 "$out/$1.jpg" >/dev/null 2>&1; echo "SHOT $1 $(base64 -i "$out/$1.jpg" | tr -d '\n')"; }
 ui() { osascript "$here/ui.applescript" "$@" 2>&1 | cut -c1-300 | head -120; }
 state() {
@@ -68,7 +68,7 @@ for p in SecurityAgent coreautha "System Settings" CoreServicesUIAgent; do ui du
 
 echo "=== 4. an administrator's name and password"
 if ui dump CoreServicesUIAgent | grep -q "Move to Trash"; then echo "the question is still open: not typing"; else
-  gate key 48 shift; sleep 0.5; gate key 0 cmd; sleep 0.5; gate type gate; sleep 0.5; gate key 48; sleep 0.5; gate type "$pass"; sleep 1
+  gate key 48 shift; sleep 0.5; gate key 0 cmd; sleep 0.5; gate keys gate; sleep 0.5; gate key 48; sleep 0.5; gate keys "$pass"; sleep 1
   shot g4b-typed
   gate key 36
 fi

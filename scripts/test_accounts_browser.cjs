@@ -127,7 +127,7 @@ async function main() {
     assert.ok(zip.length > publishedZip.length && zip.subarray(0, 4096).equals(publishedZip.subarray(0, 4096)));
     assert.ok(zip.includes(Buffer.from("Cloud Memo.app/Contents/Resources/ko.lproj/locversion.plist")));
     assert.ok(zip.includes(Buffer.from(`<key>CloudMemoAddress</key><string>${new URL(link).origin}</string><key>CloudMemoInvite</key><string>${new URL(link).hash.slice("#invite=".length)}</string>`)));
-    await mac.getByText("그래도 열기").waitFor();
+    await mac.getByText("그래도 열기").first().waitFor();
     await shot(mac, "1e-mac-downloaded");
     await mac.context().close();
 
