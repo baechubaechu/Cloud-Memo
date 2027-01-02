@@ -58,3 +58,25 @@ jobs:
         with: { node-version: 22 }
       - run: mac/build.sh out/build --testing
       - run: mac/test/gatekeeper.sh out
+  # One-off: the same test as "Mac app" on a newer macOS and on an Intel Mac.
+  others:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          mkdir -p out
+          openssl genrsa -out out/key.pem 3072 2>/dev/null
+          key=$(openssl rsa -in out/key.pem -noout -modulus | cut -d= -f2 | xxd -r -p | base64 | tr -d '\n')
+          mac/build.sh out/build --testing --update-key "$key"
+          mac/build.sh out/older --testing --update-key "$key" --version 1.0.0
+          mac/build.sh out/auto --testing --update-key "$key" --version 99.0.0
+          openssl dgst -sha256 -sign out/key.pem out/auto/CloudMemo-mac.zip | base64 | tr -d '\n' > out/auto/signature
+          npm install --prefix out/ts --no-audit --no-fund --silent typescript@5
+      - run: node mac/test/smoke.cjs out

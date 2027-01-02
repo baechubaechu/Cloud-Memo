@@ -19,6 +19,7 @@ swiftc -O "$here/gate.swift" -o "$out/gate" && echo "screen $("$out/gate" size)"
 gate() { "$out/gate" "$@"; }
 # 맥의 암호를 묻는 창에 답할 수 있게, 이 시험용 맥에 암호를 아는 관리자를 하나 만든다.
 sudo sysadminctl -addUser gate -fullName Gate -password "$pass" -admin 2>&1 | tail -2
+sudo dseditgroup -o edit -a gate -t user admin; dseditgroup -o checkmember -m gate admin
 dscl . -authonly gate "$pass" && echo "password works"
 # 이름으로 단추를 찾아 그 자리를 누른다.
 tap() { local at; at=$(osascript "$here/ui.applescript" where "$1" "$2" 2>&1); echo "tap $2 in $1: ${at:-not found}"; case "$at" in [0-9]*) gate clickat $at; return 0 ;; esac; return 1; }
@@ -68,11 +69,16 @@ for p in SecurityAgent coreautha "System Settings" CoreServicesUIAgent; do ui du
 
 echo "=== 4. an administrator's name and password"
 if ui dump CoreServicesUIAgent | grep -q "Move to Trash"; then echo "the question is still open: not typing"; else
-  gate key 48 shift; sleep 0.5; gate key 0 cmd; sleep 0.5; gate keys gate; sleep 0.5; gate key 48; sleep 0.5; gate keys "$pass"; sleep 1
+  # 이름 칸에 암호를 먼저 쳐서 키가 맞게 들어가는지 그림으로 본다.
+  gate key 48 shift; sleep 0.5; gate key 0 cmd; sleep 0.5; gate keys "$pass"; sleep 0.5
+  shot g4a-keys-check
+  gate key 0 cmd; sleep 0.5; gate keys gate; sleep 0.5; gate key 48; sleep 0.5; gate keys "$pass"; sleep 1
   shot g4b-typed
-  gate key 36
+  gate click 0.556 0.556   # OK
 fi
 sleep 12
+log show --last 40s --style compact --predicate 'process == "coreautha" OR process == "coreauthd" OR process == "authd" OR process == "syspolicyd"' 2>/dev/null \
+  | grep -iE "fail|denied|deny|error|invalid|succe|allow|override|gate" | cut -c1-260 | tail -30
 shot g5-opened
 state "after the password"
 ls -d "/Applications/Cloud Memo.app" 2>&1
