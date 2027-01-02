@@ -1,0 +1,55 @@
+name: Guide pictures (temporary)
+on:
+  push:
+    branches: [claude/project-thread-cvphj1]
+jobs:
+  guide:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      DATABASE_URL: postgresql://postgres:root@127.0.0.1:5432/memo
+      JWT_SECRET: test-secret-test-secret-test-secret-0000
+      INITIAL_USER_EMAIL: admin@local
+      INITIAL_USER_PASSWORD: throwaway-1234
+      PYTHONUTF8: "1"
+      NEXT_PUBLIC_API_URL: ""
+      DAILY_TIMEZONE: UTC
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: api/requirements-dev.txt }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - shell: pwsh
+        run: |
+          Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service
+          $env:PGPASSWORD = "root"; & "$env:PGBIN\createdb.exe" -h 127.0.0.1 -U postgres -E UTF8 -T template0 memo
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - run: pip install -q -r api/requirements-dev.txt
+      - run: npm ci && npm run build
+        working-directory: web
+        shell: bash
+      - name: Korean Windows
+        timeout-minutes: 12
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $t = Get-Date; Install-Language ko-KR | Out-Null; "language $((Get-Date) - $t)"
+          Set-WinUILanguageOverride ko-KR; Set-WinUserLanguageList ko-KR -Force; Set-Culture ko-KR
+          foreach ($n in 'PreferredUILanguages','PreferredUILanguagesPending') { New-ItemProperty 'HKCU:\Control Panel\Desktop' $n -PropertyType MultiString -Value 'ko-KR' -Force | Out-Null }
+          New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Force | Out-Null
+          Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' EnableSmartScreen 1 -Type DWord
+          Set-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' ShellSmartScreenLevel Warn
+          Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' SmartScreenEnabled Warn
+          Stop-Process -Name explorer -Force; Start-Sleep 4; if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer }
+          Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.SystemInformation]::VirtualScreen
+      - shell: bash
+        run: |
+          mkdir -p uploads; export UPLOAD_DIR="$PWD/uploads"
+          (cd api && python -m alembic upgrade head && python -m app.bootstrap)
+          (cd api && python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > ../api.log 2>&1) &
+          node android/test/serve.cjs 3000 &
+          for i in $(seq 60); do curl -sf -m 2 http://localhost:3000/api/health && break; sleep 1; done
+          node desktop/test/guide.cjs; code=$?
+          grep -c Traceback api.log; tail -30 api.log | cut -c1-200
+          exit $code
