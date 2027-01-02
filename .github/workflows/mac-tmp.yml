@@ -1,0 +1,12 @@
+name: Mac build (temporary)
+on:
+  push:
+    branches: [claude/project-thread-cvphj1]
+    paths: ["mac/**", ".github/workflows/mac-tmp.yml"]
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: mac/compile.sh /tmp/CloudMemo 2>&1 | grep -E "error|warning" -A3 | head -80; ls -la /tmp/CloudMemo
