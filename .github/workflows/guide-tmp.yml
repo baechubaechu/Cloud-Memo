@@ -25,6 +25,7 @@ jobs:
           Get-Service postgresql* | Set-Service -StartupType Manual -PassThru | Start-Service
           $env:PGPASSWORD = "root"; & "$env:PGBIN\createdb.exe" -h 127.0.0.1 -U postgres -E UTF8 -T template0 memo
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','$t=Get-Date; Install-Language ko-KR -ExcludeFeatures *> C:\lang.txt; "done $((Get-Date)-$t)" | Out-File C:\lang-done.txt'
       - run: pip install -q -r api/requirements-dev.txt
       - run: npm ci && npm run build
         working-directory: web
@@ -34,7 +35,8 @@ jobs:
         continue-on-error: true
         shell: powershell
         run: |
-          $t = Get-Date; Install-Language ko-KR | Out-Null; "language $((Get-Date) - $t)"
+          foreach ($i in 1..100) { if (Test-Path C:\lang-done.txt) { break }; Start-Sleep 5 }
+          Get-Content C:\lang-done.txt, C:\lang.txt -ErrorAction SilentlyContinue | % { "language $_" }
           Set-WinUILanguageOverride ko-KR; Set-WinUserLanguageList ko-KR -Force; Set-Culture ko-KR
           foreach ($n in 'PreferredUILanguages','PreferredUILanguagesPending') { New-ItemProperty 'HKCU:\Control Panel\Desktop' $n -PropertyType MultiString -Value 'ko-KR' -Force | Out-Null }
           New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Force | Out-Null
