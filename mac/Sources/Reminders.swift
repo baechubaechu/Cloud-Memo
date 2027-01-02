@@ -23,6 +23,8 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     private var done: Set<String>
     private var received = false
     private var asked = false
+    /// 맥이 이 앱의 알림을 받아 주지 않는다. 그때는 앱이 직접 쪽지를 띄운다.
+    private var unavailable = false
     private var timer: Timer?
     private var note: NotePanel?
 
@@ -53,7 +55,13 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     private func ask() {
         if asked { return }
         asked = true
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            // 사용자가 거절한 것은 오류가 아니다. 오류는 맥이 이 앱의 알림을 받아 주지 않는 것.
+            DispatchQueue.main.async { self.unavailable = error != nil }
+            #if TESTING
+            TestHook.log("notifications\tgranted=\(granted)\t\(error.map { "\($0)" } ?? "no error")")
+            #endif
+        }
     }
 
     private static func read(_ line: Substring) -> Item? {
@@ -93,22 +101,30 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
         #endif
         UNUserNotificationCenter.current().getNotificationSettings { state in
             DispatchQueue.main.async {
+                #if TESTING
+                TestHook.log("shown\tstatus=\(state.authorizationStatus.rawValue)\tunavailable=\(self.unavailable)")
+                #endif
                 switch state.authorizationStatus {
-                case .denied: break
                 case .authorized, .provisional:
                     let content = UNMutableNotificationContent()
                     content.title = title
                     content.body = text
                     content.sound = .default
                     content.userInfo = ["link": link]
-                    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
-                default:
-                    self.note?.close()
-                    self.note = NotePanel(title: title, text: text) { [weak self] in self?.open(link) }
-                    NSSound(named: "Glass")?.play()
+                    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
+                        if error != nil { DispatchQueue.main.async { self.showOwn(title, text, link) } }
+                    }
+                case .denied where !self.unavailable: break
+                default: self.showOwn(title, text, link)
                 }
             }
         }
+    }
+
+    private func showOwn(_ title: String, _ text: String, _ link: String) {
+        note?.close()
+        note = NotePanel(title: title, text: text) { [weak self] in self?.open(link) }
+        NSSound(named: "Glass")?.play()
     }
 
     private static func clock(_ at: Date) -> String {

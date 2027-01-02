@@ -15,7 +15,11 @@ state() {
 }
 
 sw_vers -productVersion; spctl --status
-sudo dscl . -passwd /Users/runner "$pass" && echo "password set"
+swiftc -O "$here/gate.swift" -o "$out/gate" && echo "screen $("$out/gate" size)"
+gate() { "$out/gate" "$@"; }
+# 맥의 암호를 묻는 창에 답할 수 있게, 이 시험용 맥의 암호를 정한다.
+sudo sysadminctl -resetPasswordFor runner -newPassword "$pass" 2>&1 | tail -2
+dscl . -authonly runner "$pass" && echo "password works"
 mkdir -p "$out/apps"
 node "$here/../../desktop/test/server.cjs" "$out/requests.log" "$out/apps" &
 server=$!
@@ -39,29 +43,32 @@ open "$app" &
 sleep 8
 shot g1-blocked
 ui dump CoreServicesUIAgent
-echo "press Done: $(ui press CoreServicesUIAgent Done)"
-sleep 2
+r=$(ui press CoreServicesUIAgent Done); echo "press Done: $r"
+[ "$r" = pressed ] || { gate click 0.442 0.442; echo "clicked where Done is"; }
+sleep 3
+shot g1b-after-done
 state "after Done"
 
 echo "=== 2. System Settings > Privacy & Security"
 open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Security"
 sleep 8
+gate click 0.6 0.55 2>/dev/null; gate scroll -200; sleep 1; gate scroll -200; sleep 2
 shot g2-settings
-ui dump "System Settings" | grep -iE "window|open|cloud|block|security|anyway" | head -40
-echo "press Open Anyway: $(ui press "System Settings" "Open Anyway")"
+ui dump "System Settings" | grep -iE "window|elements|open|cloud|block|anyway|error" | head -40
+r=$(ui press "System Settings" "Open Anyway"); echo "press Open Anyway: $r"
 sleep 4
 shot g3-after-open-anyway
-for p in "System Settings" CoreServicesUIAgent SecurityAgent coreautha UserNotificationCenter; do ui dump "$p" | grep -vE "^  (static text|checkbox) \| (missing value)? \|" | grep -iE "window|not running|open|cloud|anyway|trash|done|cancel|password|text field|error" | head -25; done
+for p in "System Settings" CoreServicesUIAgent SecurityAgent coreautha UserNotificationCenter; do ui dump "$p" | grep -iE "window|elements|not running|open|cloud|anyway|trash|done|cancel|password|text field|error" | head -25; done
 
 echo "=== 3. the second question"
 for p in CoreServicesUIAgent "System Settings"; do r=$(ui press "$p" "Open Anyway"); echo "press Open Anyway in $p: $r"; [ "$r" = pressed ] && break; done
 sleep 4
 shot g4-password
-for p in SecurityAgent coreautha "System Settings" CoreServicesUIAgent; do ui dump "$p" | grep -iE "window|not running|password|text field|button|error" | head -20; done
+for p in SecurityAgent coreautha "System Settings" CoreServicesUIAgent; do ui dump "$p" | grep -iE "window|elements|not running|password|text field|button|error" | head -20; done
 
 echo "=== 4. the Mac's password"
-osascript -e 'tell application "System Events" to keystroke "'"$pass"'"' -e 'delay 0.5' -e 'tell application "System Events" to key code 36' 2>&1
-sleep 10
+gate type "$pass"; sleep 1; shot g4b-typed; gate key 36
+sleep 12
 shot g5-opened
 state "after the password"
 ls -d "/Applications/Cloud Memo.app" 2>&1

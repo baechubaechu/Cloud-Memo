@@ -143,8 +143,9 @@ async function addTodo(value) {
   await ask("app", { do: "ontop" });
 
   await until("알림", () => lines(path.join(HOOK, "log.txt")).some((line) => line.startsWith("reminder\t") && line.includes("약 먹기")), 200);
-  await wait(1500); shot("7-reminder");
-  console.log(`      ${lines(path.join(HOOK, "log.txt")).filter((line) => line.startsWith("reminder\t")).join("\n      ")}`);
+  await wait(2500); shot("7-reminder");
+  console.log(`      ${lines(path.join(HOOK, "log.txt")).filter((line) => /^(reminder|notifications|shown)\t/.test(line)).join("\n      ")}`);
+  console.log(`      windows: ${JSON.stringify(((await ask("app", { do: "windows" })) ?? []).map((w) => w.title))}`);
   ok("the app reminds at the time");
 
   // 5. 끝냈다 켜도 로그인이 남아 있다.

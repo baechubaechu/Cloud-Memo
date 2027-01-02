@@ -2,7 +2,7 @@ name: Friend on a Mac (temporary)
 on:
   push:
     branches: [claude/project-thread-2iggr6]
-    paths: [.github/workflows/mac-tmp.yml, mac/test/friend.cjs, mac/test/gatekeeper.sh, mac/test/ui.applescript]
+    paths: [.github/workflows/mac-tmp.yml, mac/test/friend.cjs, mac/test/gatekeeper.sh, mac/test/ui.applescript, mac/test/gate.swift, mac/Sources/**]
 permissions:
   contents: read
 jobs:
@@ -47,7 +47,7 @@ jobs:
           node android/test/serve.cjs 3000 &
           for i in $(seq 60); do curl -sf -m 2 http://localhost:3000/api/health && break; sleep 1; done
           node mac/test/friend.cjs; code=$?
-          grep -c Traceback api.log; tail -30 api.log | cut -c1-200
+          grep -c Traceback api.log || true; tail -30 api.log | cut -c1-200
           exit $code
   gatekeeper:
     runs-on: macos-15

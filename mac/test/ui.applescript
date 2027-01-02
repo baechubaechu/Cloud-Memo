@@ -14,10 +14,12 @@ on dump(procName)
 			repeat with w in windows
 				set report to report & procName & " window: " & (name of w as text) & linefeed
 				try
-					repeat with e in (entire contents of w)
+					set everything to entire contents of w
+					set report to report & "  " & (count of everything) & " elements" & linefeed
+					repeat with e in everything
 						try
 							set c to class of e as text
-							if c is in {"button", "static text", "text field", "checkbox", "sheet"} then
+							if c is not in {"group", "scroll area", "image", "UI element", "splitter group", "scroll bar", "value indicator", "row", "column", "table", "outline", "list", "toolbar", "splitter"} then
 								set n to ""
 								try
 									set n to name of e as text
@@ -50,7 +52,7 @@ on press(procName, wanted)
 			repeat with w in windows
 				repeat with e in (entire contents of w)
 					try
-						if (class of e as text) is "button" then
+						if (class of e as text) is in {"button", "UI element", "group", "static text"} then
 							set n to ""
 							try
 								set n to name of e as text

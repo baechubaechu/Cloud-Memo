@@ -3,7 +3,6 @@
 
 import { parseChecklistLine } from "./markdown";
 import type { Folder, NoteDetail, NoteListItem, OverlayStroke } from "@/lib/api";
-import { inMacApp } from "@/lib/desktopApp";
 import { findMatches, searchText } from "./searchText";
 import type { ListMode, TodoPanelItem } from "./workbenchTypes";
 
@@ -127,6 +126,7 @@ export function buildOfflineNoteList(
 /** Ctrl+N 은 설치한 앱 창에서만 페이지까지 온다. 브라우저 탭에서는 브라우저가 새 창을 연다. 맥 앱에서는 ⌘N. */
 export function newNoteShortcut(): string | undefined {
   if (typeof window === "undefined") return undefined;
-  if (inMacApp()) return "⌘N";
-  return window.chrome?.webview || window.matchMedia("(display-mode: standalone)").matches ? "Ctrl+N" : undefined;
+  // 맥 앱인지는 @/lib/desktopApp 의 inMacApp 과 같게 본다 (이 파일은 화면 없이 도는 시험이 읽어서 가져다 쓰지 않는다).
+  if (window.chrome?.webview) return /Macintosh/.test(navigator.userAgent) ? "⌘N" : "Ctrl+N";
+  return window.matchMedia("(display-mode: standalone)").matches ? "Ctrl+N" : undefined;
 }

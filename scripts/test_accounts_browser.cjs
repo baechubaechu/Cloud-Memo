@@ -114,6 +114,23 @@ async function main() {
     await pc.getByRole("button", { name: "브라우저에서 시작하기" }).click();
     await pc.getByRole("button", { name: "시작하기", exact: true }).waitFor();
 
+    // 맥의 브라우저에서도 같다. 받은 앱 안에 주소와 초대를 적은 쪽지가 들어 있다 (mac/Sources/StartNote.swift).
+    const mac = await open({ userAgent: devices["Desktop Safari"].userAgent, viewport: { width: 1200, height: 800 } });
+    assert.match(devices["Desktop Safari"].userAgent, /Macintosh/);
+    await mac.goto(link, { waitUntil: "networkidle" });
+    await mac.getByText("이 맥에서 어떻게 쓸지 골라 주세요.").waitFor();
+    assert.equal(await mac.locator('input[type="password"]').count(), 0);
+    const [macDownload] = await Promise.all([mac.waitForEvent("download"), mac.getByRole("button", { name: "맥 앱 받기" }).click()]);
+    assert.equal(macDownload.suggestedFilename(), "Cloud Memo.zip");
+    const zip = fs.readFileSync(await macDownload.path());
+    const publishedZip = fs.readFileSync(path.join(__dirname, "../web/public/apps/CloudMemo-mac.zip"));
+    assert.ok(zip.length > publishedZip.length && zip.subarray(0, 4096).equals(publishedZip.subarray(0, 4096)));
+    assert.ok(zip.includes(Buffer.from("Cloud Memo.app/Contents/Resources/ko.lproj/locversion.plist")));
+    assert.ok(zip.includes(Buffer.from(`<key>CloudMemoAddress</key><string>${new URL(link).origin}</string><key>CloudMemoInvite</key><string>${new URL(link).hash.slice("#invite=".length)}</string>`)));
+    await mac.getByText("그래도 열기").waitFor();
+    await shot(mac, "1e-mac-downloaded");
+    await mac.context().close();
+
     // 폰에서 링크를 열어 비밀번호만 정한다.
     const phone = await open({ ...devices["iPhone 13"], defaultBrowserType: undefined });
     await phone.goto(link, { waitUntil: "networkidle" });
