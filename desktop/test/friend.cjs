@@ -40,6 +40,8 @@ async function call(token, url, method = "GET", body) {
   await browser.close();
   ok("browser offers the app and downloads it");
 
+  // 관리자로 도는 시험 환경에서는 환경 변수를 듣지 않아 정책으로도 적는다.
+  PS(`foreach ($root in 'HKLM:','HKCU:') { $k="$root\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments"; New-Item $k -Force | Out-Null; Set-ItemProperty $k 'CloudMemo.exe' '--remote-debugging-port=9222 --remote-allow-origins=*' }`);
   spawn(exe, { detached: true, stdio: "ignore", env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" } });
   const app = await until("앱의 화면", () => chromium.connectOverCDP("http://127.0.0.1:9222"), 90);
   const pages = () => app.contexts().flatMap((c) => c.pages());
@@ -92,4 +94,4 @@ async function call(token, url, method = "GET", body) {
   ok("notes are encrypted in the database");
   console.log("FRIEND PASSED");
   process.exit(0);
-})().catch((error) => { console.log("FRIEND FAILED", error); try { desktop("failed"); } catch {} process.exit(1); });
+})().catch((error) => { console.log("FRIEND FAILED", error); try { console.log(PS("Get-CimInstance Win32_Process -Filter \"name='msedgewebview2.exe'\" | select -First 1 -Expand CommandLine").slice(0, 1500)); } catch {} try { desktop("failed"); } catch {} process.exit(1); });
