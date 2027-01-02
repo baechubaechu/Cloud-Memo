@@ -285,6 +285,7 @@ try {
   [void](Start-Process $setup -PassThru).WaitForExit(20000)
   Check "opens a second invite in the running app" ((WaitUntil { Seen "/invited-second-invite-0123456789" } 20) -and (App).Id -eq $before)
   Check "an invite is opened only once" ((WaitUntil { Seen "/ready-memo" } 20) -and -not (Test-Path (Join-Path $data "invite.txt")))
+  Start-Sleep 4 # 창만 부르고 끝나는 두 번째 실행은 3초쯤 기다린다. 그 사이에 끝내면 이어서 켜진다.
 
   # 켜 둔 채로 새 버전을 덮어쓴다. 사용자가 지운 바로 가기는 되살리지 않고, 바탕화면에 둔 옛 파일은 새것으로 바꾼다.
   Remove-Item $icon; Copy-Item $Newer $setup -Force; $latest = (Get-Item $Newer).VersionInfo.FileVersion
