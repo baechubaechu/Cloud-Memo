@@ -201,6 +201,7 @@ function clean() {
     const mouse = path.join(OUT, "mouse");
     const compiled = run("swiftc", "-O", path.join(__dirname, "mouse.swift"), "-o", mouse);
     if (compiled.status !== 0) console.log(compiled.stderr);
+    await until(async () => !(await windowOf("Cloud Memo 알림")), 20); // 알림 쪽지가 같은 구석에 12초 떠 있다
     await app("ontop"); // 시험 환경의 다른 창에 가리지 않게 잠깐 위로
     widget = await windowOf("Cloud Memo 위젯");
     const top = now.screen - (widget.y + widget.height);

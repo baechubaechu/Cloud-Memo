@@ -58,16 +58,20 @@ sleep 4
 shot g3-after-open-anyway
 for p in "System Settings" CoreServicesUIAgent SecurityAgent coreautha; do ui dump "$p" | grep -iE "window|elements|not running|open|cloud|anyway|trash|done|cancel|password|text field|error" | head -25; done
 
-echo "=== 3. the second question"
-tap CoreServicesUIAgent "Open Anyway" || tap "System Settings" "Open Anyway" || echo "no second Open Anyway"
+echo "=== 3. the second question: Open Anyway is the middle button, Move to Trash is the default one"
+gate click 0.5 0.491
 sleep 5
 shot g4-password
-for p in SecurityAgent coreautha "System Settings" CoreServicesUIAgent; do ui dump "$p" | grep -iE "window|elements|not running|password|name|text field|button|error" | head -20; done
+osascript -e 'tell application "System Events" to get name of every process whose visible is true' 2>&1 | cut -c1-300
+ps -axo comm | grep -iE "SecurityAgent|coreauth|LocalAuth|authorizationhost" | sort -u
+for p in SecurityAgent coreautha "System Settings" CoreServicesUIAgent; do ui dump "$p" | grep -iE "window|elements|not running|password|name|text field|button \\| [A-Z]|error" | head -20; done
 
 echo "=== 4. an administrator's name and password"
-gate key 48 shift; sleep 0.5; gate key 0 cmd; sleep 0.5; gate type gate; sleep 0.5; gate key 48; sleep 0.5; gate type "$pass"; sleep 1
-shot g4b-typed
-gate key 36
+if ui dump CoreServicesUIAgent | grep -q "Move to Trash"; then echo "the question is still open: not typing"; else
+  gate key 48 shift; sleep 0.5; gate key 0 cmd; sleep 0.5; gate type gate; sleep 0.5; gate key 48; sleep 0.5; gate type "$pass"; sleep 1
+  shot g4b-typed
+  gate key 36
+fi
 sleep 12
 shot g5-opened
 state "after the password"
