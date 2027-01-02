@@ -7,11 +7,11 @@ import { useAuth } from "@/app/providers";
 import { inviteLink, MIN_PASSWORD } from "@/lib/account";
 import { ApiError, api, type Account, type Me } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
-import { canInstallWindowsApp } from "@/lib/windowsApp";
+import { desktopAppKind } from "@/lib/desktopApp";
 import { IconX } from "./Icons";
 import { RecoveryCode } from "./RecoveryCode";
 import { WidgetToggle } from "./WidgetToggle";
-import { WindowsApp } from "./WindowsApp";
+import { DesktopApp } from "./DesktopApp";
 import { useModalDialog } from "./useModalDialog";
 import { formatBytes } from "./utils";
 
@@ -51,6 +51,7 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
   const [mustReconnect, setMustReconnect] = useState<string[]>([]);
   const [recoveryCode, setRecoveryCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const desktop = typeof window === "undefined" ? null : desktopAppKind();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const dialogRef = useModalDialog(onClose, busy);
@@ -255,11 +256,11 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
             </section>
           ) : null}
           <WidgetToggle />
-          {canInstallWindowsApp() ? (
-            <section aria-labelledby="account-windows">
-              <h3 id="account-windows" className="text-sm font-semibold">PC 앱</h3>
-              <p className="mb-2 mt-1 text-xs leading-5 text-ink-900/65">바탕화면 위젯과 할 일 알림이 있는 Windows 앱입니다. 새 버전은 앱이 스스로 받습니다.</p>
-              <WindowsApp className={PLAIN} />
+          {desktop ? (
+            <section aria-labelledby="account-desktop-app">
+              <h3 id="account-desktop-app" className="text-sm font-semibold">{desktop === "mac" ? "맥 앱" : "PC 앱"}</h3>
+              <p className="mb-2 mt-1 text-xs leading-5 text-ink-900/65">바탕화면 위젯과 할 일 알림이 있는 {desktop === "mac" ? "맥" : "Windows"} 앱입니다. 새 버전은 앱이 스스로 받습니다.</p>
+              <DesktopApp kind={desktop} className={PLAIN} />
             </section>
           ) : null}
           <section aria-labelledby="account-password">

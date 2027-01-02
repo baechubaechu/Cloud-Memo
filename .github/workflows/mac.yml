@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [claude/project-thread-2iggr6]
-    paths: ["mac/**", ".github/workflows/mac.yml"]
+    paths: ["mac/**", ".github/workflows/mac.yml", "desktop/test/server.cjs", "web/src/lib/macApp.ts"]
 
 jobs:
   mac:
@@ -14,8 +14,18 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the versions the test goes through, trusting a key made just for this run
         run: |
-          sw_vers; xcodebuild -version; swiftc --version
-          mac/build.sh out/build --testing 2>&1 | grep -v "^$" | tail -150
-          ls -la out/build; codesign -dvvv "out/build/Cloud Memo.app" 2>&1 | head -20
+          mkdir -p out
+          openssl genrsa -out out/key.pem 3072 2>/dev/null
+          key=$(openssl rsa -in out/key.pem -noout -modulus | cut -d= -f2 | xxd -r -p | base64 | tr -d '\n')
+          mac/build.sh out/build --testing --update-key "$key"
+          mac/build.sh out/older --testing --update-key "$key" --version 1.0.0
+          mac/build.sh out/auto --testing --update-key "$key" --version 99.0.0
+          openssl dgst -sha256 -sign out/key.pem out/auto/CloudMemo-mac.zip | base64 | tr -d '\n' > out/auto/signature
+          npm install --prefix out/ts --no-audit --no-fund --silent typescript@5
+      - name: Install and use it on a real Mac
+        run: node mac/test/smoke.cjs out

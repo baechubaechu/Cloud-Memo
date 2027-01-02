@@ -7,9 +7,9 @@ import { api, ApiError } from "@/lib/api";
 import { afterLoginPath, isWidgetLogin } from "@/lib/appLinks";
 import { useAuth } from "@/app/providers";
 import { offlineStore } from "@/lib/offlineStore";
-import { canInstallWindowsApp } from "@/lib/windowsApp";
+import { desktopAppKind } from "@/lib/desktopApp";
 import { RecoveryCode } from "@/components/memo/RecoveryCode";
-import { WindowsApp } from "@/components/memo/WindowsApp";
+import { DesktopApp } from "@/components/memo/DesktopApp";
 import { clearRecent } from "@/components/memo/quickOpenIndex";
 import { clearStoredTabs } from "@/components/memo/useNoteTabs";
 
@@ -226,8 +226,10 @@ export default function LoginPage() {
 
   // dev 전용 UI 노출 여부 — 마운트 이후에만 true가 될 수 있음 → SSR/CSR 일관성 보장
   const showDevBanner = mounted && DEV_AUTOLOGIN;
-  const windowsBrowser = mounted && canInstallWindowsApp();
-  const choosing = windowsBrowser && !inBrowser && !!invite?.name && !invite.needsCode;
+  // Windows 나 맥의 브라우저에서는 설치형 앱을 받을 수 있다.
+  const desktop = mounted ? desktopAppKind() : null;
+  const computer = desktop === "mac" ? "맥" : "PC";
+  const choosing = !!desktop && !inBrowser && !!invite?.name && !invite.needsCode;
   // 앱의 위젯은 메모 창과 로그인을 같이 쓴다. 로그인 칸을 두 곳에 띄우지 않는다.
   const inWidget = mounted && !token && !!window.chrome?.webview && isWidgetLogin(window.location.search);
 
@@ -241,7 +243,7 @@ export default function LoginPage() {
           </h1>
           <p className="text-sm text-ink-900/60">
             {invite
-              ? recovery ? "시작하기 전에 하나만 보관해 주세요." : choosing ? "이 PC에서 어떻게 쓸지 골라 주세요." : invite.name ? (invite.needsCode ? "새 비밀번호를 정해 주세요." : "앞으로 쓸 비밀번호를 정하면 바로 시작합니다.") : error ? "" : "링크를 확인하고 있습니다."
+              ? recovery ? "시작하기 전에 하나만 보관해 주세요." : choosing ? `이 ${computer}에서 어떻게 쓸지 골라 주세요.` : invite.name ? (invite.needsCode ? "새 비밀번호를 정해 주세요." : "앞으로 쓸 비밀번호를 정하면 바로 시작합니다.") : error ? "" : "링크를 확인하고 있습니다."
               : inWidget ? "메모 창에서 로그인하면 여기에 오늘 할 일이 나옵니다." : needsUnlock ? "이 기기에 보관한 노트를 열려면 비밀번호를 입력하세요." : "이름과 비밀번호를 입력하세요."}
           </p>
           {invite?.name && token && !recovery && !choosing ? (
@@ -288,10 +290,10 @@ export default function LoginPage() {
         ) : inWidget ? (
           // 새 창으로 여는 주소는 앱의 메모 창이 받는다.
           <button type="button" className={`${BUTTON} bg-ink-900 text-white hover:bg-black`} onClick={() => window.open("/memo", "_blank", "noopener")}>메모 창 열기</button>
-        ) : choosing ? (
+        ) : choosing && desktop ? (
           <div className="space-y-3">
-            <p className="text-sm leading-6 text-ink-900/75">PC 앱에는 바탕화면 위젯과 할 일 알림이 있습니다. 비밀번호는 앱을 연 뒤에 정합니다.</p>
-            <WindowsApp invite={invite?.token} className={`${BUTTON} bg-ink-900 text-white hover:bg-black`} />
+            <p className="text-sm leading-6 text-ink-900/75">{computer} 앱에는 바탕화면 위젯과 할 일 알림이 있습니다. 비밀번호는 앱을 연 뒤에 정합니다.</p>
+            <DesktopApp kind={desktop} invite={invite?.token} className={`${BUTTON} bg-ink-900 text-white hover:bg-black`} />
             <button type="button" className={`${BUTTON} border border-ink-900/20 hover:bg-black/5`} onClick={() => setInBrowser(true)}>브라우저에서 시작하기</button>
           </div>
         ) : (
@@ -345,10 +347,10 @@ export default function LoginPage() {
             </button>
           </form>
         )}
-        {windowsBrowser && !invite ? (
+        {desktop && !invite ? (
           <div className="mt-6 border-t border-ink-900/10 pt-4">
-            <p className="pb-3 text-xs text-ink-900/60">바탕화면 위젯과 할 일 알림은 PC 앱에 있습니다.</p>
-            <WindowsApp className={`${BUTTON} border border-ink-900/20 hover:bg-black/5`} />
+            <p className="pb-3 text-xs text-ink-900/60">바탕화면 위젯과 할 일 알림은 {computer} 앱에 있습니다.</p>
+            <DesktopApp kind={desktop} className={`${BUTTON} border border-ink-900/20 hover:bg-black/5`} />
           </div>
         ) : null}
       </div>

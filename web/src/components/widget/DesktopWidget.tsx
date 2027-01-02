@@ -239,8 +239,8 @@ export function DesktopWidget({ token, onUnauthorized }: { token: string; onUnau
 
   return (
     <main className="flex h-dvh select-none flex-col overflow-hidden bg-paper text-ink-900">
-      {/* Windows 앱에서는 이 줄을 끌어 창을 옮긴다. */}
-      <header className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3 [-webkit-app-region:drag] [app-region:drag]">
+      {/* 앱에서는 이 줄을 끌어 창을 옮긴다. Windows 앱은 app-region 을, 맥 앱은 data-window-drag 를 본다. */}
+      <header data-window-drag className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-3 [-webkit-app-region:drag] [app-region:drag]">
         <h1 className="flex-1 whitespace-nowrap text-[17px] font-semibold tracking-tight">
           {now.getMonth() + 1}월 {now.getDate()}일 <span className="font-normal text-ink-900/65">{WEEKDAYS[now.getDay()]}요일</span>
         </h1>

@@ -13,7 +13,7 @@ const listeners = new Set<() => void>();
 
 declare global {
   interface Window {
-    /** Windows 앱(WebView2) 안에서만 있다. */
+    /** Windows 앱(WebView2)과 맥 앱 안에서만 있다. 맥 앱은 같은 모양을 흉내 낸다 (mac/Sources/MemoView.swift). */
     chrome?: {
       webview?: {
         postMessage: (message: unknown) => void;

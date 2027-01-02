@@ -1,10 +1,11 @@
 // 시험용 가짜 메모 앱. 받은 요청의 주소를 한 줄씩 파일에 적는다. 화면이 하는 일도 요청으로 알린다.
+// Windows 앱의 시험(smoke.ps1)과 맥 앱의 시험(mac/test/smoke.cjs)이 같이 쓴다.
 const fs = require("node:fs");
 const [, , log, apps] = process.argv; // apps: 새 버전 파일을 두는 폴더 (서버의 /apps/)
 const style = `<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;font:16px sans-serif;color:#fff}
 header{height:60px;-webkit-app-region:drag;app-region:drag;background:#054}button{display:block;width:100%;height:100px}</style>`;
 const pages = {
-  "/widget": `${style}<body style="background:#0a7f5a"><header>drag</header>
+  "/widget": `${style}<body style="background:#0a7f5a"><header data-window-drag>drag</header>
 <button onclick="window.open('/memo?today=1','_blank','noopener')">open</button>
 <button style="height:40px" onclick="for(const end of ['',':save'])chrome.webview.postMessage('transparency:50'+end)">half</button>
 <script>chrome.webview.addEventListener("message",(e)=>fetch("/told-"+e.data));localStorage.setItem("login","widget");addEventListener("load",()=>{chrome.webview.postMessage("theme:dark");chrome.webview.postMessage("transparency?");

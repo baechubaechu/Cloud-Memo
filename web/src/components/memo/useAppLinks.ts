@@ -1,7 +1,7 @@
 // 앱 바깥에서 온 부탁을 받는다.
 // - 주소(/memo?note=, ?today=1, ?new=1, ?day=, ?link=): 처음 열 때 한 번. 노트는 탭 상태가 이미 골라 놓았고(./useNoteTabs), 오늘
 //   노트는 폴더와 템플릿 설정을 읽은 뒤에 연다. 새로고침할 때 또 열지 않게 주소는 지운다.
-// - window.cloudMemoHost: Windows 앱(desktop/)과 안드로이드 앱(android/)이 떠 있는 화면을 새로 열지 않고 노트를 옮기거나
+// - window.cloudMemoHost: Windows 앱(desktop/), 맥 앱(mac/), 안드로이드 앱(android/)이 떠 있는 화면을 새로 열지 않고 노트를 옮기거나
 //   저장시킨다. 안드로이드 앱은 뒤로 가기 단추를 눌렀을 때 back() 으로 열린 창부터 닫게 한다.
 
 import { useEffect, useRef } from "react";

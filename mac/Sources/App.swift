@@ -384,19 +384,23 @@ extension App {
         case "ontop": toggleOnTop()
         case "login": toggleLogin()
         case "today": openToday()
+        case "close": main?.performClose(nil)
+        case "quit": DispatchQueue.main.async { NSApp.terminate(nil) }
         case "slide":
             settings.transparency = 30
             widget?.setTransparency(30)
         case "windows":
             return NSApp.windows.filter(\.isVisible).map { window -> [String: Any] in
                 ["title": window.title, "level": window.level.rawValue, "alpha": Double(window.alphaValue), "key": window.isKeyWindow,
-                 "x": Double(window.frame.minX), "y": Double(window.frame.minY), "width": Double(window.frame.width), "mini": window.isMiniaturized]
+                 "x": Double(window.frame.minX), "y": Double(window.frame.minY), "width": Double(window.frame.width),
+                 "height": Double(window.frame.height), "mini": window.isMiniaturized]
             }
         case "state":
             return ["version": Installer.version, "path": Bundle.main.bundlePath, "address": settings.address?.absoluteString ?? "",
                     "widget": settings.showWidget, "dark": settings.dark, "widgetDark": settings.widgetDark,
                     "transparency": settings.transparency, "login": LoginItem.isOn, "active": NSApp.isActive,
-                    "desktopLevel": Int(CGWindowLevelForKey(.desktopIconWindow)) + 1]
+                    "desktopLevel": Int(CGWindowLevelForKey(.desktopIconWindow)) + 1, "reminded": settings.reminded.count,
+                    "screen": Double(NSScreen.screens.first?.frame.height ?? 0), "pid": Int(ProcessInfo.processInfo.processIdentifier)]
         default: return nil
         }
         return true

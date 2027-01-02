@@ -7,8 +7,9 @@
 #   --update-key  public key that signs new versions. Default: the one the Windows app trusts (desktop/CloudMemo.csproj)
 #   --testing     include the test hook (mac/Sources/TestHook.swift)
 set -euo pipefail
+mkdir -p "$1"
+out=$(cd "$1" && pwd); shift
 cd "$(dirname "$0")"
-out=$1; shift
 now=$(date +%s)
 version="1.$((now / 86400 - 18262)).$((now % 86400 / 60))"   # days since 2020-01-01, minute of the day (UTC)
 key=$(sed -n 's|.*<UpdateKey[^>]*>\([^<]*\)<.*|\1|p' ../desktop/CloudMemo.csproj)
@@ -23,7 +24,6 @@ done
 [ -n "$key" ] || { echo "no update key" >&2; exit 1; }
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-mkdir -p "$out"
 app="$out/Cloud Memo.app"
 rm -rf "$app" "$out/CloudMemo-mac.zip"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/ko.lproj"

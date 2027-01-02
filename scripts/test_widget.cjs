@@ -74,6 +74,39 @@ const { startNote } = load("lib/windowsApp");
 assert.equal(startNote("https://memo.example.org", "abc"), "\r\nCloudMemoStart\r\naddress=https://memo.example.org\r\ninvite=abc\r\n");
 assert.equal(startNote("https://memo.example.org"), "\r\nCloudMemoStart\r\naddress=https://memo.example.org\r\n");
 
+// 받는 맥 앱에 넣는 쪽지 (mac/Sources/StartNote.swift). zip 에 파일 하나를 더하고, 있던 내용은 그대로 둔다.
+const mac = load("lib/macApp");
+assert.equal(mac.startNote("https://memo.example.org", "a<b"),
+  '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CloudMemoAddress</key><string>https://memo.example.org</string><key>CloudMemoInvite</key><string>a&lt;b</string></dict></plist>\n');
+assert.ok(!mac.startNote("https://memo.example.org").includes("Invite"));
+{
+  const empty = new Uint8Array(22);
+  empty.set([0x50, 0x4b, 5, 6]);
+  const one = mac.addToZip(empty, "a/first.txt", new TextEncoder().encode("hello"));
+  const two = mac.addToZip(one, mac.START_NOTE_PATH, new TextEncoder().encode("note"));
+  const view = new DataView(two.buffer, two.byteOffset, two.byteLength);
+  const end = two.length - 22;
+  assert.equal(view.getUint32(end, true), 0x06054b50);
+  assert.equal(view.getUint16(end + 10, true), 2);
+  const listAt = view.getUint32(end + 16, true);
+  assert.equal(listAt + view.getUint32(end + 12, true), end, "목록이 끝까지 이어진다");
+  // 첫 파일은 자리도 내용도 그대로다.
+  assert.ok(Buffer.from(two.subarray(0, 30 + 11 + 5)).equals(Buffer.from(one.subarray(0, 30 + 11 + 5))));
+  const names = [];
+  for (let at = listAt; at < end; ) {
+    assert.equal(view.getUint32(at, true), 0x02014b50);
+    const [size, length, fileAt] = [view.getUint32(at + 24, true), view.getUint16(at + 28, true), view.getUint32(at + 42, true)];
+    const name = Buffer.from(two.subarray(at + 46, at + 46 + length)).toString();
+    assert.equal(view.getUint32(fileAt, true), 0x04034b50);
+    assert.equal(Buffer.from(two.subarray(fileAt + 30, fileAt + 30 + length)).toString(), name);
+    names.push(`${name}=${Buffer.from(two.subarray(fileAt + 30 + length, fileAt + 30 + length + size))}`);
+    at += 46 + length;
+  }
+  assert.deepEqual(names, ["a/first.txt=hello", `${mac.START_NOTE_PATH}=note`]);
+  assert.equal(view.getUint32(listAt + 16, true), 0x3610a686, "CRC-32 of hello");
+  assert.throws(() => mac.addToZip(new Uint8Array(30), "x", new Uint8Array(1)));
+}
+
 // 앱이 알려 주는 투명도 (desktop/WidgetForm.cs). 다른 말은 듣지 않는다.
 const { transparencyFrom } = load("components/widget/transparencyMessage");
 assert.equal(transparencyFrom("transparency:35"), 35);

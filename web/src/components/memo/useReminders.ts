@@ -1,4 +1,4 @@
-// 시각을 적은 할 일(docs/TODOS.md)을 Windows 앱에 넘긴다. 제시간에 알리는 것은 앱이 한다(desktop/Reminders.cs).
+// 시각을 적은 할 일(docs/TODOS.md)을 Windows 앱과 맥 앱에 넘긴다. 제시간에 알리는 것은 앱이 한다(desktop/Reminders.cs, mac/Sources/Reminders.swift).
 // 메모 창과 위젯 중 떠 있는 쪽이 넘기고, 둘 다 넘겨도 앱이 한 번만 알린다. 안드로이드 앱은 서버에서 직접 읽는다.
 
 import { useEffect } from "react";

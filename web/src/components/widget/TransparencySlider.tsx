@@ -1,5 +1,5 @@
 "use client";
-// 위젯 투명도 막대. 창을 비치게 하는 것은 Windows 앱이라 (desktop/WidgetForm.cs) 값도 앱이 기억한다.
+// 위젯 투명도 막대. 창을 비치게 하는 것은 Windows 앱(desktop/WidgetForm.cs)이나 맥 앱(mac/Sources/Windows.swift)이라 값도 앱이 기억한다.
 // 화면은 지금 값을 물어보고, 앱이 답할 때만 막대를 보인다. 브라우저나 옛 버전의 앱에서는 나오지 않는다.
 
 import { useEffect, useRef, useState } from "react";

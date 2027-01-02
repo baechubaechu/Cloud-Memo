@@ -1,8 +1,9 @@
 "use client";
-// 계정 창의 "바탕화면 위젯" 칸. 위젯을 띄우는 것은 Windows 앱이라 (desktop/App.cs) 켜져 있는지 물어보고,
-// 앱이 답할 때만 보인다. 브라우저, 폰, 옛 버전의 앱에서는 나오지 않는다.
+// 계정 창의 "바탕화면 위젯" 칸. 위젯을 띄우는 것은 Windows 앱(desktop/App.cs)이나 맥 앱(mac/Sources/App.swift)이라
+// 켜져 있는지 물어보고, 앱이 답할 때만 보인다. 브라우저, 폰, 옛 버전의 앱에서는 나오지 않는다.
 
 import { useEffect, useState } from "react";
+import { inMacApp } from "@/lib/desktopApp";
 
 export function WidgetToggle() {
   const [on, setOn] = useState<boolean | null>(null);
@@ -28,7 +29,9 @@ export function WidgetToggle() {
           onChange={(event) => window.chrome?.webview?.postMessage(event.target.checked ? "widget:on" : "widget:off")} />
         바탕화면에 달력과 오늘 할 일 띄우기
       </label>
-      <p className="mt-1 text-xs leading-5 text-ink-900/65">다른 창 뒤에 있습니다. <kbd>Win+D</kbd>를 누르면 바탕화면이 보입니다.</p>
+      <p className="mt-1 text-xs leading-5 text-ink-900/65">
+        다른 창 뒤에 있습니다. {inMacApp() ? "바탕화면의 빈 곳을 누르면 보입니다." : <><kbd>Win+D</kbd>를 누르면 바탕화면이 보입니다.</>}
+      </p>
     </section>
   );
 }
