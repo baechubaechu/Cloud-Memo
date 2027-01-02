@@ -39,6 +39,7 @@ macOS 12 이상, 애플 실리콘과 인텔 둘 다. 설정은 `defaults read ap
 ```
 mac/build.sh out/build                      # out/build/Cloud Memo.app 과 CloudMemo-mac.zip
 node mac/test/smoke.cjs out                 # GitHub Actions 의 "Mac app" 이 하는 일. 준비는 .github/workflows/mac.yml 에 있다
+SMOKE_ONLY=update node mac/test/smoke.cjs out   # 설치와 새 버전으로 바뀌는 것만 (고치는 동안)
 ```
 
 시험은 응용 프로그램 폴더에 설치하고 마지막에 지우므로 쓰던 맥에서는 돌리지 않는다. GitHub Actions 의 "Mac app" 은 서버에 올리기
@@ -53,6 +54,10 @@ Windows 앱과 같다 ([desktop/README.md](../desktop/README.md)). 화면은 `wi
 - PDF 로 내보내기: 화면이 부르는 `window.print()` 를 앱이 받아 맥의 인쇄 창을 띄운다.
 
 ## 알아 둘 것
+
+- 시험은 macOS 15 에서 돈다. macOS 26 과 인텔 맥에서는 한 번씩 돌려 보았고, 거기서만 나온 문제가 둘 있었다: 막 끝난 앱을 바로
+  다시 켜면 맥이 무시한다 (`Installer.start` 가 쉬었다가 되풀이한다), 소리를 화면과 같은 줄에서 내면 맥이 마이크를 물으며 앱을
+  세운다 (`Reminders.swift`). 그 부분을 고치면 다른 macOS 에서도 돌려 본다 (`runs-on` 을 잠깐 바꾼 워크플로로).
 
 - 쪽지의 자리 `Contents/Resources/ko.lproj/locversion.plist` 는 바꾸면 안 된다. 맥은 앱의 파일이 하나라도 바뀌면 "손상되었다"며
   열지 않는데(이때는 「그래도 열기」도 없다), 이 이름의 파일은 서명이 보지 않는다. 시험이 그것을 확인한다.
