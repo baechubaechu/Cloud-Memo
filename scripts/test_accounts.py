@@ -125,7 +125,11 @@ def main() -> None:
         assert login(client, "local", "friend-pass-1").status_code == 401
         who = ok(client.get("/api/auth/me", headers=friend))
         assert who["encrypted"] and not who["is_owner"], who
-        assert [n["title"] for n in ok(client.get("/api/notes", headers=friend))] == ["처음 오셨나요?"]
+        welcome, = ok(client.get("/api/notes", headers=friend))
+        assert welcome["title"] == "처음 오셨나요?" and welcome["id"] == joined["welcome_note_id"]
+        # 오늘 노트가 정해져 있어 위젯과 할 일을 바로 쓴다.
+        template, = ok(client.get("/api/templates", headers=friend))["templates"]
+        assert template["daily"] and [f["id"] for f in ok(client.get("/api/folders", headers=friend))] == [template["target_folder_id"]]
 
         for method, path in (("GET", ""), ("POST", ""), ("PATCH", f"/{me['id']}"), ("POST", f"/{account['id']}/invite"), ("DELETE", f"/{account['id']}")):
             refused = client.request(method, f"/api/accounts{path}", headers=friend, json={"name": NAME})

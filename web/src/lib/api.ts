@@ -404,7 +404,7 @@ async function readInvite(invite: string) {
 
 /** 처음이면 복구 코드가 함께 온다 (다시 볼 수 없다). 쓰던 계정의 비밀번호를 다시 정할 때는 복구 코드를 보내야 한다. */
 async function acceptInvite(invite: string, password: string, recoveryCode = "") {
-  return fetchJson("/api/auth/invite/accept", jsonBody("POST", { invite, password, recovery_code: recoveryCode })) as Promise<{ access_token: string; recovery_code?: string }>;
+  return fetchJson("/api/auth/invite/accept", jsonBody("POST", { invite, password, recovery_code: recoveryCode })) as Promise<{ access_token: string; recovery_code?: string; welcome_note_id?: string }>;
 }
 
 /** 다른 기기는 모두 로그아웃된다. 이 기기는 돌려받은 토큰을 쓴다. */

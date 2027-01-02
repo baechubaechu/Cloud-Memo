@@ -69,8 +69,6 @@ $log = Join-Path $Out "requests.log"; Set-Content $log ""
 $apps = Join-Path $Out "apps"; New-Item -ItemType Directory -Force $apps | Out-Null
 $data = Join-Path $env:LOCALAPPDATA "CloudMemo"; $program = Join-Path $env:LOCALAPPDATA "Programs\CloudMemo\CloudMemo.exe"
 if ((Test-Path $data) -or (Test-Path $program)) { throw "Cloud Memo is already installed for this user. Not touching it." }
-New-Item -ItemType Directory -Force $data | Out-Null
-Set-Content (Join-Path $data "settings.txt") "address=http://127.0.0.1:8099"
 $script:failed = 0
 
 function Check($name, $ok) { if ($ok) { Write-Host "ok    $name" } else { Write-Host "FAIL  $name"; Write-Host ([W]::ZOrder()); Get-Content $log -Tail 12 | ForEach-Object { Write-Host "      request $_" }; $script:failed++ } }
@@ -113,7 +111,10 @@ try {
 
   # 설치: 받은 파일은 이것 하나뿐이다.
   $download = Join-Path $Out "download"; New-Item -ItemType Directory -Force $download | Out-Null
-  $setup = Join-Path $download "CloudMemo-setup.exe"; Copy-Item $Exe $setup
+  $setup = Join-Path $download "CloudMemo-setup.exe"
+  # 메모 앱 화면에서 받은 것처럼 끝에 쪽지를 붙인다 (web 의 windowsApp.ts). 주소는 여기서만 알게 된다.
+  function Invited($invite) { [IO.File]::WriteAllBytes($setup, [IO.File]::ReadAllBytes($Exe) + [Text.Encoding]::ASCII.GetBytes("`r`nCloudMemoStart`r`naddress=http://127.0.0.1:8099`r`ninvite=$invite`r`n")) }
+  Invited "first-invite-0123456789"
   $run = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"; if (-not (Test-Path $run)) { New-Item $run | Out-Null }
   Set-ItemProperty $run CloudMemoWidget "old.exe"
   Check "setup finishes" ((Start-Process $setup -PassThru).WaitForExit(30000))
@@ -122,6 +123,9 @@ try {
   Check "is listed in installed apps" ((Get-ItemProperty $uninstall).DisplayName -eq "Cloud Memo")
   Check "starts with Windows" ((RunKey).CloudMemo -eq "`"$program`" --background")
   Check "replaces the old widget" ($null -eq (RunKey).CloudMemoWidget)
+  Check "learns the address from the download" ((Get-Content (Join-Path $data "settings.txt")) -contains "address=http://127.0.0.1:8099")
+  Check "opens the invite it was downloaded with" (WaitUntil { Seen "/invited-first-invite-0123456789" } 60)
+  Check "installed program carries no invite" ((Get-FileHash $program).Hash -eq (Get-FileHash $Exe).Hash)
   Check "memo window loads" (WaitUntil { Seen "/ready-memo" } 60)
   Check "widget loads" (WaitUntil { Seen "/ready-widget" } 60)
   $m = Memo; $h = Widget; Start-Sleep 2; Shot "0-first-start"
@@ -275,6 +279,12 @@ try {
     Start-Sleep 4
     Check "$name version does not reinstall" ((App).Id -eq $before -and (Get-Item $program).VersionInfo.FileVersion -eq $version -and -not (Seen "/ready-memo"))
   }
+
+  # 켜 둔 채로 다른 초대가 붙은 파일을 켜면 떠 있는 창에서 그 초대를 연다. 다시 켤 때는 열지 않는다.
+  Invited "second-invite-0123456789"
+  [void](Start-Process $setup -PassThru).WaitForExit(20000)
+  Check "opens a second invite in the running app" ((WaitUntil { Seen "/invited-second-invite-0123456789" } 20) -and (App).Id -eq $before)
+  Check "an invite is opened only once" ((WaitUntil { Seen "/ready-memo" } 20) -and -not (Test-Path (Join-Path $data "invite.txt")))
 
   # 켜 둔 채로 새 버전을 덮어쓴다. 사용자가 지운 바로 가기는 되살리지 않고, 바탕화면에 둔 옛 파일은 새것으로 바꾼다.
   Remove-Item $icon; Copy-Item $Newer $setup -Force; $latest = (Get-Item $Newer).VersionInfo.FileVersion

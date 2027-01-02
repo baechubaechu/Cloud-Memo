@@ -7,8 +7,10 @@ import { useAuth } from "@/app/providers";
 import { inviteLink, MIN_PASSWORD } from "@/lib/account";
 import { ApiError, api, type Account, type Me } from "@/lib/api";
 import { offlineStore } from "@/lib/offlineStore";
+import { canInstallWindowsApp } from "@/lib/windowsApp";
 import { IconX } from "./Icons";
 import { RecoveryCode } from "./RecoveryCode";
+import { WindowsApp } from "./WindowsApp";
 import { useModalDialog } from "./useModalDialog";
 import { formatBytes } from "./utils";
 
@@ -158,7 +160,7 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
           {me?.is_owner ? (
             <section aria-labelledby="account-people">
               <h3 id="account-people" className="text-sm font-semibold">함께 쓰는 사람</h3>
-              <p className="mt-1 text-xs leading-5 text-ink-900/65">이름을 적으면 초대 링크가 나옵니다. 받은 사람은 링크를 열어 비밀번호만 정하면 됩니다. 서로의 노트는 보이지 않고, 저장된 글은 암호화되어 서버를 관리하는 나도 읽을 수 없습니다.</p>
+              <p className="mt-1 text-xs leading-5 text-ink-900/65">이름을 적으면 초대 링크가 나옵니다. 받은 사람은 링크를 열어 비밀번호만 정하면 됩니다. Windows PC에서 열면 위젯이 있는 앱도 받을 수 있습니다. 서로의 노트는 보이지 않고, 저장된 글은 암호화되어 서버를 관리하는 나도 읽을 수 없습니다.</p>
               <form className="mt-2 flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void invite(); }}>
                 <label className="min-w-0 flex-1 text-[13px] font-medium text-ink-900/80">
                   초대할 사람의 이름
@@ -249,6 +251,13 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
                   ))}
                 </div>
               )}
+            </section>
+          ) : null}
+          {canInstallWindowsApp() ? (
+            <section aria-labelledby="account-windows">
+              <h3 id="account-windows" className="text-sm font-semibold">PC 앱</h3>
+              <p className="mb-2 mt-1 text-xs leading-5 text-ink-900/65">바탕화면 위젯과 할 일 알림이 있는 Windows 앱입니다. 새 버전은 앱이 스스로 받습니다.</p>
+              <WindowsApp className={PLAIN} />
             </section>
           ) : null}
           <section aria-labelledby="account-password">

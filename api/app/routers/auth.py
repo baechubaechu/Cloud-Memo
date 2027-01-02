@@ -1,3 +1,4 @@
+import uuid
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
@@ -7,11 +8,12 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import CurrentUser
-from app.models import User
-from app.schemas import UserOut
+from app.models import Folder, User
+from app.schemas import TemplateOut, TemplateSettings, UserOut
 from app.security import create_access_token, token_version_of
 from app.services import accounts, encryption, vault
 from app.services.note_ops import create_note_record
+from app.services.templates import save_settings
 from app.services.throttle import check_login
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -24,15 +26,27 @@ WELCOME = """이 노트는 지워도 됩니다.
 
 - 새 노트를 만들어 바로 적으면 저절로 저장됩니다.
 - 줄 앞에 `[]` 를 적고 스페이스를 누르면 할 일이 됩니다.
+- 오늘 할 일은 "데일리" 폴더의 오늘 노트에 모입니다. 못 끝낸 일은 다음 날로 이어집니다.
 - 사진은 끌어다 놓거나 붙여 넣으면 됩니다.
 
 앱처럼 쓰려면 홈 화면에 추가하세요.
 
 - 아이폰, 아이패드: Safari 의 공유 단추를 누르고 "홈 화면에 추가". 공유 단추가 없으면 오른쪽 아래 ⋯ 안에 있고, "홈 화면에 추가"가 안 보이면 아랫줄의 "더 보기"를 누르세요.
 - 갤럭시: Chrome 의 ⋮ 메뉴에서 "홈 화면에 추가"를 누르고 "설치"
+- Windows PC: 이 창 대신 바탕화면 위젯이 있는 앱을 쓸 수 있습니다. 브라우저로 메모 주소를 열고 "계정"에서 "PC 앱 받기"를 누르세요.
 
 추가한 앱을 처음 열 때 로그인을 한 번 더 물을 수 있습니다. 이름은 **{name}** 이고, 비밀번호는 방금 정한 것입니다.
 """
+
+
+def _start_daily_notes(db: Session, user: User) -> None:
+    """오늘 노트를 미리 정해 둔다. 정하지 않으면 바탕화면 위젯과 할 일이 비어 있고, 처음 쓰는 사람은 템플릿부터 배워야 한다."""
+    folder = Folder(id=uuid.uuid4(), user_id=user.id, name="데일리")
+    db.add(folder)
+    save_settings(user, TemplateSettings(daily_configured=True, templates=[TemplateOut(
+        id=uuid.uuid4(), name="데일리", title="{{date:YYYY-MM-DD ddd}}", content="## 할 일\n\n## 메모\n",
+        target_folder_id=folder.id, daily=True, daily_carry=True,
+    )]))
 
 
 def _issue_token(user: User, key: Optional[bytes]):
@@ -98,9 +112,10 @@ def accept_invite(body: AcceptBody, db: Db):
     accounts.set_password(user, body.password)
     key, code = encryption.set_up(user, body.password)
     vault.use(key)
-    create_note_record(db, user.id, title=WELCOME_TITLE, content=WELCOME.format(name=user.name), folder_id=None)
+    welcome = create_note_record(db, user.id, title=WELCOME_TITLE, content=WELCOME.format(name=user.name), folder_id=None)
+    _start_daily_notes(db, user)
     db.commit()
-    return {**_issue_token(user, key), "recovery_code": code}
+    return {**_issue_token(user, key), "recovery_code": code, "welcome_note_id": welcome.id}
 
 
 class PasswordBody(BaseModel):

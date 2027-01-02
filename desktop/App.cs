@@ -39,12 +39,13 @@ internal sealed class App : ApplicationContext
         _environment = CoreWebView2Environment.CreateAsync(null, Path.Combine(settings.Folder, "WebView2"));
 
         _ = _ui.Handle;
-        Listen(showSignal, () => ShowMain("/memo"));
+        Listen(showSignal, () => ShowMain(StartNote.TakeInvite() ?? "/memo"));
         Listen(quitSignal, () => _ = Quit());
         BuildTray();
         _reminders = new Reminders(settings, Say);
         if (settings.ShowWidget) ShowWidget();
-        if (minimized)
+        if (StartNote.TakeInvite() is { } invite) ShowMain(invite);
+        else if (minimized)
         {
             CreateMain("/memo");
             _main!.ShowMinimized();
@@ -127,7 +128,8 @@ internal sealed class App : ApplicationContext
             return;
         }
         _main.Reveal();
-        if (path != "/memo") _ = _main.OpenLink(path);
+        if (path.StartsWith("/login?")) _ = _main.OpenPage(path);
+        else if (path != "/memo") _ = _main.OpenLink(path);
     }
 
     private void CreateMain(string path)

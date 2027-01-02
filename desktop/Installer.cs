@@ -30,6 +30,7 @@ internal static class Installer
 
     public static void InstallOrOpen()
     {
+        StartNote.Apply(Application.ExecutablePath);
         if (!(File.Exists(ProgramFile) && File.Exists(ProgramFile + ".config")
                 && VersionOf(ProgramFile) >= VersionOf(Application.ExecutablePath))) Install();
         else StartInstalled();
@@ -87,7 +88,7 @@ internal static class Installer
         Directory.CreateDirectory(ProgramFolder);
         // 복사하다 끊겨도 있던 프로그램이 반쪽이 되지 않게 옆에 쓰고 바꿔 끼운다.
         var fresh = ProgramFile + ".new";
-        File.Copy(Application.ExecutablePath, fresh, overwrite: true);
+        File.WriteAllBytes(fresh, StartNote.ReadProgram(Application.ExecutablePath));
         if (File.Exists(ProgramFile)) File.Replace(fresh, ProgramFile, null);
         else File.Move(fresh, ProgramFile);
         Embedded.Extract("CloudMemo.exe.config", ProgramFile + ".config");

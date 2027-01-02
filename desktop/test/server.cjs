@@ -9,6 +9,7 @@ const pages = {
 <button style="height:40px" onclick="for(const end of ['',':save'])chrome.webview.postMessage('transparency:50'+end)">half</button>
 <script>chrome.webview.addEventListener("message",(e)=>fetch("/told-"+e.data));localStorage.setItem("login","widget");addEventListener("load",()=>{chrome.webview.postMessage("theme:dark");chrome.webview.postMessage("transparency?");
 fetch("/remind").then((r)=>r.text()).then((text)=>{if(text.startsWith("reminders:"))chrome.webview.postMessage(text)});fetch("/ready-widget")})</script>`,
+  "/login": `${style}<script>fetch("/invited-"+location.hash.replace("#invite=","")).then(()=>location.replace("/memo"))</script>`,
   "/memo": `${style}<body style="background:#246"><button onclick="window.open('http://localhost:8099/outside','_blank','noopener')">outside</button>
 <textarea autofocus style="display:block;width:90%;height:300px"></textarea>
 <script>addEventListener("compositionstart",()=>fetch("/composing"));window.cloudMemoHost={open:(search)=>{fetch("/opened"+search);fetch("/login-from-"+localStorage.getItem("login"));return true},

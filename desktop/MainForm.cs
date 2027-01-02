@@ -66,6 +66,14 @@ internal sealed class MainForm : Form
         if (!await _view.Ask($"open(decodeURIComponent(\"{Uri.EscapeDataString(search)}\"))")) _view.Load(path);
     }
 
+    /// <summary>화면을 통째로 바꾼다. 초대를 열 때.</summary>
+    public async Task OpenPage(string path)
+    {
+        await SaveNow();
+        await Task.Delay(500);
+        _view.Load(path);
+    }
+
     public Task SaveNow() => _view.Ask("save()");
 
     /// <summary>녹음 중이거나 아직 저장되지 않은 글이 있다.</summary>

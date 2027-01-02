@@ -4,10 +4,12 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { accountOf, inviteOf, lastAccount, lastName, MIN_PASSWORD, rememberName } from "@/lib/account";
 import { api, ApiError } from "@/lib/api";
-import { afterLoginPath } from "@/lib/appLinks";
+import { afterLoginPath, isWidgetLogin } from "@/lib/appLinks";
 import { useAuth } from "@/app/providers";
 import { offlineStore } from "@/lib/offlineStore";
+import { canInstallWindowsApp } from "@/lib/windowsApp";
 import { RecoveryCode } from "@/components/memo/RecoveryCode";
+import { WindowsApp } from "@/components/memo/WindowsApp";
 import { clearRecent } from "@/components/memo/quickOpenIndex";
 import { clearStoredTabs } from "@/components/memo/useNoteTabs";
 
@@ -44,6 +46,8 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mounted, setMounted] = useState(false);
+  // Windows 의 브라우저로 초대 링크를 열었으면 앱으로 시작할지 먼저 고른다.
+  const [inBrowser, setInBrowser] = useState(false);
 
   const autoTriedRef = useRef(false);
   // 이 기기에 노트를 (암호화해서) 보관할지. 기본은 꺼짐.
@@ -204,12 +208,11 @@ export default function LoginPage() {
     setNotice(null);
     try {
       if (invite) {
-        const { access_token, recovery_code } = await api.acceptInvite(invite.token, password, typedCode);
+        const { access_token, recovery_code, welcome_note_id } = await api.acceptInvite(invite.token, password, typedCode);
         rememberName(invite.name ?? "");
         // 링크는 방금 끝났다. 다음에 막혀도 로그인 화면으로 이어지게 한다.
-        // 처음이면 안내 노트 하나뿐이다. 빈 화면 대신 그것을 연다.
-        const notes = await api.listNotes(access_token, {}).catch(() => []);
-        window.history.replaceState(null, "", notes.length === 1 ? `/login?note=${notes[0].id}` : "/login");
+        // 처음이면 빈 화면 대신 안내 노트를 연다.
+        window.history.replaceState(null, "", welcome_note_id ? `/login?note=${welcome_note_id}` : "/login");
         const go = () => enter(access_token, password, false);
         if (recovery_code) setRecovery({ code: recovery_code, go });
         else await go();
@@ -223,6 +226,10 @@ export default function LoginPage() {
 
   // dev 전용 UI 노출 여부 — 마운트 이후에만 true가 될 수 있음 → SSR/CSR 일관성 보장
   const showDevBanner = mounted && DEV_AUTOLOGIN;
+  const windowsBrowser = mounted && canInstallWindowsApp();
+  const choosing = windowsBrowser && !inBrowser && !!invite?.name && !invite.needsCode;
+  // 앱의 위젯은 메모 창과 로그인을 같이 쓴다. 로그인 칸을 두 곳에 띄우지 않는다.
+  const inWidget = mounted && !token && !!window.chrome?.webview && isWidgetLogin(window.location.search);
 
   return (
     <div className="grid min-h-dvh place-items-center px-6">
@@ -234,10 +241,10 @@ export default function LoginPage() {
           </h1>
           <p className="text-sm text-ink-900/60">
             {invite
-              ? recovery ? "시작하기 전에 하나만 보관해 주세요." : invite.name ? (invite.needsCode ? "새 비밀번호를 정해 주세요." : "앞으로 쓸 비밀번호를 정하면 바로 시작합니다.") : error ? "" : "링크를 확인하고 있습니다."
-              : needsUnlock ? "이 기기에 보관한 노트를 열려면 비밀번호를 입력하세요." : "이름과 비밀번호를 입력하세요."}
+              ? recovery ? "시작하기 전에 하나만 보관해 주세요." : choosing ? "이 PC에서 어떻게 쓸지 골라 주세요." : invite.name ? (invite.needsCode ? "새 비밀번호를 정해 주세요." : "앞으로 쓸 비밀번호를 정하면 바로 시작합니다.") : error ? "" : "링크를 확인하고 있습니다."
+              : inWidget ? "메모 창에서 로그인하면 여기에 오늘 할 일이 나옵니다." : needsUnlock ? "이 기기에 보관한 노트를 열려면 비밀번호를 입력하세요." : "이름과 비밀번호를 입력하세요."}
           </p>
-          {invite?.name && token && !recovery ? (
+          {invite?.name && token && !recovery && !choosing ? (
             <p className="text-xs text-amber-700">이 기기는 이미 로그인되어 있습니다. 계속하면 그 계정에서 나가고 {invite.name} 님의 계정으로 바뀝니다.</p>
           ) : null}
           {showDevBanner ? (
@@ -278,6 +285,15 @@ export default function LoginPage() {
               <button type="button" className={`${BUTTON} border border-ink-900/20 hover:bg-black/5`} onClick={() => window.location.replace("/login")}>로그인 화면으로</button>
             </div>
           ) : null
+        ) : inWidget ? (
+          // 새 창으로 여는 주소는 앱의 메모 창이 받는다.
+          <button type="button" className={`${BUTTON} bg-ink-900 text-white hover:bg-black`} onClick={() => window.open("/memo", "_blank", "noopener")}>메모 창 열기</button>
+        ) : choosing ? (
+          <div className="space-y-3">
+            <p className="text-sm leading-6 text-ink-900/75">PC 앱에는 바탕화면 위젯과 할 일 알림이 있습니다. 비밀번호는 앱을 연 뒤에 정합니다.</p>
+            <WindowsApp invite={invite?.token} className={`${BUTTON} bg-ink-900 text-white hover:bg-black`} />
+            <button type="button" className={`${BUTTON} border border-ink-900/20 hover:bg-black/5`} onClick={() => setInBrowser(true)}>브라우저에서 시작하기</button>
+          </div>
         ) : (
           <form className="space-y-4" onSubmit={onSubmit}>
             {invite ? (
@@ -329,6 +345,12 @@ export default function LoginPage() {
             </button>
           </form>
         )}
+        {windowsBrowser && !invite ? (
+          <div className="mt-6 border-t border-ink-900/10 pt-4">
+            <p className="pb-3 text-xs text-ink-900/60">바탕화면 위젯과 할 일 알림은 PC 앱에 있습니다.</p>
+            <WindowsApp className={`${BUTTON} border border-ink-900/20 hover:bg-black/5`} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -41,6 +41,8 @@ export const TODAY_LINK = "/memo?today=1";
 
 const WIDGET_LOGIN = "?to=widget";
 
+export const isWidgetLogin = (search: string): boolean => search === WIDGET_LOGIN;
+
 /** 로그인이 필요할 때 갈 주소. 로그인한 뒤 돌아올 곳을 뒤에 붙인다. */
 export function loginPath(from: "widget" | "memo", search = ""): string {
   if (from === "widget") return `/login${WIDGET_LOGIN}`;
@@ -54,7 +56,7 @@ export function loginPath(from: "widget" | "memo", search = ""): string {
 
 /** 로그인한 뒤 갈 곳. 정해 둔 화면 밖으로는 보내지 않는다. */
 export function afterLoginPath(search: string): string {
-  if (search === WIDGET_LOGIN) return "/widget";
+  if (isWidgetLogin(search)) return "/widget";
   const link = parseMemoLink(search);
   if (link.noteId) return noteLink(link.noteId);
   if (link.today) return TODAY_LINK;

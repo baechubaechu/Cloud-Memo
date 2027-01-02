@@ -2,6 +2,8 @@
 // API 와 웹이 떠 있어야 하고, 시험용 DB 에서만 돌린다.
 //   bash scripts/dev-linux.sh up && node scripts/test_accounts_browser.cjs
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const { chromium, devices } = require("../web/node_modules/playwright");
 
 const WEB = process.env.WEB_URL || "http://localhost:3000";
@@ -63,6 +65,25 @@ async function main() {
     assert.match(link, /\/login#invite=/);
     friendId = (await api(owner, "/accounts")).find((item) => item.name === NAME).id;
     await shot(boss, "1-owner");
+
+    // Windows 의 브라우저에서는 앱으로 시작할지 고른다. 받은 앱 끝에 주소와 초대가 붙어 있다 (desktop/StartNote.cs).
+    const pc = await open({ userAgent: devices["Desktop Chrome"].userAgent, viewport: { width: 1200, height: 800 } });
+    assert.match(devices["Desktop Chrome"].userAgent, /Windows NT/);
+    await pc.goto(link, { waitUntil: "networkidle" });
+    await pc.getByText("이 PC에서 어떻게 쓸지 골라 주세요.").waitFor();
+    assert.equal(await pc.locator('input[type="password"]').count(), 0);
+    await shot(pc, "1b-windows");
+    const [download] = await Promise.all([pc.waitForEvent("download"), pc.getByRole("button", { name: "PC 앱 받기" }).click()]);
+    assert.equal(download.suggestedFilename(), "CloudMemo.exe");
+    const program = fs.readFileSync(await download.path());
+    const published = fs.readFileSync(path.join(__dirname, "../web/public/apps/CloudMemo.exe"));
+    assert.ok(program.subarray(0, published.length).equals(published));
+    assert.equal(program.subarray(published.length).toString("latin1"),
+      `\r\nCloudMemoStart\r\naddress=${new URL(link).origin}\r\ninvite=${new URL(link).hash.slice("#invite=".length)}\r\n`);
+    await pc.getByText("추가 정보").waitFor();
+    await shot(pc, "1c-downloaded");
+    await pc.getByRole("button", { name: "브라우저에서 시작하기" }).click();
+    await pc.getByRole("button", { name: "시작하기", exact: true }).waitFor();
 
     // 폰에서 링크를 열어 비밀번호만 정한다.
     const phone = await open({ ...devices["iPhone 13"], defaultBrowserType: undefined });

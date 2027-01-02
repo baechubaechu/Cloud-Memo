@@ -133,6 +133,8 @@ internal sealed class MemoView : Panel
                 ShowStatus("메모 앱에 연결하지 못했습니다.\n잠시 뒤 다시 시도합니다.");
                 return;
             }
+            // 초대는 열릴 때까지 다시 시도하되, 한 번 열렸으면 새로고침할 때 또 열지 않는다.
+            if (_path.StartsWith("/login?")) _path = "/memo";
             _web.Visible = true;
             _status.Visible = false;
             if (!_isWidget && Form.ActiveForm == FindForm()) _web.Focus();
