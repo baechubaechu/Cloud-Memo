@@ -23,8 +23,6 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
     private var done: Set<String>
     private var received = false
     private var asked = false
-    /// 맥이 이 앱의 알림을 받아 주지 않는다. 그때는 앱이 직접 쪽지를 띄운다.
-    private var unavailable = false
     private var timer: Timer?
     private var note: NotePanel?
 
@@ -56,8 +54,6 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
         if asked { return }
         asked = true
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
-            // 사용자가 거절한 것은 오류가 아니다. 오류는 맥이 이 앱의 알림을 받아 주지 않는 것.
-            DispatchQueue.main.async { self.unavailable = error != nil }
             #if TESTING
             TestHook.log("notifications\tgranted=\(granted)\t\(error.map { "\($0)" } ?? "no error")")
             #endif
@@ -93,29 +89,26 @@ final class Reminders: NSObject, UNUserNotificationCenterDelegate {
         show(title, Reminders.short(text, 240), "/memo?note=\(first.note)")
     }
 
-    /// 맥의 알림으로 보인다. 알림을 아직 허용하지 않았으면(묻는 창을 그냥 넘긴 것) 앱이 직접 쪽지를 띄우고,
-    /// 사용자가 알림을 끈 것이면 띄우지 않는다.
+    /// 맥의 알림으로 보인다. 맥이 알림을 보여 주지 않으면 (허용을 묻는 창을 넘겼거나 알림을 꺼 둔 것) 앱이 직접 쪽지를 띄운다.
+    /// 알리지 않게 하려면 메뉴의 「할 일 알림」을 끈다.
     func show(_ title: String, _ text: String, _ link: String) {
+        if !settings.remind { return }
         #if TESTING
         TestHook.log("reminder\t\(title)\t\(text.replacingOccurrences(of: "\n", with: " | "))\t\(link)")
         #endif
         UNUserNotificationCenter.current().getNotificationSettings { state in
             DispatchQueue.main.async {
                 #if TESTING
-                TestHook.log("shown\tstatus=\(state.authorizationStatus.rawValue)\tunavailable=\(self.unavailable)")
+                TestHook.log("shown\tstatus=\(state.authorizationStatus.rawValue)")
                 #endif
-                switch state.authorizationStatus {
-                case .authorized, .provisional:
-                    let content = UNMutableNotificationContent()
-                    content.title = title
-                    content.body = text
-                    content.sound = .default
-                    content.userInfo = ["link": link]
-                    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
-                        if error != nil { DispatchQueue.main.async { self.showOwn(title, text, link) } }
-                    }
-                case .denied where !self.unavailable: break
-                default: self.showOwn(title, text, link)
+                guard state.authorizationStatus == .authorized || state.authorizationStatus == .provisional else { return self.showOwn(title, text, link) }
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = text
+                content.sound = .default
+                content.userInfo = ["link": link]
+                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
+                    if error != nil { DispatchQueue.main.async { self.showOwn(title, text, link) } }
                 }
             }
         }

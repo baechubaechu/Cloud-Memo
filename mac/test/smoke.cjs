@@ -177,6 +177,10 @@ function clean() {
     check("reminds of missed and due todos, not of later ones",
       (await until(async () => (await state()).reminded === 2, 45)) && said("reminder\t").length >= 1 && !said("reminder\t").join("\n").includes("내일 일"));
     console.log(`      ${said("reminder\t").join("\n      ")}`);
+    // 맥이 알림을 보여 주지 않는 곳(이 시험 환경처럼 허용하지 않은 곳)에서는 앱이 직접 쪽지를 띄운다.
+    check("shows the reminder on the screen", (await until(() => said("shown\t").length >= 1, 5))
+      && (said("shown\tstatus=2").length > 0 || (await until(async () => !!(await windowOf("Cloud Memo 알림")), 5))));
+    console.log(`      ${said("shown\t").join(" ")} ${said("notifications\t").join(" ")}`);
     shot("1-started");
     now = await state();
     check("dark is remembered for the widget only", now.widgetDark === true && now.dark === false);

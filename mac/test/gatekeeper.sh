@@ -17,9 +17,11 @@ state() {
 sw_vers -productVersion; spctl --status
 swiftc -O "$here/gate.swift" -o "$out/gate" && echo "screen $("$out/gate" size)"
 gate() { "$out/gate" "$@"; }
-# 맥의 암호를 묻는 창에 답할 수 있게, 이 시험용 맥의 암호를 정한다.
-sudo sysadminctl -resetPasswordFor runner -newPassword "$pass" 2>&1 | tail -2
-dscl . -authonly runner "$pass" && echo "password works"
+# 맥의 암호를 묻는 창에 답할 수 있게, 이 시험용 맥에 암호를 아는 관리자를 하나 만든다.
+sudo sysadminctl -addUser gate -fullName Gate -password "$pass" -admin 2>&1 | tail -2
+dscl . -authonly gate "$pass" && echo "password works"
+# 이름으로 단추를 찾아 그 자리를 누른다.
+tap() { local at; at=$(osascript "$here/ui.applescript" where "$1" "$2" 2>&1); echo "tap $2 in $1: ${at:-not found}"; case "$at" in [0-9]*) gate clickat $at; return 0 ;; esac; return 1; }
 mkdir -p "$out/apps"
 node "$here/../../desktop/test/server.cjs" "$out/requests.log" "$out/apps" &
 server=$!
@@ -42,11 +44,8 @@ echo "=== 1. open it"
 open "$app" &
 sleep 8
 shot g1-blocked
-ui dump CoreServicesUIAgent
-r=$(ui press CoreServicesUIAgent Done); echo "press Done: $r"
-[ "$r" = pressed ] || { gate click 0.442 0.442; echo "clicked where Done is"; }
+tap CoreServicesUIAgent Done || gate click 0.442 0.442
 sleep 3
-shot g1b-after-done
 state "after Done"
 
 echo "=== 2. System Settings > Privacy & Security"
@@ -54,20 +53,21 @@ open "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Sec
 sleep 8
 gate click 0.6 0.55 2>/dev/null; gate scroll -200; sleep 1; gate scroll -200; sleep 2
 shot g2-settings
-ui dump "System Settings" | grep -iE "window|elements|open|cloud|block|anyway|error" | head -40
-r=$(ui press "System Settings" "Open Anyway"); echo "press Open Anyway: $r"
+tap "System Settings" "Open Anyway" || { gate click 0.771 0.585; echo "clicked where Open Anyway is"; }
 sleep 4
 shot g3-after-open-anyway
-for p in "System Settings" CoreServicesUIAgent SecurityAgent coreautha UserNotificationCenter; do ui dump "$p" | grep -iE "window|elements|not running|open|cloud|anyway|trash|done|cancel|password|text field|error" | head -25; done
+for p in "System Settings" CoreServicesUIAgent SecurityAgent coreautha; do ui dump "$p" | grep -iE "window|elements|not running|open|cloud|anyway|trash|done|cancel|password|text field|error" | head -25; done
 
 echo "=== 3. the second question"
-for p in CoreServicesUIAgent "System Settings"; do r=$(ui press "$p" "Open Anyway"); echo "press Open Anyway in $p: $r"; [ "$r" = pressed ] && break; done
-sleep 4
+tap CoreServicesUIAgent "Open Anyway" || tap "System Settings" "Open Anyway" || echo "no second Open Anyway"
+sleep 5
 shot g4-password
-for p in SecurityAgent coreautha "System Settings" CoreServicesUIAgent; do ui dump "$p" | grep -iE "window|elements|not running|password|text field|button|error" | head -20; done
+for p in SecurityAgent coreautha "System Settings" CoreServicesUIAgent; do ui dump "$p" | grep -iE "window|elements|not running|password|name|text field|button|error" | head -20; done
 
-echo "=== 4. the Mac's password"
-gate type "$pass"; sleep 1; shot g4b-typed; gate key 36
+echo "=== 4. an administrator's name and password"
+gate key 48 shift; sleep 0.5; gate key 0 cmd; sleep 0.5; gate type gate; sleep 0.5; gate key 48; sleep 0.5; gate type "$pass"; sleep 1
+shot g4b-typed
+gate key 36
 sleep 12
 shot g5-opened
 state "after the password"

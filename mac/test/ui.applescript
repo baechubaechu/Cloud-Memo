@@ -4,7 +4,34 @@ on run argv
 	set procName to item 2 of argv
 	if what is "dump" then return dump(procName)
 	if what is "press" then return press(procName, item 3 of argv)
+	if what is "where" then return whereIs(procName, item 3 of argv)
 end run
+
+on whereIs(procName, wanted)
+	tell application "System Events"
+		if not (exists process procName) then return ""
+		tell process procName
+			repeat with w in windows
+				repeat with e in (entire contents of w)
+					try
+						if (class of e as text) is "button" then
+							set n to ""
+							try
+								set n to name of e as text
+							end try
+							if n is wanted then
+								set p to position of e
+								set z to size of e
+								return ((item 1 of p) + (item 1 of z) / 2 as integer as text) & " " & ((item 2 of p) + (item 2 of z) / 2 as integer as text)
+							end if
+						end if
+					end try
+				end repeat
+			end repeat
+		end tell
+	end tell
+	return ""
+end whereIs
 
 on dump(procName)
 	set report to ""

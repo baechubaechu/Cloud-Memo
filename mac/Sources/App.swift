@@ -290,6 +290,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
             menu.addItem(holder)
         }
         menu.addItem(.separator())
+        add("할 일 알림", #selector(toggleRemind), on: settings.remind)
         add("로그인할 때 켜기", #selector(toggleLogin), on: LoginItem.isOn)
         add("새로고침", #selector(reloadPages))
         add("메모 앱 주소 바꾸기…", #selector(changeAddress))
@@ -315,6 +316,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
     @objc private func toggleLogin() {
         do { try LoginItem.set(!LoginItem.isOn) } catch { say("바꾸지 못했습니다. \(error.localizedDescription)") }
     }
+    @objc private func toggleRemind() { settings.remind.toggle() }
     @objc private func askUpdate() { checkUpdate(asked: true) }
     @objc private func reloadPages() {
         widget?.view.reload()
@@ -385,6 +387,7 @@ extension App {
         case "update": checkUpdate(asked: true)
         case "ontop": toggleOnTop()
         case "login": toggleLogin()
+        case "remind": toggleRemind()
         case "today": openToday()
         case "close": main?.performClose(nil)
         case "quit": RunLoop.main.perform(inModes: [.common]) { NSApp.terminate(nil) }

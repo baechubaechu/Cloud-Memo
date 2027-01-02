@@ -24,6 +24,11 @@ final class Settings {
         get { values.object(forKey: "widget") as? Bool ?? true }
         set { values.set(newValue, forKey: "widget") }
     }
+    /// 시각을 적은 할 일을 알릴지. 메뉴에서 끈다.
+    var remind: Bool {
+        get { values.object(forKey: "remind") as? Bool ?? true }
+        set { values.set(newValue, forKey: "remind") }
+    }
     var alwaysOnTop: Bool {
         get { values.bool(forKey: "alwaysOnTop") }
         set { values.set(newValue, forKey: "alwaysOnTop") }
