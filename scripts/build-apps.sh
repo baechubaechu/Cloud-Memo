@@ -69,9 +69,9 @@ if want mac; then
   built=$(value commit)
   if [ -n "$built" ]; then
     git diff --quiet "$built" -- mac ':!mac/test' ':!mac/*.md' \
-      || { echo "mac/ changed after the Mac app was built. Run the \"Mac app\" workflow with publish again (docs/APP_UPDATES.md)." >&2; exit 1; }
+      || { echo "mac/ changed after the Mac app was built. Run the \"Mac app file\" workflow again (docs/APP_UPDATES.md)." >&2; exit 1; }
   elif [ "$(value source)" != "$(app_source mac)" ]; then
-    echo "The Mac app is older than mac/. Run the \"Mac app\" workflow with publish, pull, and run this again (docs/APP_UPDATES.md)." >&2; exit 1
+    echo "The Mac app is older than mac/. Run the \"Mac app file\" workflow, pull, and run this again (docs/APP_UPDATES.md)." >&2; exit 1
   fi
   mac_version=$(unzip -p "$apps/CloudMemo-mac.zip" "Cloud Memo.app/Contents/Info.plist" \
     | python3 -c 'import plistlib, sys; print(plistlib.loads(sys.stdin.buffer.read())["CFBundleVersion"])')

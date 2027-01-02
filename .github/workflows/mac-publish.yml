@@ -1,0 +1,35 @@
+name: Mac app file
+
+# The Mac app can only be built on a Mac, so this is where the file that installed apps download is made:
+# run it by hand on the branch that changed mac/ (docs/APP_UPDATES.md). It tests first, then commits the file to that branch.
+# It is a workflow of its own because it writes to the repository, and release.yml, which calls mac.yml, may only read.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/mac.yml
+
+  # The file is not signed for updates here: the key is not on GitHub. scripts/build-apps.sh --only mac does that.
+  publish:
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app file and commit it
+        run: |
+          mac/build.sh out/publish
+          cp out/publish/CloudMemo-mac.zip web/public/apps/CloudMemo-mac.zip
+          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "out/publish/Cloud Memo.app/Contents/Info.plist")
+          printf 'version=%s\ncommit=%s\n' "$version" "$GITHUB_SHA" > web/public/apps/mac.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/public/apps/CloudMemo-mac.zip web/public/apps/mac.txt
+          git commit -m "Mac: app file $version, built from $GITHUB_SHA (not yet signed for updates)"
+          git push origin "HEAD:$GITHUB_REF_NAME"

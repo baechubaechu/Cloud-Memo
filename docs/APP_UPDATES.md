@@ -34,11 +34,11 @@ git add web/public/apps
 
 한쪽만 고쳤으면 `--only windows` 나 `--only android` 를 붙인다. 고치지 않은 앱까지 업데이트되지 않는다.
 
-**`mac/` 을 고쳤으면** 맥에서만 만들 수 있어 한 단계가 더 있다. 그 브랜치에서 "Mac app" 워크플로를 `publish=true` 로 돌리면, 시험을
+**`mac/` 을 고쳤으면** 맥에서만 만들 수 있어 한 단계가 더 있다. 그 브랜치에서 "Mac app file" 워크플로를 돌리면, 시험을
 통과한 뒤 앱 파일을 만들어 그 브랜치에 커밋한다. 받아 와서 서명한다 (서명 열쇠는 GitHub 에 두지 않는다).
 
 ```bash
-gh api -X POST repos/OWNER/NAME/actions/workflows/mac.yml/dispatches -f ref=<브랜치> -f 'inputs[publish]=true'
+gh api -X POST repos/OWNER/NAME/actions/workflows/mac-publish.yml/dispatches -f ref=<브랜치>
 git pull                                         # 워크플로가 커밋한 CloudMemo-mac.zip 과 mac.txt
 scripts/build-apps.sh --keys <서명 키가 있는 폴더> --only mac
 git add web/public/apps

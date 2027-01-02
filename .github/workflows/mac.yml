@@ -1,16 +1,10 @@
 name: Mac app
 
 # Slow, so it does not run on a push: release.yml runs it before a deploy (docs/RELEASE.md).
-# The Mac app can only be built on a Mac, so this is also where the file that installed apps download is made:
-# run it by hand with publish=true on the branch that changed mac/ (docs/APP_UPDATES.md).
+# The file that installed apps download is made by mac-publish.yml, which runs this first.
 on:
   workflow_call:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: After the test passes, build the app file and commit it to this branch
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -36,25 +30,3 @@ jobs:
           npm install --prefix out/ts --no-audit --no-fund --silent typescript@5
       - name: Install and use it on a real Mac
         run: node mac/test/smoke.cjs out
-
-  # The file is not signed for updates here: the key is not on GitHub. scripts/build-apps.sh --only mac does that.
-  publish:
-    needs: mac
-    if: github.event_name == 'workflow_dispatch' && inputs.publish
-    runs-on: macos-15
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the app file and commit it
-        run: |
-          mac/build.sh out/publish
-          cp out/publish/CloudMemo-mac.zip web/public/apps/CloudMemo-mac.zip
-          version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "out/publish/Cloud Memo.app/Contents/Info.plist")
-          printf 'version=%s\ncommit=%s\n' "$version" "$GITHUB_SHA" > web/public/apps/mac.txt
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/public/apps/CloudMemo-mac.zip web/public/apps/mac.txt
-          git commit -m "Mac: app file $version, built from $GITHUB_SHA (not yet signed for updates)"
-          git push origin "HEAD:$GITHUB_REF_NAME"
