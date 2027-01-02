@@ -25,6 +25,9 @@ import type {
   TemplateSettings,
 } from "@/lib/api";
 import { ApiError, StaleUnlockError } from "@/lib/api";
+import { isWorking } from "@/lib/keepAwake";
+import { RECORDING } from "./recordingBackup";
+import { CHECKPOINT } from "./transcribe/transcribe";
 import { OfflineStorageError, api, localNotes, sendFiles, sendOutbox, subscribeOffline } from "@/lib/offlineApi";
 import { offlineStore } from "@/lib/offlineStore";
 import { type OverlayDrawingLayerHandle, type OverlayDrawingTool } from "./OverlayDrawingLayer";
@@ -353,7 +356,7 @@ export function MemoWorkbench({
       void offlineStore.setKv("shortcuts", shortcuts);
       // 새로 잠근 폴더가 있으면, 전에 받아 둔 달력에 그 노트가 남아 있을 수 있다.
       const before = new Set((await offlineStore.getKv<Folder[]>("folders"))?.filter((f) => f.locked).map((f) => f.id));
-      if (liveFolders.some((f) => f.locked && !before.has(f.id))) void offlineStore.deleteKv("calendar-days:");
+      if (liveFolders.some((f) => f.locked && !before.has(f.id))) void Promise.all(["calendar-days:", CHECKPOINT, RECORDING].map((prefix) => offlineStore.deleteKv(prefix)));
       // 잠근 폴더 안의 폴더 이름은 기기에 남기지 않는다.
       void offlineStore.setKv("folders", liveFolders.filter((f) => f.locked || !f.in_locked));
       void offlineStore.setKv("tags", liveTags);
@@ -951,6 +954,7 @@ export function MemoWorkbench({
     session,
     loadNote,
     refreshUsage,
+    reloadNotes,
     askConfirm,
     handleApiError,
     setError,
@@ -1138,7 +1142,7 @@ export function MemoWorkbench({
       else void navigateToWikilink(target, true, folder);
     },
     saveNow: () => flushAutosaveRef.current(),
-    isBusy: () => audioRecorder.isRecording || saveState !== "saved",
+    isBusy: () => audioRecorder.isRecording || isWorking("transcribe") || saveState !== "saved",
     closeTop: () => {
       if (modalOpen || palette.open) {
         // 창과 명령 찾기는 저마다 Esc 로 닫히게 되어 있다.

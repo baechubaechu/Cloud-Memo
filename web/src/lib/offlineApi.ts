@@ -450,8 +450,7 @@ export function createOfflineApi(server: ServerApi, store: Store) {
     }
   }
 
-  async function uploadAttachment(token: string, noteId: string, file: File): ReturnType<ServerApi["uploadAttachment"]> {
-    const id = newId();
+  async function uploadAttachment(token: string, noteId: string, file: File, id = newId()): ReturnType<ServerApi["uploadAttachment"]> {
     return orQueue(token, async () => server.uploadAttachment(token, await current(noteId), file, id), async () => {
       const note = await store.getNote(noteId);
       if (!note) return null;

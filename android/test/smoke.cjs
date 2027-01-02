@@ -348,6 +348,34 @@ async function main() {
   check("다시 연결되면 서버에 올라감", arrived?.content?.includes("앱에서 연결 없이 쓴 글"), JSON.stringify(arrived).slice(0, 200));
   shot("online-again");
 
+  // 녹음하다 화면을 꺼도 이어진다. 가상 폰의 마이크는 조용하므로 길이와, 폰이 마이크를 막았는지만 본다.
+  adb("shell", "pm", "grant", PACKAGE, "android.permission.RECORD_AUDIO");
+  await page(`withText("${tag}폰").click()`);
+  await until("녹음할 노트", () => page(`return document.querySelector("main input")?.value === "${tag}폰"`));
+  await page(`named("음성 녹음 시작").click()`);
+  await until("녹음 시작", () => page(`return !!named("녹음 종료")`), 20);
+  const startedAt = Date.now();
+  await sleep(3000);
+  adb("shell", "input", "keyevent", "KEYCODE_SLEEP");
+  await sleep(20000);
+  const service = adb("shell", "dumpsys", "activity", "services", PACKAGE);
+  check("화면을 꺼도 녹음 알림이 살아 있음", /RecordingService/.test(service) && /isForeground=true/.test(service), service.match(/isForeground=.*/)?.[0] ?? "");
+  const microphone = adb("shell", "dumpsys", "audio").split("\n").filter((line) => /silenced/.test(line) && /cloudmemo/.test(line)).pop() ?? "";
+  check("화면을 꺼도 폰이 마이크를 막지 않음", !/(?<!not )silenced(:true|$)/.test(microphone.trim()), microphone.trim());
+  adb("shell", "input", "keyevent", "KEYCODE_WAKEUP");
+  adb("shell", "wm", "dismiss-keyguard");
+  await sleep(1500);
+  const lasted = (Date.now() - startedAt) / 1000;
+  await page(`named("녹음 종료").click()`);
+  const recorded = await until("올라온 녹음", async () => (await get(`/api/notes/${arrived.id}`)).attachments?.[0], 40).catch((error) => ({ error: String(error) }));
+  const sound = recorded.id ? Buffer.from(await (await fetch(`${API}/api/attachments/${recorded.id}/download`, { headers: auth })).arrayBuffer()) : Buffer.alloc(0);
+  const length = await page(`
+    const bytes = Uint8Array.from(atob("${sound.toString("base64")}"), (c) => c.charCodeAt(0));
+    return (await new OfflineAudioContext(1, 1, 16000).decodeAudioData(bytes.buffer)).duration;`).catch((error) => String(error));
+  check("화면이 꺼진 동안도 녹음됨", length > lasted - 3, `${length}초 / ${lasted}초, ${sound.length}바이트`);
+  await until("녹음 알림이 사라짐", () => !/RecordingService/.test(adb("shell", "dumpsys", "activity", "services", PACKAGE)), 15)
+    .then(() => check("녹음을 끝내면 알림이 사라짐", true), (error) => check("녹음을 끝내면 알림이 사라짐", false, String(error)));
+
   // 7. 바깥 링크는 이 창이 아니라 브라우저로 간다.
   await page(`setTimeout(() => location.assign("https://example.org/"), 0)`);
   await sleep(4000);

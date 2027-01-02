@@ -153,6 +153,8 @@ export function useEditorExtensions(options: Options) {
       memoEditorContextExtension({
         token,
         loadFile: (id) => loadFile(token, activeNoteRef.current?.id, id),
+        noteId: () => activeNoteRef.current?.id,
+        fileSize: (id) => activeNoteRef.current?.attachments.find((item) => item.id === id)?.size_bytes,
         insertFile: (file) => memoEditorInsertFileRef.current(file),
         navigateLink: (title, newTab) => memoEditorNavigateLinkRef.current(title, newTab),
         todoNote: () => todoNote.current,

@@ -27,6 +27,15 @@ function getBlobUrlFor(
     .catch(() => null);
 }
 
+/** 방금 올린 파일을 다시 내려받지 않게 한다. */
+export function rememberAttachment(id: string, file: File): void {
+  const kind = file.type.startsWith("image/") ? "image" : file.type.startsWith("audio/") ? "audio" : null;
+  if (kind) __blobCache.set(`${kind}:${id}`, URL.createObjectURL(file));
+}
+
+/** 이보다 큰 소리는 노트를 열 때마다 받지 않고 들을 때 받는다. */
+const BIG_AUDIO = 10 * 1024 * 1024;
+
 function missingNotice(what: string): HTMLElement {
   const notice = document.createElement("span");
   notice.className = "memo-missing block px-2 py-1 text-[12px] text-ink-900/55";
@@ -202,11 +211,38 @@ export function renderAttachment(view: EditorView, marker: AttachmentMarker, act
     cap.textContent = label || "음성";
     // 이름이 길어 줄이 넘어가면 줄 높이가 바뀌어 손그림이 어긋난다.
     cap.className = "min-w-0 truncate";
-    void getBlobUrlFor(view, "audio", id).then((u) => {
-      if (u) audio.src = u;
-      else wrap.append(missingNotice("음성을"));
-    });
+    const load = () =>
+      getBlobUrlFor(view, "audio", id).then((u) => {
+        if (u) audio.src = u;
+        else wrap.append(missingNotice("음성을"));
+        return !!u;
+      });
     wrap.append(icon, audio, transcribeButton(view, id), cap);
+    const size = getMemoEditorContext(view)?.fileSize?.(id) ?? 0;
+    if (size <= BIG_AUDIO || __blobCache.has(`audio:${id}`)) {
+      void load();
+      return wrap;
+    }
+    // 재생기와 같은 높이라야 줄 높이가 그대로다.
+    const listen = document.createElement("button");
+    listen.type = "button";
+    listen.className = "memo-audio-load h-[54px] shrink-0 whitespace-nowrap rounded-full bg-ink-900/5 px-4 text-[12px] text-ink-900/75 enabled:hover:bg-ink-900/10";
+    listen.textContent = `듣기 (${Math.round(size / 1024 / 1024)}MB)`;
+    listen.addEventListener("mousedown", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    listen.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      listen.disabled = true;
+      listen.textContent = "불러오는 중";
+      void load().then((ok) => {
+        listen.replaceWith(audio);
+        if (ok) void audio.play().catch(() => undefined);
+      });
+    });
+    audio.replaceWith(listen);
     return wrap;
   } else {
     const a = document.createElement("a");

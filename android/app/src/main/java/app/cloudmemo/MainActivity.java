@@ -14,6 +14,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -60,6 +61,7 @@ public class MainActivity extends Activity {
     private Downloads downloads;
     private boolean backAsked;
     private Updater updater;
+    private boolean recording;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -122,6 +124,20 @@ public class MainActivity extends Activity {
     void showTheme(boolean dark) {
         prefs().edit().putBoolean(KEY_DARK, dark).apply();
         paint();
+    }
+
+    /** 글로 바꾸는 동안은 화면을 켜 두고, 녹음하는 동안은 화면이 꺼져도 잇는다. */
+    void keepAwake(boolean on, boolean record) {
+        if (isFinishing() || isDestroyed()) return;
+        boolean wanted = on && record;
+        if (wanted && !recording) recording = RecordingService.start(this);
+        else if (!wanted && recording) {
+            recording = false;
+            RecordingService.stop(this);
+        }
+        boolean screen = on && !recording;
+        if (screen) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     /** 창 바탕과 위아래 표시줄을 화면과 같은 밝기로. */
@@ -195,6 +211,7 @@ public class MainActivity extends Activity {
         @Override
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
             downloads.setTrusted(ours(Uri.parse(url)));
+            keepAwake(false, false); // 새로 연 화면은 아직 아무것도 하지 않는다
             // 연결이 없으면 첫 시도가 실패한 뒤 웹뷰가 받아 둔 화면을 스스로 다시 연다 (크롬 145). 새로 여는 것은 새로 판단한다.
             loadFailed = false;
             root.removeCallbacks(reopen);
@@ -234,6 +251,7 @@ public class MainActivity extends Activity {
             root.removeView(web);
             web.destroy();
             web = null;
+            keepAwake(false, false);
             start("");
             return true;
         }
@@ -352,7 +370,7 @@ public class MainActivity extends Activity {
             web.evaluateJavascript("window.cloudMemoHost && window.cloudMemoHost.save()", null);
             // 위젯은 앱에서 나올 때 다시 읽는다. 방금 저장시킨 글이 서버에 닿을 틈을 준다.
             root.postDelayed(this::rememberLogin, 1500);
-            web.onPause();
+            if (!recording) web.onPause();
         }
         resumed = false;
         root.removeCallbacks(reopen);
@@ -389,6 +407,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         updater.onDestroy();
+        if (recording) RecordingService.stop(this);
         if (web != null) {
             root.removeView(web);
             web.destroy();
