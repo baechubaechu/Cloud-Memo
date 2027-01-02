@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The app files in web/public/apps must be built from the current desktop/ and android/ and be intact.
+# The app files in web/public/apps must be built from the current desktop/, mac/ and android/ and be intact.
 # Installed apps update themselves from these files, so a forgotten build would never reach them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -9,7 +9,7 @@ value() { grep "^$2=" "$apps/$1.txt" | cut -d= -f2-; }
 failed=0
 fail() { echo "FAIL $*"; failed=1; }
 
-for pair in windows:desktop android:android; do
+for pair in windows:desktop mac:mac android:android; do
   if [ "$(value "${pair%%:*}" source)" != "$(app_source "${pair##*:}")" ]; then
     fail "${pair##*:}/ changed after its app file was built. Run scripts/build-apps.sh and commit web/public/apps (docs/APP_UPDATES.md)."
   fi
@@ -29,8 +29,11 @@ key = der(0x30, der(2, b"\0" + modulus) + der(2, b"\1\0\1"))
 rsa = bytes.fromhex("300d06092a864886f70d0101010500")
 open(sys.argv[1], "wb").write(der(0x30, rsa + der(3, b"\0" + key)))
 PY
-value windows signature | base64 -d > "$work/signature"
-openssl dgst -sha256 -verify "$work/key.der" -keyform DER -signature "$work/signature" "$apps/CloudMemo.exe" >/dev/null \
-  || fail "CloudMemo.exe is not signed with the key the app trusts"
-[ "$failed" = 0 ] && echo "app files are current: Windows $(value windows version), Android $(value android version)"
+# The Windows app and the Mac app trust the same key.
+for pair in windows:CloudMemo.exe mac:CloudMemo-mac.zip; do
+  value "${pair%%:*}" signature | base64 -d > "$work/signature"
+  openssl dgst -sha256 -verify "$work/key.der" -keyform DER -signature "$work/signature" "$apps/${pair##*:}" >/dev/null \
+    || fail "${pair##*:} is not signed with the key the app trusts"
+done
+[ "$failed" = 0 ] && echo "app files are current: Windows $(value windows version), Mac $(value mac version), Android $(value android version)"
 exit "$failed"

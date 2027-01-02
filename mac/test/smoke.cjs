@@ -19,7 +19,7 @@ const apps = path.join(OUT, "apps");
 
 let failed = 0;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-const run = (tool, ...args) => spawnSync(tool, args, { encoding: "utf8" });
+const run = (tool, ...args) => spawnSync(tool, args, { encoding: "utf8", timeout: 120000 });
 const lines = (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean) : []);
 const seen = (url) => lines(requests).includes(url);
 const times = (url) => lines(requests).filter((line) => line === url).length;
@@ -44,6 +44,30 @@ function shot(name) {
   run("sips", "-Z", "1400", "-s", "formatOptions", "45", file);
   if (fs.existsSync(file)) console.log(`SHOT ${name} ${fs.readFileSync(file).toString("base64")}`);
 }
+
+/** 앱이 안 뜨거나 답하지 않을 때: 화면과 맥의 기록을 남긴다. */
+function diagnose(why) {
+  console.log(`      diagnose: ${why}`);
+  shot(`diagnose-${Date.now() % 100000}`);
+  console.log(`      running: ${run("pgrep", "-fl", "CloudMemo").stdout.trim().replace(/\n/g, " | ") || "nothing"}`);
+  console.log(`      installed: ${fs.existsSync(PROGRAM)}, hook: ${fs.existsSync(HOOK) ? fs.readdirSync(HOOK).join(" ") : "none"}`);
+  for (const line of lines(path.join(HOOK, "log.txt")).slice(-20)) console.log(`      app ${line}`);
+  const reports = path.join(os.homedir(), "Library/Logs/DiagnosticReports");
+  for (const name of fs.existsSync(reports) ? fs.readdirSync(reports).filter((item) => item.startsWith("CloudMemo")) : []) {
+    console.log(`      crash ${name}\n${fs.readFileSync(path.join(reports, name), "utf8").split("\n").slice(0, 70).join("\n")}`);
+  }
+  const log = run("log", "show", "--last", "3m", "--style", "compact", "--predicate",
+    'process == "CloudMemo" OR eventMessage CONTAINS[c] "cloudmemo" OR eventMessage CONTAINS[c] "Cloud Memo"');
+  console.log(log.stdout.split("\n").filter((line) => !/127\.0\.0\.1:8099|https?:\/\//.test(line)).slice(-80).join("\n"));
+}
+/** 앱 없이는 나머지를 볼 수 없을 때. 하나씩 기다리다 시간을 다 쓰지 않게 여기서 끝낸다. */
+function giveUp(why) {
+  diagnose(why);
+  clean();
+  console.log(`${failed || 1} FAILED (stopped early)`);
+  process.exit(1);
+}
+setTimeout(() => giveUp("took more than 12 minutes"), 12 * 60 * 1000).unref();
 
 // 앱에 부탁한다. view 는 "main" · "widget"(그 화면에서 js 를 실행) 또는 "app"(do 를 시킨다).
 let asked = 0;
@@ -135,6 +159,8 @@ function clean() {
     // 2. 받은 앱을 연다: 응용 프로그램 폴더로 옮겨지고, 주소와 초대를 쪽지에서 알고, 메모 창과 위젯이 뜬다.
     run("open", first);
     check("moves itself to Applications and starts there", await until(() => pids().length === 1 && fs.existsSync(PROGRAM), 40));
+    if (pids().length === 0) giveUp("the app is not running after it was opened");
+    if ((await app("state")) === undefined) giveUp("the app does not answer");
     check("opens the invite it was downloaded with", await until(() => seen("/invited-first-invite-0123456789"), 60));
     check("memo window loads", await until(() => seen("/ready-memo"), 60));
     check("widget loads", await until(() => seen("/ready-widget"), 60));
@@ -253,11 +279,13 @@ function clean() {
     run("xattr", "-w", "com.apple.quarantine", `0083;${Math.floor(Date.now() / 1000).toString(16)};Safari;`, fresh);
     const verdict = run("spctl", "--assess", "--type", "execute", "-vv", fresh);
     console.log(`      quarantined spctl: ${(verdict.stdout + verdict.stderr).trim().replace(/\n/g, " | ")}`);
-    const opened = run("open", fresh);
-    console.log(`      quarantined open: ${opened.status} ${opened.stderr.trim()}`);
-    await wait(8000);
+    // 맥이 묻는 동안 open 은 돌아오지 않으므로 기다리지 않는다.
+    const opening = spawn("open", [fresh], { stdio: "ignore" });
+    await wait(10000);
     shot("3-gatekeeper");
-    console.log(`      running after quarantined open: ${run("pgrep", "-fl", "CloudMemo").stdout.trim().replace(/\n/g, " | ")}`);
+    console.log(`      running after quarantined open: ${run("pgrep", "-fl", "CloudMemo").stdout.trim().replace(/\n/g, " | ") || "nothing"}`);
+    opening.kill();
+    run("pkill", "-f", "cloudmemo-download-gatekeeper");
   } finally {
     server.kill();
     clean();

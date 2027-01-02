@@ -29,11 +29,13 @@ jobs:
       all: true
   desktop:
     uses: ./.github/workflows/desktop.yml
+  mac:
+    uses: ./.github/workflows/mac.yml
   android:
     uses: ./.github/workflows/android.yml
 
   deploy:
-    needs: [ci, desktop, android]
+    needs: [ci, desktop, mac, android]
     if: inputs.deploy && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

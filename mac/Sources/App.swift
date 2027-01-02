@@ -84,8 +84,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelega
         main.orderOut(nil)
         widget?.orderOut(nil)
         main.view.ask("save()")
-        // 방금 쓴 글이 서버에 닿을 시간을 준다.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { sender.reply(toApplicationShouldTerminate: true) }
+        // 방금 쓴 글이 서버에 닿을 시간을 준다. 기다리는 동안 맥은 다른 방식으로 돌기 때문에 (modal),
+        // 그때도 울리는 타이머를 쓴다. 메인 큐에 맡기면 끝내기가 큐 안에서 불렸을 때 영영 오지 않는다.
+        let timer = Timer(timeInterval: 1.5, repeats: false) { _ in sender.reply(toApplicationShouldTerminate: true) }
+        RunLoop.main.add(timer, forMode: .common)
         return .terminateLater
     }
 
@@ -385,7 +387,7 @@ extension App {
         case "login": toggleLogin()
         case "today": openToday()
         case "close": main?.performClose(nil)
-        case "quit": DispatchQueue.main.async { NSApp.terminate(nil) }
+        case "quit": RunLoop.main.perform(inModes: [.common]) { NSApp.terminate(nil) }
         case "slide":
             settings.transparency = 30
             widget?.setTransparency(30)
