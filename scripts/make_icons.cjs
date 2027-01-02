@@ -1,5 +1,5 @@
-// 앱 로고의 원본. 고친 뒤 `node scripts/make_icons.cjs` 를 돌리면 웹, Windows, 안드로이드 아이콘을 모두 다시 만든다.
-// Windows 나 안드로이드 아이콘이 바뀌면 앱 파일도 다시 만들어야 한다 (docs/APP_UPDATES.md). Playwright 가 필요하다.
+// 앱 로고의 원본. 고친 뒤 `node scripts/make_icons.cjs` 를 돌리면 웹, Windows, 맥, 안드로이드 아이콘을 모두 다시 만든다.
+// Windows, 맥, 안드로이드 아이콘이 바뀌면 앱 파일도 다시 만들어야 한다 (docs/APP_UPDATES.md). Playwright 가 필요하다.
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
@@ -57,9 +57,10 @@ function ico(images) {
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage();
-  const draw = async (size, tile, scale) => {
+  // inner: 그림의 크기. size 보다 작으면 둘레를 비운다.
+  const draw = async (size, tile, scale, inner = size) => {
     await page.setViewportSize({ width: size, height: size });
-    await page.setContent(`<style>*{margin:0}svg{display:block}</style>${svg(size, tile, scale)}`);
+    await page.setContent(`<style>*{margin:0}body{display:grid;place-items:center;height:100vh}svg{display:block}</style>${svg(inner, tile, scale)}`);
     return page.screenshot({ omitBackground: true });
   };
   const small = (size) => (size <= 32 ? 1.45 : 1.22); // 작은 크기에서는 구름을 키워 글 두 줄이 뭉개지지 않게 한다.
@@ -71,6 +72,9 @@ function ico(images) {
   const images = [];
   for (const size of [16, 20, 24, 32, 48, 64, 256]) images.push({ size, png: await draw(size, "round", small(size)) });
   save("desktop/app.ico", ico(images));
+
+  // 맥의 아이콘은 둘레를 조금 비운다 (1024 중 824). 작은 크기는 앱을 만들 때 이 그림을 줄여 쓴다 (mac/build.sh).
+  save("mac/icon.png", await draw(1024, "round", 1.22, 824));
 
   // 안드로이드는 108dp 중 가운데 72dp 만 보이므로 그만큼 작게 그린다. 바탕은 drawable/ic_launcher_background.xml.
   save("android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png", await draw(432, "none", (1.2 * 72) / 108));

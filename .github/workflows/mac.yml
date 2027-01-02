@@ -1,0 +1,21 @@
+name: Mac app
+
+# Slow, so it does not run on a push: release.yml runs it before a deploy (docs/RELEASE.md).
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-2iggr6]
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          sw_vers; xcodebuild -version; swiftc --version
+          mac/build.sh out/build --testing 2>&1 | grep -v "^$" | tail -150
+          ls -la out/build; codesign -dvvv "out/build/Cloud Memo.app" 2>&1 | head -20
