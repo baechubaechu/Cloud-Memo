@@ -15,7 +15,7 @@ async function until(name, job, seconds = 60) {
   throw new Error(`기다리다 그만둠: ${name} ${last ?? ""}`);
 }
 function desktop(name) {
-  PS(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $a=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $a.Width,$a.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($a.Location,[Drawing.Point]::Empty,$a.Size); $c=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $p=New-Object Drawing.Imaging.EncoderParameters 1; $p.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),[long]70; $i.Save('${path.join(OUT, name)}.jpg',$c,$p)`);
+  PS(`Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $a=[Windows.Forms.SystemInformation]::VirtualScreen; $i=New-Object Drawing.Bitmap $a.Width,$a.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen($a.Location,[Drawing.Point]::Empty,$a.Size); $c=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $p=New-Object Drawing.Imaging.EncoderParameters 1; $p.Param[0]=New-Object Drawing.Imaging.EncoderParameter @([Drawing.Imaging.Encoder]::Quality,[long]60); $i.Save('${path.join(OUT, name)}.jpg',$c,$p)`);
   console.log(`SHOT ${name} ${fs.readFileSync(path.join(OUT, `${name}.jpg`)).toString("base64")}`);
 }
 const ok = (name) => console.log(`ok    ${name}`);

@@ -192,7 +192,10 @@ async function main() {
     await shot(again, "4b-forgotten");
     await again.getByLabel("복구 코드").fill(newCode.toLowerCase());
     await again.getByRole("button", { name: "시작하기" }).click();
-    await again.getByText("앱처럼 쓰려면 홈 화면에 추가하세요.").waitFor();
+    await again.waitForURL("**/memo");
+    const regained = await login(NAME, "forgotten-password-3");
+    const welcome = (await api(regained, "/notes")).find((note) => note.title === "처음 오셨나요?");
+    assert.match((await api(regained, `/notes/${welcome.id}`)).content, /앱처럼 쓰려면 홈 화면에 추가하세요/, "전에 쓰던 노트가 다시 열린다");
 
     // 주인이 지금 있는 노트를 암호화하고, 되돌린다. 짧은 비밀번호로는 켤 수 없다.
     if (PASSWORD.length >= 8 && !(await api(owner, "/auth/me")).encrypted) {
