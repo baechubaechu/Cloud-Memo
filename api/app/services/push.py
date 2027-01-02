@@ -24,7 +24,7 @@ from app.models import Folder, Note, PushDevice, PushMessage, SyncCounter, User
 from app.security import token_version_of
 from app.services import locks, web_push
 from app.services.daily_auto import local_now
-from app.services.todo_schedule import reminders
+from app.services.todo_schedule import CHANGED, reminders
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,6 @@ WITHOUT_CHANGE = timedelta(hours=6)
 TOO_LATE = timedelta(hours=12)
 MAX_ATTEMPTS = 6
 
-CHANGED = "push_changed_users"
 
 
 # ---------- 기기 ----------

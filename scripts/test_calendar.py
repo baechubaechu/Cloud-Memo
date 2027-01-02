@@ -128,16 +128,15 @@ def main() -> None:
                 {"line_index": 12, "text": "청소", "checked": False, "checkbox": False, "label": "청소", "plain": "청소", "when": None, "time": None, "repeat": None, "badge": None},
             ], rows[0]
 
-            # A planned todo is listed under its day, pointing at the line that holds it. In a daily note a date is only text.
+            # A planned todo is listed under its day, but is in no note. In a daily note a date is only text.
             note("2031-02-20", daily, "- [ ] 글일 뿐 @~3/10 14:00")
             plans = post("/api/calendar/todos", {"text": "신청 @~2031-03-10 14:00"})
-            notes.append(plans["note_id"])
-            line = client.get(f"/api/notes/{plans['note_id']}").json()["content"].split("\n").index("- [ ] 신청 @~2031-03-10 14:00")
+            assert not [n for n in client.get("/api/notes").json() if n["title"] == "예정된 할 일"]
             assert plans["configured"] and [(t["text"], t["next"]) for t in plans["todos"]] == [("신청 @~2031-03-10 14:00", "2031-03-10")], plans
             data = client.get("/api/calendar/days", params={"start": "2031-03-01", "end": "2031-03-31"}).json()
             assert data["due"] == [{
-                "line_index": line, "text": "신청 @~2031-03-10 14:00", "checked": False, "checkbox": True, "label": "신청", "plain": "신청",
-                "when": {"kind": "until", "start": None, "end": "2031-03-10"}, "time": "14:00", "repeat": None, "badge": data["due"][0]["badge"], "date": "2031-03-10", "note_id": plans["note_id"], "upcoming": False,
+                "line_index": -1, "text": "신청 @~2031-03-10 14:00", "checked": False, "checkbox": True, "label": "신청", "plain": "신청",
+                "when": {"kind": "until", "start": None, "end": "2031-03-10"}, "time": "14:00", "repeat": None, "badge": data["due"][0]["badge"], "date": "2031-03-10", "note_id": nested, "upcoming": True,
             }], data["due"]
             assert data["due"][0]["badge"]["text"].startswith("D-")
 
@@ -150,7 +149,6 @@ def main() -> None:
             assert plan("POST", text="신청 @매달 1일").status_code == 409
             assert texts(plan("PATCH", text="신청 @~2031-03-10 14:00", new_text="신청서 @매년 3/24")) == ["신청서 @매년 3/24"]
             assert plan("PATCH", text="신청 @~2031-03-10 14:00", new_text="x @매일").status_code == 409
-            assert client.get("/api/calendar/counts", params={"note_id": plans["note_id"]}).json() == {"kind": "planned", "counts": []}
             assert client.get("/api/calendar/counts", params={"note_id": wanted}).json()["kind"] == "daily"
             assert texts(plan("POST", "/remove", text="신청서 @매년 3/24")) == texts(client.get("/api/calendar/todos")) == []
 
@@ -176,7 +174,8 @@ def main() -> None:
             today("[[a/치과|병원]] 전화 @내일 14:00")
             assert client.post("/api/calendar/today", json={"text": "  "}).status_code == 400
             [ring] = client.get("/api/calendar/reminders").json()["reminders"]
-            assert (ring["label"], ring["time"], ring["note_id"], ring["can_check"]) == ("병원 전화", "14:00", plans["note_id"], True), ring
+            assert (ring["label"], ring["time"], ring["can_check"]) == ("병원 전화", "14:00", False), ring
+            uuid.UUID(ring["note_id"])  # installed apps drop a reminder without one
             assert 0 < ring["at"] / 1000 - time.time() < 48 * 3600
 
             # A daily template without a folder keeps its notes at the root, not in other folders.

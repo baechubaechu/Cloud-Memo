@@ -1,6 +1,6 @@
 """할 일에 적은 날짜, 시각, 반복(`@~1/10`, `@내일 14:00`, `@매주 월`)을 읽는다. DB 를 모르는 계산만 있다.
 
-날짜와 반복은 "예정된 할 일" 노트에서만 뜻이 있다 (todo_schedule.py). 데일리 노트에서는 그날의 시각(`@14:00`)만 읽는다.
+날짜와 반복은 할 일 화면에서 정한 것에서만 뜻이 있다 (todo_schedule.py). 데일리 노트에서는 그날의 시각(`@14:00`)만 읽는다.
 
 문법과 결과의 보기는 scripts/fixtures/todo_dates.json. 어디까지가 표시인지는 화면의
 web/src/components/memo/todoWhen.ts 와 같아야 하고, 두 시험이 그 파일을 같이 읽는다.
@@ -266,7 +266,7 @@ def read_plan(text: str, base: date) -> When:
 # ---------- 쓰기 ----------
 
 def write_when(when: When) -> str:
-    """"예정된 할 일" 노트에 적을 글. 언제 읽어도 같은 날이게 해까지 적는다."""
+    """정해 둘 글. 언제 읽어도 같은 날이게 해까지 적는다."""
     tags = []
     if when.kind == "on":
         tags.append(f"@{when.start}")

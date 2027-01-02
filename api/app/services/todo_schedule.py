@@ -1,12 +1,13 @@
 """날짜나 반복을 정한 할 일이 어느 날에 나올지 정한다. 읽기만 한다. 만들고 고치는 것은 todo_plan.py.
 
-정해 둔 것은 "예정된 할 일" 노트의 줄이고(TemplateSettings.planned_note_id), 그날이 되면 데일리 노트에 날짜 표시 없이
-들어간다. 끝냈는지는 데일리 노트의 체크가 원본이다. 두 줄은 표시를 뺀 글(todo_key)로 같은 할 일인지 안다.
+정해 둔 것은 노트가 아니라 설정(TemplateSettings.plans)에 있고, 그날이 되면 데일리 노트에 날짜 표시 없이
+들어간다. 끝냈는지는 데일리 노트의 체크가 원본이다. 둘은 표시를 뺀 글(todo_key)로 같은 할 일인지 안다.
 데일리 노트에 넣은 날은 TemplateSettings.daily_dated 에 적는다. 그 노트에 더는 없으면 사용자가 지운 것이라,
 반복은 이번만 건너뛰고 나머지는 거기서 끝난다.
 """
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.models import Note, User
 from app.schemas import TemplateSettings
 from app.services.daily_notes import checklist, daily_notes
+from app.services.locks import hidden
 from app.services.templates import load_settings
 from app.services.todo_dates import Repeat, When, badge, read_today, read_when, todo_key, write_today
 from app.services.wikilinks import text_with_link_names
@@ -23,17 +25,22 @@ from app.services.wikilinks import text_with_link_names
 # 매년 반복하는 일도 지난번에 끝낸 줄을 찾을 수 있을 만큼.
 LOOK_BACK = timedelta(days=400)
 DAY = timedelta(days=1)
+# 세션에 적어 두는, 알림이 달라졌을 수 있는 사용자들. 커밋한 뒤 push.py 가 다시 정한다.
+CHANGED = "push_changed_users"
 
 Days = list[tuple[date, Note]]
+# 데일리 노트가 하나도 없을 때. 깔린 앱은 모양이 맞는 id 만 받는다.
+NO_NOTE = str(uuid.UUID(int=0))
 
 
 @dataclass
 class Planned:
     """정해 둔 할 일 하나."""
     key: str
-    # "예정된 할 일" 노트와 그 줄.
-    note: Note
+    # 데일리 노트의 줄(checklist)과 같은 모양. 노트의 줄 번호와 겹치지 않게 line_index 는 음수다.
     item: dict
+    # 정한 것은 노트에 없으므로, 그 글의 링크를 풀고 알림을 눌렀을 때 열 노트: 가장 나중 데일리 노트.
+    home: str
     when: When
     # 정한 날.
     added: date
@@ -53,7 +60,7 @@ class Planned:
 
     @property
     def finished(self) -> bool:
-        return self.item["checked"] or self.dropped or (self.repeat is None and self.last is not None and self.last[2]["checked"])
+        return self.dropped or (self.repeat is None and self.last is not None and self.last[2]["checked"])
 
     def over(self, day: date) -> bool:
         """day 부터는 나올 일이 없는지."""
@@ -92,31 +99,26 @@ class Planned:
         return write_today(self.when.label, self.when.time)
 
 
-def planned_note(db: Session, user: User, settings: TemplateSettings) -> Note | None:
-    if settings.planned_note_id is None:
-        return None
-    return db.scalar(select(Note).where(Note.id == settings.planned_note_id, Note.user_id == user.id, Note.deleted_at.is_(None)))
+def behind_lock(db: Session, settings: TemplateSettings) -> bool:
+    """오늘 노트의 폴더가 잠겨 있고 아직 풀지 않았는지. 정한 할 일도 그 노트들과 같이 숨긴다."""
+    scope = hidden(db)
+    return scope is not None and any(t.daily and t.target_folder_id in scope.folders for t in settings.templates)
 
 
 def planned_todos(db: Session, user: User, until: date, notes: Days | None = None) -> dict[str, Planned]:
     """정해 둔 할 일과, until 까지의 데일리 노트에서 본 그 상태. 끝난 것도 들어 있다."""
     settings = load_settings(db, user)
-    note = planned_note(db, user, settings)
-    if note is None:
-        return {}
-    found: dict[str, Planned] = {}
-    for item in checklist(note.content or ""):
-        key = todo_key(item["text"])
-        # 노트에 손으로 적은 것은 적은 날을 모른다.
-        added = settings.planned.get(key) or note.updated_at.date()
-        when = read_when(item["text"], added)
-        if when and when.label and key not in found:
-            found[key] = Planned(key, note, item, when, added, since=added)
-    if not found:
+    if not settings.plans or behind_lock(db, settings):
         return {}
     if notes is None:
         notes = daily_notes(db, user, until - LOOK_BACK, until) or []
     notes = [(day, row) for day, row in notes if day <= until]
+    home = str(notes[-1][1].id) if notes else NO_NOTE
+    found: dict[str, Planned] = {}
+    for index, line in enumerate(settings.plans):
+        when = read_when(line.text, line.added)
+        item = {"line_index": -1 - index, "text": line.text, "checked": False, "checkbox": True}
+        found[todo_key(line.text)] = Planned(todo_key(line.text), item, home, when, line.added, since=line.added)
     by_id = {row.id: (day, row) for day, row in notes}
     texts = {note_id: content or "" for note_id, content in db.execute(select(Note.id, Note.content).where(Note.id.in_(by_id)))} if by_id else {}
     for day, row in notes:
@@ -182,9 +184,11 @@ def describe(item: dict, day: date, today: date, planned: dict[str, Planned]) ->
     return _row(item, read_when(item["text"], day).label, when, clock, None if hidden else badge(when, today, times))
 
 
-def _line(todo: Planned) -> tuple[Note, dict]:
-    """체크하거나 열 줄: 데일리 노트에 나온 것이 있으면 그 줄, 아직이면 정해 둔 줄."""
-    return (todo.last[1], todo.last[2]) if todo.last and not todo.last[2]["checked"] else (todo.note, todo.item)
+def _line(todo: Planned) -> tuple[str, dict, bool]:
+    """(노트, 줄, 체크할 수 있는지). 데일리 노트에 나와 있으면 그 줄이고, 아직이면 정해 둔 것이라 체크할 줄이 없다."""
+    if todo.last and not todo.last[2]["checked"]:
+        return str(todo.last[1].id), todo.last[2], True
+    return todo.home, todo.item, False
 
 
 def _rings_on(todo: Planned, day: date) -> bool:
@@ -208,11 +212,11 @@ def reminders(db: Session, user: User, start: datetime, end: datetime) -> list[d
     planned = planned_todos(db, user, end.date(), notes)
     rows = []
 
-    def ring(day: date, clock: str, label: str, note: Note, item: dict, can_check: bool) -> None:
+    def ring(day: date, clock: str, label: str, note_id: str, item: dict, can_check: bool) -> None:
         at = datetime.combine(day, time.fromisoformat(clock), tzinfo=start.tzinfo)
         if start <= at <= end:
             rows.append({
-                "at": int(at.timestamp() * 1000), "time": clock, "label": text_with_link_names(label), "note_id": str(note.id),
+                "at": int(at.timestamp() * 1000), "time": clock, "label": text_with_link_names(label), "note_id": note_id,
                 "line_index": item["line_index"], "text": item["text"], "can_check": can_check,
             })
 
@@ -226,18 +230,19 @@ def reminders(db: Session, user: User, start: datetime, end: datetime) -> list[d
                 # 그날 노트에서 시각만 고쳤으면 그 시각에 알린다.
                 clock = read_when(item["text"], day).time or todo.when.time
                 if clock and (todo.key, day) not in written and not item["checked"] and _rings_on(todo, day):
-                    ring(day, clock, todo.when.label, note, item, True)
+                    ring(day, clock, todo.when.label, str(note.id), item, True)
                 written.add((todo.key, day))
                 continue
             label, clock = read_today(item["text"])
             if clock and not item["checked"]:
-                ring(day, clock, label, note, item, True)
+                ring(day, clock, label, str(note.id), item, True)
     for todo in planned.values():
         if todo.when.time:
             for day in days:
                 if (todo.key, day) not in written and _rings_on(todo, day):
-                    # 아직 그날 노트가 없는 반복은 체크할 줄이 없다.
-                    ring(day, todo.when.time, todo.when.label, *_line(todo), todo.repeat is None)
+                    note_id, item, can_check = _line(todo)
+                    # 반복은 노트에 남은 지난번 줄이 아니라 그날 노트에서 체크한다.
+                    ring(day, todo.when.time, todo.when.label, note_id, item, can_check and todo.repeat is None)
     return sorted(rows, key=lambda row: (row["at"], row["label"]))
 
 
@@ -246,8 +251,8 @@ def due_items(planned: dict[str, Planned], has_note: set[date], start: date, end
     rows = []
     for todo in planned.values():
         when = todo.when
-        note, item = _line(todo)
-        row = {**_row(item, when.label, when, when.time, None if item["checked"] else badge(when, today)), "note_id": str(note.id), "upcoming": False}
+        note_id, item, can_check = _line(todo)
+        row = {**_row(item, when.label, when, when.time, None if item["checked"] else badge(when, today)), "note_id": note_id, "upcoming": not can_check}
         if todo.repeat is None:
             if todo.dropped or (todo.last and todo.last[2]["checked"]):
                 continue

@@ -47,7 +47,7 @@ from app.services.note_ops import append_text
 from app.services.sync import touch_note
 from app.services.templates import load_settings
 from app.services.todo_dates import has_plan
-from app.services.todo_schedule import LOOK_BACK, describe, due_items, plan_rows, planned_note, planned_todos, reminders
+from app.services.todo_schedule import LOOK_BACK, describe, due_items, plan_rows, planned_todos, reminders
 from app.services.versions import maybe_snapshot_before_update
 
 router = APIRouter(prefix="/calendar", tags=["calendar"])
@@ -97,9 +97,9 @@ class DayTodo(BaseModel):
 class DueTodo(DayTodo):
     """그날 노트에는 없지만 그날의 할 일이나, 그날 돌아올 반복."""
     date: date
-    # 할 일이 적힌 노트.
+    # 할 일이 적힌 노트. 아직 노트에 없으면(upcoming) 글에 적힌 링크를 풀 때 기준으로 삼을 노트.
     note_id: str
-    # 아직 노트에 넣지 않은 반복. 체크할 수 없다.
+    # 아직 어느 노트에도 나오지 않았다. 체크할 수 없다.
     upcoming: bool
 
 
@@ -125,8 +125,8 @@ class DoneCount(BaseModel):
 
 
 class TodoCounts(BaseModel):
-    # daily: 데일리 노트, planned: "예정된 할 일" 노트, other: 날짜와 횟수에 뜻이 없는 노트.
-    kind: Literal["daily", "planned", "other"]
+    # other: 시각과 횟수에 뜻이 없는 노트.
+    kind: Literal["daily", "other"]
     counts: List[DoneCount]
 
 
@@ -138,8 +138,6 @@ class PlannedTodo(DayTodo):
 class PlannedTodos(BaseModel):
     # false 면 아직 "오늘 노트" 템플릿을 정하지 않아 정할 수 없다.
     configured: bool
-    # 정한 것이 적힌 노트. 아직 하나도 없으면 null.
-    note_id: Optional[str] = None
     todos: List[PlannedTodo]
 
 
@@ -279,7 +277,7 @@ def counts(db: Db, me: CurrentUser, note_id: UUID):
     """그 데일리 노트의 날 앞까지, 같은 주나 달에 끝낸 횟수. 노트 화면이 "주 1/3회" 를 보이는 데 쓴다."""
     day = _daily_day(db, me, note_id)
     if day is None:
-        return {"kind": "planned" if load_settings(db, me).planned_note_id == note_id else "other", "counts": []}
+        return {"kind": "other", "counts": []}
     before = day - timedelta(days=1)
     return {"kind": "daily", "counts": [
         {"key": todo.key, "period": todo.repeat.period, "times": todo.repeat.times,
@@ -293,11 +291,9 @@ def counts(db: Db, me: CurrentUser, note_id: UUID):
 
 def _plans(db: Session, me: User) -> dict:
     settings = load_settings(db, me)
-    note = planned_note(db, me, settings)
     today = local_now().date()
     return {
         "configured": any(t.daily for t in settings.templates),
-        "note_id": str(note.id) if note else None,
         "todos": plan_rows(planned_todos(db, me, today + LOOK_BACK), today),
     }
 
@@ -362,9 +358,9 @@ def add_to_today(body: TodayLine, db: Db, me: CurrentUser):
     if body.kind == "todo" and has_plan(text):
         today = local_now().date()
         key = todo_plan.add(db, me, text, today)
-        note_id = planned_todos(db, me, today)[key].note.id
+        note_id = planned_todos(db, me, today)[key].home
         db.commit()
-        return {"note_id": str(note_id)}
+        return {"note_id": note_id}
     try:
         note = open_today(db, me, local_now())
     except NeedsApp:

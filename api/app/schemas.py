@@ -159,6 +159,13 @@ class DailyCarry(CarriedTodos):
     to_note_id: uuid.UUID
 
 
+class PlannedLine(BaseModel):
+    # "월세 @매달 1일 09:00". 읽고 쓰는 것은 services/todo_dates.py.
+    text: str
+    # 정한 날. 반복은 여기부터 찾는다.
+    added: date
+
+
 class TemplateSettings(BaseModel):
     templates: List[TemplateOut] = Field(default_factory=list)
     # 오늘 노트 템플릿을 한 번이라도 정했는지. 지운 템플릿을 앱이 다시 자동으로 만들지 않게 한다.
@@ -169,11 +176,13 @@ class TemplateSettings(BaseModel):
     daily_carried: Optional[DailyCarry] = None
     # 예정된 할 일(todo_key)을 넣은 가장 나중 노트의 날. 그 노트에서 줄을 지웠는지 알아보는 데 쓴다 (todo_schedule.py).
     daily_dated: Dict[str, date] = Field(default_factory=dict)
-    # 날짜와 반복을 정한 할 일을 모아 둔 노트와, 거기 있는 할 일(todo_key)을 정한 날.
+    # 할 일 화면에서 날짜나 반복을 정한 할 일.
+    plans: List[PlannedLine] = Field(default_factory=list)
+    # 예전에 데일리 노트에 적은 것을 여기로 옮겼는지 (todo_plan.move_once).
+    planned_moved: bool = False
+    # 잠깐 "예정된 할 일" 노트에 두던 때의 노트와, 거기 있는 할 일(todo_key)을 정한 날. 옮기면 비운다 (todo_plan._adopt_note).
     planned_note_id: Optional[uuid.UUID] = None
     planned: Dict[str, date] = Field(default_factory=dict)
-    # 예전에 데일리 노트에 적은 것을 그 노트로 옮겼는지 (todo_plan.move_once).
-    planned_moved: bool = False
 
 
 class ShortcutBinding(BaseModel):

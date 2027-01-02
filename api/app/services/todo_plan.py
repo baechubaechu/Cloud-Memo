@@ -1,6 +1,6 @@
 """날짜와 반복을 정한 할 일을 만들고, 고치고, 지운다. 어느 날에 나올지는 todo_schedule.py.
 
-정한 것은 "예정된 할 일" 노트에 한 줄씩 있다. 바꾸면 오늘(과 미리 만든 앞날)의 데일리 노트도 맞춘다: 그날 것이면
+정한 것은 설정(TemplateSettings.plans)에 한 줄씩 있다. 노트가 아니라서 어느 노트나 폴더를 옮기거나 지워도 그대로다. 바꾸면 오늘(과 미리 만든 앞날)의 데일리 노트도 맞춘다: 그날 것이면
 넣거나 고치고, 아니면 안 끝낸 줄을 뺀다. 지난 노트는 기록이라 건드리지 않는다.
 모두 lock_note_names 아래에서 부르고, 부르는 쪽이 커밋한다.
 """
@@ -10,24 +10,25 @@ import logging
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Note, User
-from app.schemas import TemplateSettings
-from app.services import locks
+from app.schemas import PlannedLine, TemplateSettings
 from app.services.daily_notes import add_todo, checklist, daily_notes
-from app.services.note_names import choose_note_title, lock_note_names
-from app.services.note_ops import create_note_record
-from app.services.sync import touch_note
+from app.services.locks import locked_error
+from app.services.note_names import lock_note_names
+from app.services.note_ops import move_to_trash
+from app.services.sync import touch_meta, touch_note
 from app.services.templates import load_settings, raw_settings, save_settings
 from app.services.todo_dates import Repeat, When, has_plan, read_plan, read_when, todo_key, write_today, write_when
-from app.services.todo_schedule import DAY, LOOK_BACK, Planned, planned_note, planned_todos
+from app.services.todo_schedule import CHANGED, DAY, LOOK_BACK, Planned, behind_lock, planned_todos
 from app.services.versions import maybe_snapshot_before_update
 
 log = logging.getLogger(__name__)
 
-TITLE = "예정된 할 일"
-INTRO = "날짜나 반복을 정한 할 일이 모여 있습니다. 그날이 되면 오늘 노트에 나옵니다. 왼쪽 막대의 \"할 일\" 화면에서 더하고 고칠 수 있습니다.\n"
+# 잠깐 "예정된 할 일" 노트에 두던 때, 앱이 그 노트 맨 위에 적던 글.
+OLD_INTRO = "날짜나 반복을 정한 할 일이 모여 있습니다. 그날이 되면 오늘 노트에 나옵니다. 왼쪽 막대의 \"할 일\" 화면에서 더하고 고칠 수 있습니다."
 
 
 def _write(db: Session, note: Note, lines: list[str]) -> None:
@@ -53,44 +54,23 @@ def _has_nested(lines: list[str], index: int) -> bool:
     return bool(below.strip()) and len(below) - len(below.lstrip()) > indent
 
 
-def _open_plan_note(db: Session, user: User, settings: TemplateSettings) -> tuple[Note, TemplateSettings]:
-    """정한 할 일을 모아 두는 노트. 없으면 오늘 노트와 같은 폴더에 만든다."""
-    note = planned_note(db, user, settings)
-    if note is not None:
-        return note, settings
-    template = next((t for t in settings.templates if t.daily), None)
-    if template is None:
-        raise HTTPException(status_code=409, detail="앱에서 오늘 노트를 먼저 정해 주세요.")
-    if settings.planned_note_id is not None:
-        locks.require_note_open(db, settings.planned_note_id, user.id)
-    locks.require_open(db, template.target_folder_id)
-    title = choose_note_title(db, user.id, template.target_folder_id, TITLE)
-    note = create_note_record(db, user.id, title=title, content=INTRO, folder_id=template.target_folder_id)
-    return note, settings.model_copy(update={"planned_note_id": note.id, "planned": {}})
-
-
-def _put_line(db: Session, user: User, when: When, added: date, old_key: str | None = None) -> str:
-    """노트에 줄을 쓴다. old_key 의 줄이 있으면 그 자리에, 없으면 끝에."""
-    note, settings = _open_plan_note(db, user, load_settings(db, user))
-    lines = (note.content or "").rstrip("\n").split("\n")
-    key = todo_key(when.label)
-    line = f"- [ ] {write_when(when)}"
-    places = [item["line_index"] for item in checklist(note.content or "") if todo_key(item["text"]) in {key, old_key}]
-    if places:
-        lines[places[0]] = line
-        lines = [text for index, text in enumerate(lines) if index not in places[1:]]
-    else:
-        if lines[-1].strip() and not checklist(lines[-1]):
-            lines.append("")
-        lines.append(line)
-    _write(db, note, [*lines, ""])
-    planned = {**settings.planned, key: added}
-    dated = dict(settings.daily_dated)
-    if old_key and old_key != key:
-        planned.pop(old_key, None)
-        dated.pop(old_key, None)
-    save_settings(user, settings.model_copy(update={"planned": planned, "daily_dated": dated}))
+def _save(db: Session, user: User, settings: TemplateSettings) -> None:
+    """정한 것이 바뀌었다. 다른 화면과 알림도 다시 읽게 한다."""
+    save_settings(user, settings)
+    touch_meta(db)
+    db.info.setdefault(CHANGED, set()).add(user.id)
     db.flush()
+
+
+def _put(db: Session, user: User, when: When, added: date, old_key: str | None = None) -> str:
+    """정해 둔다. old_key 의 것이 있으면 그 자리에, 없으면 끝에."""
+    settings = load_settings(db, user)
+    key = todo_key(when.label)
+    line = PlannedLine(text=write_when(when), added=added)
+    places = [index for index, plan in enumerate(settings.plans) if todo_key(plan.text) in {key, old_key}]
+    plans = [line if index in places[:1] else plan for index, plan in enumerate(settings.plans) if index not in places[1:]]
+    dated = {name: day for name, day in settings.daily_dated.items() if name != old_key or old_key == key}
+    _save(db, user, settings.model_copy(update={"plans": plans if places else [*plans, line], "daily_dated": dated}))
     return key
 
 
@@ -143,6 +123,8 @@ def _read(text: str, base: date) -> When:
 
 
 def _all(db: Session, user: User, today: date) -> dict[str, Planned]:
+    if behind_lock(db, load_settings(db, user)):
+        raise locked_error()
     return planned_todos(db, user, today + LOOK_BACK)
 
 
@@ -160,8 +142,10 @@ def add(db: Session, user: User, text: str, today: date, base: date | None = Non
         return key  # 답을 못 받아 다시 보낸 것
     _require_new(planned, key, today)
     settings = load_settings(db, user)
+    if not any(t.daily for t in settings.templates):
+        raise HTTPException(status_code=409, detail="앱에서 오늘 노트를 먼저 정해 주세요.")
     save_settings(user, settings.model_copy(update={"daily_dated": {k: d for k, d in settings.daily_dated.items() if k != key}}))
-    _put_line(db, user, when, today)
+    _put(db, user, when, today)
     _fit_notes(db, user, today, key)
     return key
 
@@ -191,7 +175,7 @@ def _rule(repeat: Repeat | None) -> str:
 
 
 def edit(db: Session, user: User, text: str, new_text: str, today: date) -> str:
-    """text 는 "예정된 할 일" 노트에 적힌 그대로."""
+    """text 는 목록(TemplateSettings.plans)에 있는 그대로."""
     planned, todo = _find(db, user, text, today)
     return _change(db, user, planned, todo, _read(new_text, today), today)
 
@@ -204,26 +188,22 @@ def _change(db: Session, user: User, planned: dict[str, Planned], todo: Planned,
     same = (old.kind, old.start, old.end, _rule(old.repeat)) == (when.kind, when.start, when.end, _rule(when.repeat))
     # 날짜를 바꾸면 오늘부터 새로 센다. 그러지 않으면 바꾸기 전의 날을 놓친 것으로 본다.
     added = (todo.since if todo.repeat else todo.added) if same else today
-    _put_line(db, user, when, added, todo.key)
+    _put(db, user, when, added, todo.key)
     _fit_notes(db, user, today, key, todo.key)
     return key
 
 
 def remove(db: Session, user: User, text: str, today: date) -> None:
     _, todo = _find(db, user, text, today)
-    _drop_lines(db, user, {todo.key})
+    _drop(db, user, {todo.key})
     _fit_notes(db, user, today, todo.key)
 
 
-def _drop_lines(db: Session, user: User, keys: set[str]) -> None:
+def _drop(db: Session, user: User, keys: set[str]) -> None:
     settings = load_settings(db, user)
-    note = planned_note(db, user, settings)
-    if note is None or not keys:
-        return
-    gone = {item["line_index"] for item in checklist(note.content or "") if todo_key(item["text"]) in keys}
-    _write(db, note, [line for index, line in enumerate((note.content or "").split("\n")) if index not in gone])
-    save_settings(user, settings.model_copy(update={"planned": {key: day for key, day in settings.planned.items() if key not in keys}}))
-    db.flush()
+    plans = [plan for plan in settings.plans if todo_key(plan.text) not in keys]
+    if len(plans) < len(settings.plans):
+        _save(db, user, settings.model_copy(update={"plans": plans}))
 
 
 def postpone(db: Session, user: User, text: str, to: date, today: date) -> str:
@@ -247,28 +227,19 @@ def note_made(settings: TemplateSettings, planned: dict[str, Planned], content: 
     keys = {todo_key(item["text"]) for item in checklist(content)}
     kept = {key: placed for key, placed in settings.daily_dated.items() if key in planned}
     added = {key: max(day, kept.get(key, day)) for key in keys & planned.keys() if planned[key].when.shows_on(day)}
-    return {
-        "daily_dated": {**kept, **added},
-        # 노트에 손으로 적은 것은 지금부터 적은 날을 기억한다. 노트를 고칠 때마다 밀리지 않게.
-        "planned": {key: settings.planned.get(key, todo.added) for key, todo in planned.items()},
-    }
+    return {"daily_dated": {**kept, **added}}
 
 
 def drop_over(db: Session, user: User, planned: dict[str, Planned], day: date) -> None:
-    """day 앞에서 끝난 것을 "예정된 할 일" 노트에서 뺀다. 한 일의 기록은 데일리 노트에 있다."""
-    def past(todo: Planned) -> bool:
-        if todo.item["checked"] and todo.repeat is None:
-            return (todo.when.end or todo.when.start) < day
-        return todo.over(day)
-
-    _drop_lines(db, user, {key for key, todo in planned.items() if past(todo)})
+    """day 앞에서 끝난 것을 뺀다. 한 일의 기록은 데일리 노트에 있다."""
+    _drop(db, user, {key for key, todo in planned.items() if todo.over(day)})
 
 
 # ---------- 예전에 데일리 노트에 적은 것 옮기기 ----------
 
 def needs_move(user: User) -> bool:
     raw = raw_settings(user)
-    return not raw.get("planned_moved") and any(t.get("daily") for t in raw.get("templates", []))
+    return bool(raw.get("planned_note_id")) or not raw.get("planned_moved") and any(t.get("daily") for t in raw.get("templates", []))
 
 
 def _written_in_notes(notes: list[tuple[date, Note]], dated: dict[str, date], today: date) -> list[tuple[When, date]]:
@@ -302,13 +273,42 @@ def _written_in_notes(notes: list[tuple[date, Note]], dated: dict[str, date], to
     return rows
 
 
+def _adopt_note(db: Session, user: User) -> None:
+    """"예정된 할 일" 노트에 두던 것을 설정으로 옮기고 그 노트를 휴지통에 넣는다. 30일 동안 되살려 볼 수 있다."""
+    settings = load_settings(db, user)
+    # 사용자가 벌써 휴지통에 넣었어도 읽는다. 노트가 거슬린 것이지 할 일을 지우려던 것이 아닐 수 있다.
+    note = db.scalar(select(Note).where(Note.id == settings.planned_note_id, Note.user_id == user.id))
+    plans = {todo_key(plan.text): plan for plan in settings.plans}
+    others = []
+    for line in (note.content or "").split("\n") if note else []:
+        item = next(iter(checklist(line)), None)
+        key = todo_key(item["text"]) if item else ""
+        added = settings.planned.get(key) or note.updated_at.date()
+        when = read_when(item["text"], added) if item else None
+        if not when or not when.label:
+            others += [line] if line.strip() and line.strip() != OLD_INTRO else []
+        elif not item["checked"]:
+            plans.setdefault(key, PlannedLine(text=write_when(when), added=added))
+    _save(db, user, settings.model_copy(update={"plans": list(plans.values()), "planned_note_id": None, "planned": {}}))
+    # 사용자가 따로 적어 둔 글이 있으면 보통 노트로 남긴다.
+    if note is not None and note.deleted_at is None and not others:
+        move_to_trash(db, note)
+    db.flush()
+    log.info("moved %s planned todos out of their note", len(plans))
+
+
 def move_once(db: Session, user: User, today: date) -> None:
-    """데일리 노트에 적혀 있던 날짜와 반복을 "예정된 할 일" 노트로 한 번 옮긴다. 커밋한다.
+    """데일리 노트에 적혀 있던 날짜와 반복을 한 번 옮긴다. 커밋한다.
 
     지난 노트는 그대로 두고, 오늘부터의 노트에서는 날짜 표시를 뗀다. 고치기 전의 노트는 버전에 남는다.
     """
     lock_note_names(db, user.id)
     settings = load_settings(db, user)
+    if settings.planned_note_id is not None:
+        _adopt_note(db, user)
+        db.commit()
+        lock_note_names(db, user.id)
+        settings = load_settings(db, user)
     if settings.planned_moved:
         db.rollback()
         return
@@ -319,7 +319,7 @@ def move_once(db: Session, user: User, today: date) -> None:
     rows = _written_in_notes(notes, settings.daily_dated, today)
     save_settings(user, settings.model_copy(update={"planned_moved": True, "daily_dated": {}}))
     for when, since in rows:
-        _put_line(db, user, when, since)
+        _put(db, user, when, since)
     for when, _ in rows:
         _fit_notes(db, user, today, todo_key(when.label), insert=False)
     for day, note in notes:

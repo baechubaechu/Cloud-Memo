@@ -30,7 +30,7 @@ type Props = {
   /** 고친 뒤. 오늘 노트도 바뀌었을 수 있다. */
   onChanged: () => void;
   onClose: () => void;
-  onOpenLink: (target: string, newTab: boolean, noteId: string | null) => void;
+  onOpenLink: (target: string, newTab: boolean) => void;
   onSetUpToday: () => void;
   confirm: (opts: { title: string; message: string; confirmLabel: string }) => Promise<boolean>;
   handleApiError: (e: unknown) => void;
@@ -114,7 +114,7 @@ export function TodosView(props: Props): ReactElement {
     ) : (
       <li key={todo.text} className="flex items-center gap-2 py-2 pl-1">
         <div className="min-w-0 flex-1">
-          <p className="break-words text-[14px] leading-5"><LinkedText text={todo.label} onOpen={(target, newTab) => onOpenLink(target, newTab, data?.note_id ?? null)} /></p>
+          <p className="break-words text-[14px] leading-5"><LinkedText text={todo.label} onOpen={(target, newTab) => onOpenLink(target, newTab)} /></p>
           <p className="mt-0.5 text-[12px] leading-4 text-ink-900/60">{ruleLabel(todo, today)}</p>
         </div>
         <p className="shrink-0 text-right text-[13px] leading-5 tabular-nums">
@@ -157,8 +157,7 @@ export function TodosView(props: Props): ReactElement {
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[680px] px-4 py-5 compact:py-3">
           {tab === "all" ? (
-            // 예정된 할 일은 옆 탭에서만 다룬다.
-            <AllTodos {...all} todoItems={all.todoItems.filter((item) => item.noteId !== data?.note_id)} />
+            <AllTodos {...all} />
           ) : (
             <>
               {offline ? <p role="status" className="mb-3 text-[13px] text-amber-800">연결이 있어야 보고 고칠 수 있습니다.</p> : null}

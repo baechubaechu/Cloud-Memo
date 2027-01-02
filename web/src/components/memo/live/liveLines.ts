@@ -15,7 +15,7 @@ import {
 } from "../markdown";
 import { blocksOf } from "../markdownBlocks";
 import { memoEditorContextFacet } from "../editorContext";
-import { findCount, findTime, findWhen, hasPlan, todoKey } from "../todoWhen";
+import { findCount, findTime, hasPlan, todoKey } from "../todoWhen";
 import { editingField } from "./editing";
 import { parseInline, STYLE_CLASS } from "./inlineSyntax";
 import { LiveAttachmentWidget } from "./liveAttachments";
@@ -166,10 +166,9 @@ function lineClass(name: string): Decoration {
   return deco;
 }
 
-/** 할 일의 시각(`@14:00`)에 색을 입힌다. 날짜와 반복은 뜻이 있는 예정된 할 일 노트에서만. 글자와 폭은 그대로다. */
-function whenMarks(state: EditorState, text: string, from: number): Range<Decoration>[] {
-  const planned = state.facet(memoEditorContextFacet)?.todoNote?.()?.kind === "planned";
-  return (planned ? findWhen : findTime)(text).map((tag) => Decoration.mark({ class: "memo-when" }).range(from + tag.from, from + tag.to));
+/** 할 일의 시각(`@14:00`)에 색을 입힌다. 글자와 폭은 그대로다. */
+function whenMarks(text: string, from: number): Range<Decoration>[] {
+  return findTime(text).map((tag) => Decoration.mark({ class: "memo-when" }).range(from + tag.from, from + tag.to));
 }
 
 /** 횟수로 정한 할 일에 "주 1/3회" 를 보인다. 지난 날의 횟수에 이 줄의 체크를 더한다. 예전 노트에 남은 `@주3회` 는 그 자리에. */
@@ -262,7 +261,7 @@ function decorateLine(
       if (check.checked && line.to > start) {
         out.push(Decoration.mark({ class: "memo-checklist-text-checked" }).range(start, line.to));
       }
-      if (!check.checked) out.push(...whenMarks(state, check.text, start), ...planMark(state, check.text, start));
+      if (!check.checked) out.push(...whenMarks(check.text, start), ...planMark(state, check.text, start));
       out.push(...countMark(state, check.text, start, check.checked, reveal));
     } else if (list) {
       out.push(
@@ -272,7 +271,7 @@ function decorateLine(
           from,
           from + list.prefixLen,
         ),
-        ...whenMarks(state, list.text, from + list.prefixLen),
+        ...whenMarks(list.text, from + list.prefixLen),
         ...countMark(state, list.text, from + list.prefixLen, false, reveal),
       );
     } else if (quote) {

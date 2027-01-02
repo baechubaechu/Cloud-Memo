@@ -11,8 +11,8 @@ export type TodoNote = { kind: TodoCounts["kind"]; counts: ReadonlyMap<string, T
 export function useTodoCounts(token: string, session: EditorSession): MutableRefObject<TodoNote | null> {
   const { activeNoteId, activeNote, editorViewRef } = session;
   const found = useRef<TodoNote | null>(null);
-  // 데일리 노트의 제목은 날짜로 시작한다. 예정된 할 일 노트는 이름을 바꿨을 수 있어 표시가 있으면 묻는다.
-  const maybe = !!activeNote && (/^\s*\d{4}/.test(activeNote.title) || activeNote.content.includes("] ") && activeNote.content.includes(" @"));
+  // 데일리 노트의 제목은 날짜로 시작한다.
+  const maybe = !!activeNote && /^\s*\d{4}/.test(activeNote.title);
 
   useEffect(() => {
     if (!token || !activeNoteId || !maybe) return;

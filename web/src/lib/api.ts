@@ -233,15 +233,15 @@ export type DayTodo = {
   badge: { text: string; tone: "late" | "soon" | "plain" } | null;
 };
 
-/** date 의 노트에는 없지만 그날의 할 일. 적힌 노트는 note_id. upcoming 이면 앞으로 돌아올 반복이라 체크할 수 없다. */
+/** date 의 노트에는 없지만 그날의 할 일. upcoming 이면 아직 노트에 나오지 않아 체크할 수 없고, note_id 는 링크를 풀 때만 쓴다. */
 export type DueTodo = DayTodo & { date: string; note_id: string; upcoming: boolean };
 
-/** 날짜나 반복을 정한 할 일. text 는 "예정된 할 일" 노트에 적힌 글, next 는 다음에 할 날(이미 오늘 할 일이면 오늘). */
+/** 날짜나 반복을 정한 할 일. text 는 표시까지 적은 글, next 는 다음에 할 날(이미 오늘 할 일이면 오늘). */
 export type PlannedTodo = DayTodo & { next: string };
 /** configured 가 false 면 "오늘 노트" 템플릿이 아직 없어 정할 수 없다. */
-export type PlannedTodos = { configured: boolean; note_id: string | null; todos: PlannedTodo[] };
+export type PlannedTodos = { configured: boolean; todos: PlannedTodo[] };
 /** 데일리 노트의 날 앞까지, 횟수로 정한 할 일을 이번 주나 달에 한 횟수. */
-export type TodoCounts = { kind: "daily" | "planned" | "other"; counts: { key: string; period: "주" | "월"; times: number; done: number }[] };
+export type TodoCounts = { kind: "daily" | "other"; counts: { key: string; period: "주" | "월"; times: number; done: number }[] };
 
 /** 시각을 적은 안 끝낸 할 일. at 은 1970년부터의 밀리초. */
 export type Reminder = { at: number; time: string; label: string; note_id: string; line_index: number; text: string; can_check: boolean };

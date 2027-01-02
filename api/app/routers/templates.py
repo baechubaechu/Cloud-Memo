@@ -60,7 +60,7 @@ def commit_settings(db, me, settings, saved=None):
 
 
 # 서버만 쓰는 값.
-INTERNAL = {"daily_dated", "planned_note_id", "planned", "planned_moved"}
+INTERNAL = {"daily_dated", "plans", "planned_note_id", "planned", "planned_moved"}
 
 
 @router.get("", response_model=TemplateSettings, response_model_exclude=INTERNAL)

@@ -126,13 +126,25 @@ phone, other = Phone(), Phone("fcm.googleapis.com")
 folder = me.post("/folders", json={"name": f"알림 {tag}"}).raise_for_status().json()["id"]
 settings = me.post("/templates", json={"name": f"알림 {tag}", "title": "", "content": "", "daily": True, "daily_auto": False, "target_folder_id": folder}).raise_for_status().json()
 template = next(row["id"] for row in settings["templates"] if row["name"] == f"알림 {tag}")
-note = diary = None
+diary = None
+
+
+def plan(*texts):
+    """Make these the planned todos (docs/TODOS.md), as the todo screen does."""
+    now = [row["text"] for row in me.get("/calendar/todos").raise_for_status().json()["todos"]]
+    for text in now:
+        if text not in texts:
+            me.post("/calendar/todos/remove", json={"text": text}).raise_for_status()
+    for text in texts:
+        if text not in now:
+            me.post("/calendar/todos", json={"text": text}).raise_for_status()
+
+
+dentist, undated = f"치과 {tag} @{day(tomorrow)} 14:00", f"날짜만 {tag} @{day(tomorrow)}"
 try:
-    me.post("/calendar/todos", json={"text": f"치과 {tag} @{day(tomorrow)} 14:00"}).raise_for_status()
-    plans = me.post("/calendar/todos", json={"text": f"날짜만 {tag} @{day(tomorrow)}"}).raise_for_status().json()
-    # The note that holds every planned todo (docs/TODOS.md).
-    note = me.get(f"/notes/{plans['note_id']}").raise_for_status().json()
-    assert note["folder_id"] == folder
+    plan(dentist, undated)
+    # They are in no note.
+    assert all(row["folder_id"] != folder for row in me.get("/notes").raise_for_status().json())
     # A date in a daily note is only text.
     diary = me.post("/notes", json={"title": today.strftime("%Y-%m-%d"), "folder_id": folder, "content": f"- [ ] 글일 뿐 @{day(tomorrow)} 15:00\n"}).raise_for_status().json()
 
@@ -165,51 +177,49 @@ try:
     assert claims["sub"].startswith(("https://", "mailto:"))
     assert sent(phone)[0]["tag"] == "test"
 
-    # Saving a changed todo plans again at once, for every device.
+    # Changing a todo plans again at once, for every device.
     me.put("/push/device", json=other.body()).raise_for_status()
-    base = me.get(f"/notes/{note['id']}").json()
-    change = lambda content: me.patch(f"/notes/{note['id']}", json={"content": content}).raise_for_status()
-    change(base["content"] + f"- [ ] 약 {tag} @{day(later)} 08:00\n")
+    plan(dentist, undated, f"약 {tag} @{day(later)} 08:00")
     assert planned(phone) == planned(other) == [at(tomorrow, 14), at(later, 8)], planned(phone)
-    change(base["content"].replace("- [ ] 치과", "- [x] 치과"))
+    plan(undated)
     assert planned(phone) == []
-    change(base["content"])
+    plan(dentist, undated)
     assert planned(phone) == [at(tomorrow, 14)]
 
     # Nothing before its time. Then once, to each device, with the note to open.
     assert push.send_due() == 0 and not received
     assert ring_everything(phone) == 1
     message = sent(phone)
-    assert [(row["title"], row["body"], row["note"]) for row in message] == [(f"치과 {tag}", "오후 2:00", note["id"])], message
+    assert [(row["title"], row["body"], row["note"]) for row in message] == [(f"치과 {tag}", "오후 2:00", diary["id"])], message
     assert push.send_due() == 0 and not received
 
     # A push server that is down gets it again later, and planning again does not lose it.
-    change(base["content"] + "- [ ] 다시 @%s 10:00\n" % day(later))
+    plan(dentist, undated, f"다시 @{day(later)} 10:00")
     answers[:] = [500, 500]
     assert ring_everything(phone) == 0
     received.clear()
-    change(base["content"])
+    plan(dentist, undated)
     with SessionLocal() as db:
         waiting = db.scalars(select(PushMessage).join(PushDevice).where(PushDevice.endpoint == phone.endpoint, PushMessage.attempts == 1)).all()
         assert len(waiting) == 2 and all(row.send_at > datetime.now(timezone.utc) for row in waiting)
     assert ring_everything(phone) == 3 and len(sent(phone)) == 3
 
     # Too late to ring: dropped without sending.
-    change(base["content"] + "\n")
-    change(base["content"] + f"- [ ] 늦음 @{day(later)} 11:00\n")
+    plan(dentist, undated, f"늦음 @{day(later)} 11:00")
     assert push.send_due(datetime.now(timezone.utc) + timedelta(days=4)) == 0 and planned(phone) == [] and not received
 
     # A locked folder does not show up on the lock screen, even when the app has it open.
-    change(base["content"])
+    plan(dentist, undated)
     assert planned(phone) == [at(tomorrow, 14)]
     unlock = me.put("/lock/password", json={"password": "lock-1", "login_password": "1234"}).raise_for_status().json()["token"]
     opened = {"X-Folder-Unlock": unlock}
     me.put(f"/folders/{folder}/lock", json={"locked": True}).raise_for_status()
     assert planned(phone) == []
-    me.patch(f"/notes/{note['id']}", json={"content": base["content"] + "\n- [ ] 비밀 @%s 12:00\n" % day(later)}, headers=opened).raise_for_status()
+    assert me.get("/calendar/todos").json()["todos"] == [] and me.post("/calendar/todos", json={"text": "x @매일"}).status_code == 423
+    me.post("/calendar/todos", json={"text": f"비밀 @{day(later)} 12:00"}, headers=opened).raise_for_status()
     assert planned(phone) == []
     me.put(f"/folders/{folder}/lock", json={"locked": False}, headers=opened).raise_for_status()
-    change(base["content"])
+    plan(dentist, undated)
     assert planned(phone) == [at(tomorrow, 14)]
 
     # The browser took the permission away: the push server says so and the device is forgotten.
@@ -218,9 +228,9 @@ try:
     assert planned(phone) == [] and me.post("/push/device/test", json={"endpoint": phone.endpoint}).status_code == 404
     received.clear()
 
-    # Moving the note to the trash, and turning it off.
+    # Removing the todo, and turning it off.
     assert planned(other) == [at(tomorrow, 14)]
-    me.delete(f"/notes/{note['id']}").raise_for_status()
+    plan(undated)
     assert planned(other) == [], planned(other)
     me.post("/push/device/remove", json={"endpoint": other.endpoint}).raise_for_status()
     with SessionLocal() as db:
@@ -229,9 +239,10 @@ finally:
     for endpoint in (phone.endpoint, other.endpoint):
         me.post("/push/device/remove", json={"endpoint": endpoint})
     me.delete(f"/templates/{template}")
-    for row in (note, diary):
-        if row:
-            me.delete(f"/notes/{row['id']}/permanent")
+    for row in me.get("/calendar/todos").json()["todos"]:
+        me.post("/calendar/todos/remove", json={"text": row["text"]})
+    if diary:
+        me.delete(f"/notes/{diary['id']}/permanent")
     me.delete(f"/folders/{folder}")
     server.shutdown()
 

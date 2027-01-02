@@ -31,8 +31,8 @@ async function fromMenu(page, name) {
   await page.locator("#note-menu button").filter({ hasText: name }).first().click();
 }
 
-async function newNote(name, content) {
-  const note = await api("/notes", { method: "POST", body: JSON.stringify({ title: `ZZED ${run} ${name}`, content }) });
+async function newNote(name, content, title = `ZZED ${run} ${name}`) {
+  const note = await api("/notes", { method: "POST", body: JSON.stringify({ title, content }) });
   made.push(note.id);
   return note;
 }
@@ -802,7 +802,7 @@ tests["링크에 마우스를 올리면 미리 보기가 뜬다"] = async () => 
 };
 
 tests["데일리 노트의 할 일: 횟수와 시각만, 날짜는 옮기는 단추"] = async () => {
-  const ed = await open(await newNote("할 일", "- [ ] 운동\n- [x] 책 9:00\n- [ ] 약 @14:00\n- [ ] 청소 @매주 월\n끝"));
+  const ed = await open(await newNote("할 일", "- [ ] 운동\n- [x] 책 9:00\n- [ ] 약 @14:00\n- [ ] 청소 @매주 월\n끝", `2031-02-03 ${run}`));
   const { page } = ed;
   await ed.put("끝");
   // 데일리 노트가 아니면 적은 글 그대로이고 단추도 없다.

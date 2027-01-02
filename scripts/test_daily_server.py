@@ -22,7 +22,7 @@ from app.services.daily_auto import NeedsApp, create_due_notes, fill_todos, fill
 from app.services.daily_notes import add_carried, add_todo, checklist, daily_notes  # noqa: E402
 from app.services import todo_plan  # noqa: E402
 from app.services.todo_plan import move_once, needs_move  # noqa: E402
-from app.services.todo_schedule import describe, due_items, plan_rows, planned_note, planned_todos, reminders  # noqa: E402
+from app.services.todo_schedule import describe, due_items, plan_rows, planned_todos, reminders  # noqa: E402
 from app.services.templates import load_settings, save_settings  # noqa: E402
 from owner_key import owner_key  # noqa: E402
 
@@ -166,7 +166,7 @@ try:
     assert len(run(at(5, 21, 30))) == 1
     use(target_folder_id=uuid.uuid4())
     assert run(at(6, 4)) == []
-    # Dates and repeats live in the planned note. 2031-05-12 is a Monday. They come even with carrying turned off.
+    # Dates and repeats live in the settings, not in a note. 2031-05-12 is a Monday. They come even with carrying turned off.
     def todos(row):
         return [line.removeprefix("- [ ] ") for line in row.content.split("\n") if line.startswith("- ")]
 
@@ -197,10 +197,12 @@ try:
         return [(r["date"].day, r["label"], r["checked"], r["upcoming"]) for r in rows]
 
     def no_plans():
-        found = planned_note(db, user, load_settings(db, user))
-        if found:
-            db.execute(delete(Note).where(Note.id == found.id))
-            db.commit()
+        save_settings(user, load_settings(db, user).model_copy(update={"plans": []}))
+        db.commit()
+
+    def written():
+        """What is set, as text."""
+        return [plan.text for plan in load_settings(db, user).plans]
 
     # Lines written into daily notes before are moved out of them once.
     use(content="# 할 일")
@@ -220,16 +222,38 @@ try:
     assert monday.content == "# 할 일\n- [ ] 물\n- [x] 약\n- [ ] 신청\n- [x] 월세\n- [ ] 그냥\n- [x] 끝난 것\n- [ ] 회의 @14:00\n- [ ] 병원\n    - 딸린 글", monday.content
     assert db.scalars(select(NoteVersion).where(NoteVersion.note_id == monday.id).order_by(NoteVersion.version_index)).first().content == before
     assert earlier.content == kept, "past notes stay as they were"
-    store = planned_note(db, user, load_settings(db, user))
-    notes.append(store.id)
-    assert (store.title, store.folder_id) == ("예정된 할 일", daily)
-    assert [item["text"] for item in checklist(store.content)] == [
+    first_plans = [
         "물 @매일", "옛것 @매일", "약 @매일", "보고서 @매주 수", "신청 @~2031-05-20", "전화 @2031-05-14", "월세 @매달 12일", "금연 @2031-05-14~",
-        "전시 @2031-05-13~2031-05-15", "병원 @매년 5/20"], store.content
+        "전시 @2031-05-13~2031-05-15", "병원 @매년 5/20"]
+    assert written() == first_plans, written()
+
+    # For a short while they were in a note of their own. That note is emptied into the settings and goes to the trash.
+    def in_note(extra=""):
+        settings = load_settings(db, user)
+        row = note("예정된 할 일", f"{todo_plan.OLD_INTRO}\n\n" + "\n".join(f"- [ ] {text}" for text in first_plans) + f"\n- [x] 끝남 @2031-05-12\n{extra}", daily)
+        dates = {plan.text.split(" @")[0]: plan.added for plan in settings.plans}
+        save_settings(user, settings.model_copy(update={"plans": [], "planned_note_id": row.id, "planned": dates}))
+        db.commit()
+        assert needs_move(user)
+        return row, settings.plans
+
+    for extra, trashed in (("", True), ("내가 적은 글\n", False)):
+        store, plans_before = in_note(extra)
+        move_once(db, user, date(2031, 5, 13))
+        db.refresh(store)
+        now_set = load_settings(db, user)
+        assert now_set.plans == plans_before and now_set.planned_note_id is None and not now_set.planned and not needs_move(user)
+        assert (store.deleted_at is not None) == trashed
+    # A note the person had already put in the trash still counts.
+    store, plans_before = in_note()
+    store.deleted_at = datetime.now(SEOUL)
+    db.commit()
+    move_once(db, user, date(2031, 5, 13))
+    assert load_settings(db, user).plans == plans_before
     todo_plan.remove(db, user, "옛것 @매일", date(2031, 5, 12))
     todo_plan.remove(db, user, "병원 @매년 5/20", date(2031, 5, 12))
     db.commit()
-    assert "옛것" not in store.content
+    assert "옛것 @매일" not in written()
     monday.content = monday.content.replace("- [ ] 회의 @14:00\n- [ ] 병원\n    - 딸린 글", "")
     db.commit()
 
@@ -237,14 +261,14 @@ try:
         """A fresh daily template that keeps the planned todos."""
         old = load_settings(db, user)
         use(**fields)
-        save_settings(user, load_settings(db, user).model_copy(update={name: getattr(old, name) for name in ("planned_note_id", "planned", "planned_moved", "daily_dated")}))
+        save_settings(user, load_settings(db, user).model_copy(update={name: getattr(old, name) for name in ("plans", "planned_moved", "daily_dated")}))
         db.commit()
 
     start(content="# 할 일", daily_carry=False)
     [tue] = run(at(13, 4))
     assert todos(tue) == ["물", "약", "신청", "전시"], tue.content
     assert [item for item in due(12, 31, 13) if item[1] != "전시"] == [
-        (14, "금연", False, False), (14, "보고서", False, True), (14, "전화", False, False), (20, "신청", False, False),
+        (14, "금연", False, True), (14, "보고서", False, True), (14, "전화", False, True), (20, "신청", False, False),
         (21, "보고서", False, True), (28, "보고서", False, True)], due(12, 31, 13)
     assert [item[0] for item in due(12, 31, 13) if item[1] == "전시"] == [14, 15]
     assert plans(date(2031, 5, 13)) == {
@@ -276,8 +300,7 @@ try:
     # A missed weekly one stays until it is done, and then waits for the next week.
     [thu] = run(at(15, 4))
     assert "보고서" in todos(thu) and "보고서" in load_settings(db, user).daily_carried.texts
-    db.refresh(store)
-    assert "전화" not in store.content, "what is over leaves the planned note"
+    assert "전화 @2031-05-14" not in written(), "what is over leaves the list"
     finish(thu, "보고서")
     # Removing one with a date from a note ends it.
     drop(thu, "신청")
@@ -285,8 +308,7 @@ try:
     # The period of 전시 is over, so it is not carried either.
     assert todos(fri) == ["물", "금연"], fri.content
     assert due(16, 31, 16) == [(21, "보고서", False, True), (28, "보고서", False, True)]
-    db.refresh(store)
-    assert "신청" not in store.content and "전시" not in store.content
+    assert not {"신청", "전시"} & {text.split(" @")[0] for text in written()}, written()
 
     # Changing the plan changes today's note and no earlier one.
     friday = date(2031, 5, 16)
@@ -348,14 +370,13 @@ try:
     for text in ("병원 @6/17 9:00", "제출 @~6/18 18:00", "복용 @6/17~ 8:00", "청소 @매일 21:00", "회의 @매주 월 10:00", "시각 없음 @6/17"):
         todo_plan.add(db, user, text, sixteen)
     db.commit()
-    notes.append(load_settings(db, user).planned_note_id)
     db.refresh(made)
     made.content = made.content.replace("회의 @10:00", "회의 @10:30")  # the time was changed in the note of the day
     db.commit()
     rings = reminders(db, user, datetime(2031, 6, 16, 10, tzinfo=SEOUL), datetime(2031, 6, 18, 20, tzinfo=SEOUL))
     assert [(datetime.fromtimestamp(r["at"] / 1000, SEOUL).strftime("%d %H:%M"), r["label"], r["can_check"]) for r in rings] == [
-        ("16 10:30", "회의", True), ("16 11:00", "편지", True), ("17 08:00", "복용", True), ("17 09:00", "병원", True),
-        ("17 21:00", "청소", False), ("18 08:00", "복용", True), ("18 18:00", "제출", True)], rings
+        ("16 10:30", "회의", True), ("16 11:00", "편지", True), ("17 08:00", "복용", False), ("17 09:00", "병원", False),
+        ("17 21:00", "청소", False), ("18 08:00", "복용", False), ("18 18:00", "제출", True)], rings
     # A number of times: every day until it is filled, then again from the next Monday. 2031-07-07 is a Monday.
     no_plans()
     use(content="# 할 일")
@@ -364,7 +385,6 @@ try:
     for text in ("운동 @주2회 7:00", "청소 @월2회"):
         todo_plan.add(db, user, text, date(2031, 7, 6))
     db.commit()
-    notes.append(load_settings(db, user).planned_note_id)
     left, contents = {}, {}
     for day, ticks in ((7, ["운동 @07:00"]), (8, []), (9, ["운동 @07:00", "청소"]), (10, []), (14, [])):
         [made] = run(datetime(2031, 7, day, 4, tzinfo=SEOUL))

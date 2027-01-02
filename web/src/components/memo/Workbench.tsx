@@ -1754,7 +1754,7 @@ export function MemoWorkbench({
                   signal={calendarSignal}
                   onChanged={() => void reloadNotes()}
                   onClose={() => void goToTabs(leaveScreen)}
-                  onOpenLink={(target, newTab, noteId) => void navigateToWikilink(target, newTab, noteId ? noteFolder(noteId) : null)}
+                  onOpenLink={(target, newTab) => void navigateToWikilink(target, newTab, templateSettings.templates.find((t) => t.daily)?.target_folder_id ?? null)}
                   onSetUpToday={() => setTemplateDialog(true)}
                   confirm={askConfirm}
                   handleApiError={handleApiError}
