@@ -246,6 +246,16 @@ try {
   Check "second start shows the window" (WaitUntil { [W]::IsWindowVisible($m) } 10)
   Check "second start exits" ($second.WaitForExit(10000))
 
+  # 메모 화면의 단추로 위젯을 끄고 켠다.
+  Check "page learns whether the widget is on" (Seen "/told-widget:on")
+  $old = Widget; $r = Rect $m; Clear-Content $log
+  Click (($r.L + $r.R) / 2) ($r.T + 455)
+  Check "the page turns the widget off" ((WaitUntil { -not [W]::IsWindowVisible($old) } 5) -and [W]::IsWindowVisible($m))
+  Check "widget off is remembered" ((Seen "/told-widget:off") -and (Get-Content (Join-Path $data "settings.txt")) -contains "widget=0")
+  Click (($r.L + $r.R) / 2) ($r.T + 455)
+  Check "the page turns the widget on" ((WaitUntil { Seen "/ready-widget" } 30) -and [W]::IsWindowVisible((Widget)) -and (Seen "/told-widget:on"))
+  Start-Sleep 1; Shot "6c-widget-on"
+
   # 끝냈다 켜면 제자리에 뜬다. 자동 실행이면 위젯만.
   Check "quits" (Quit)
   Clear-Content $log

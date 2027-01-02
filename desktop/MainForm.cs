@@ -27,6 +27,7 @@ internal sealed class MainForm : Form
         _view.ThemeChanged += ShowTheme;
         _view.LinkOpened += link => _ = OpenLink(link);
         _view.RemindersReceived += message => RemindersReceived?.Invoke(message);
+        _view.WidgetAsked += message => WidgetAsked?.Invoke(message);
         Controls.Add(_view);
         Load += (_, _) =>
         {
@@ -39,6 +40,11 @@ internal sealed class MainForm : Form
     }
 
     public event Action<string>? RemindersReceived;
+
+    public event Action<string>? WidgetAsked;
+
+    /// <summary>위젯이 켜져 있는지 계정 창에 알린다.</summary>
+    public void TellWidget(bool on) => _view.Tell(on ? "widget:on" : "widget:off");
 
     /// <summary>앞으로 가져온다.</summary>
     public void Reveal()

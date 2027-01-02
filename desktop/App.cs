@@ -137,6 +137,24 @@ internal sealed class App : ApplicationContext
         _main = new MainForm(_settings, _environment, path);
         _main.FormClosing += OnMainClosing;
         _main.RemindersReceived += _reminders.Receive;
+        // 화면의 말을 받는 도중에는 WebView2 를 새로 만들지 못하므로, 끝난 뒤에 한다.
+        _main.WidgetAsked += message => _ui.BeginInvoke(new Action(() => OnWidgetAsked(message)));
+    }
+
+    /// <summary>계정 창의 위젯 칸 (web 의 WidgetToggle.tsx).</summary>
+    private void OnWidgetAsked(string message)
+    {
+        if (_quitting) return;
+        if (message == "widget?")
+        {
+            _main?.TellWidget(_settings.ShowWidget);
+            return;
+        }
+        var on = message == "widget:on";
+        var wasOff = _widget is null;
+        SetWidget(on);
+        // 위젯은 다른 창 아래에 떠서, 메모 창이 가리고 있으면 켜진 줄 모른다.
+        if (on && wasOff && !_settings.AlwaysOnTop) Say("바탕화면에 위젯을 켰습니다. 창에 가려 있으면 Win+D 를 누르세요.");
     }
 
     private void OnMainClosing(object sender, FormClosingEventArgs args)
@@ -168,6 +186,7 @@ internal sealed class App : ApplicationContext
     private void SetWidget(bool on)
     {
         _settings.ShowWidget = on;
+        _main?.TellWidget(on);
         if (on && _widget is null) ShowWidget();
         if (on) return;
         _widget?.Dispose();

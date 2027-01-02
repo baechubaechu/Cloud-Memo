@@ -53,6 +53,9 @@ internal sealed class MemoView : Panel
     /// <summary>위젯 화면의 투명도 막대에서 온 말 (WidgetForm.cs).</summary>
     public event Action<string>? TransparencyReceived;
 
+    /// <summary>계정 창의 위젯 칸에서 온 말: widget? · widget:on · widget:off (App.cs).</summary>
+    public event Action<string>? WidgetAsked;
+
     /// <summary>위젯을 오른쪽 단추로 눌렀다.</summary>
     public event Action? MenuRequested;
 
@@ -116,6 +119,7 @@ internal sealed class MemoView : Panel
             catch (ArgumentException) { return; } // 글자가 아닌 것
             if (message.StartsWith(Reminders.Prefix, StringComparison.Ordinal)) RemindersReceived?.Invoke(message);
             if (_isWidget && message.StartsWith("transparency", StringComparison.Ordinal)) TransparencyReceived?.Invoke(message);
+            if (!_isWidget && message is ("widget?" or "widget:on" or "widget:off")) WidgetAsked?.Invoke(message);
             if (message is not ("theme:dark" or "theme:light")) return;
             var dark = message == "theme:dark";
             if (_isWidget) _settings.WidgetDark = dark;

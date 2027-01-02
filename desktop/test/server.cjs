@@ -12,7 +12,8 @@ fetch("/remind").then((r)=>r.text()).then((text)=>{if(text.startsWith("reminders
   "/login": `${style}<script>fetch("/invited-"+location.hash.replace("#invite=","")).then(()=>location.replace("/memo"))</script>`,
   "/memo": `${style}<body style="background:#246"><button onclick="window.open('http://localhost:8099/outside','_blank','noopener')">outside</button>
 <textarea autofocus style="display:block;width:90%;height:300px"></textarea>
-<script>addEventListener("compositionstart",()=>fetch("/composing"));window.cloudMemoHost={open:(search)=>{fetch("/opened"+search);fetch("/login-from-"+localStorage.getItem("login"));return true},
+<button style="height:40px" onclick="chrome.webview.postMessage(widget==='widget:on'?'widget:off':'widget:on')">widget</button>
+<script>let widget;chrome.webview.addEventListener("message",(e)=>{widget=e.data;fetch("/told-"+e.data)});chrome.webview.postMessage("widget?");addEventListener("compositionstart",()=>fetch("/composing"));window.cloudMemoHost={open:(search)=>{fetch("/opened"+search);fetch("/login-from-"+localStorage.getItem("login"));return true},
 save:()=>{fetch("/saved");return true}};addEventListener("load",()=>fetch("/ready-memo"))</script>`,
 };
 const start = Date.now();

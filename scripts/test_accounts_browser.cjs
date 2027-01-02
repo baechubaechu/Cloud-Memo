@@ -65,6 +65,35 @@ async function main() {
     assert.match(link, /\/login#invite=/);
     friendId = (await api(owner, "/accounts")).find((item) => item.name === NAME).id;
     await shot(boss, "1-owner");
+    assert.equal(await dialog.getByText("바탕화면 위젯", { exact: true }).count(), 0, "브라우저에는 위젯이 없다");
+
+    // Windows 앱 안에서는 계정 창에서 위젯을 켜고 끈다. 앱이 하는 대답을 흉내 낸다 (desktop/App.cs).
+    const inApp = await open({ viewport: { width: 1200, height: 800 } });
+    await inApp.addInitScript(() => {
+      const target = new EventTarget();
+      const tell = (data) => target.dispatchEvent(new MessageEvent("message", { data }));
+      let widget = "widget:on";
+      window.chrome = { ...window.chrome, webview: {
+        addEventListener: target.addEventListener.bind(target),
+        removeEventListener: target.removeEventListener.bind(target),
+        postMessage: (message) => {
+          if (message === "widget:on" || message === "widget:off") widget = message;
+          if (String(message).startsWith("widget")) setTimeout(() => tell(widget));
+        },
+      } };
+    });
+    await signIn(inApp, "", PASSWORD);
+    await inApp.waitForURL("**/memo");
+    const box = (await account(inApp)).getByRole("checkbox", { name: /바탕화면에 달력/ });
+    await box.waitFor();
+    assert.ok(await box.isChecked());
+    await box.click();
+    await inApp.waitForFunction((el) => !el.checked, await box.elementHandle());
+    await box.scrollIntoViewIfNeeded();
+    await shot(inApp, "1d-widget-off");
+    await box.click();
+    await inApp.waitForFunction((el) => el.checked, await box.elementHandle());
+    await inApp.context().close();
 
     // Windows 의 브라우저에서는 앱으로 시작할지 고른다. 받은 앱 끝에 주소와 초대가 붙어 있다 (desktop/StartNote.cs).
     const pc = await open({ userAgent: devices["Desktop Chrome"].userAgent, viewport: { width: 1200, height: 800 } });

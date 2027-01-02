@@ -10,6 +10,7 @@ import { offlineStore } from "@/lib/offlineStore";
 import { canInstallWindowsApp } from "@/lib/windowsApp";
 import { IconX } from "./Icons";
 import { RecoveryCode } from "./RecoveryCode";
+import { WidgetToggle } from "./WidgetToggle";
 import { WindowsApp } from "./WindowsApp";
 import { useModalDialog } from "./useModalDialog";
 import { formatBytes } from "./utils";
@@ -253,6 +254,7 @@ export function AccountManager({ token, onMe, onClose }: { token: string; onMe: 
               )}
             </section>
           ) : null}
+          <WidgetToggle />
           {canInstallWindowsApp() ? (
             <section aria-labelledby="account-windows">
               <h3 id="account-windows" className="text-sm font-semibold">PC 앱</h3>
