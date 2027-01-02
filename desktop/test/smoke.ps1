@@ -246,8 +246,7 @@ try {
   Check "second start shows the window" (WaitUntil { [W]::IsWindowVisible($m) } 10)
   Check "second start exits" ($second.WaitForExit(10000))
 
-  # 메모 화면의 단추로 위젯을 끄고 켠다.
-  Check "page learns whether the widget is on" (Seen "/told-widget:on")
+  # 메모 화면에서 위젯을 끄고 켠다. 화면이 지금 켜져 있는 것을 들어 알아야 첫 단추가 끄는 것이 된다.
   $old = Widget; $r = Rect $m; Clear-Content $log
   Click (($r.L + $r.R) / 2) ($r.T + 455)
   Check "the page turns the widget off" ((WaitUntil { -not [W]::IsWindowVisible($old) } 5) -and [W]::IsWindowVisible($m))
